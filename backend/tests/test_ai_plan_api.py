@@ -5,6 +5,7 @@ from sqlalchemy import select
 from app.ai import gateway
 from app.ai.config import ai_settings
 from app.db.engine import SessionLocal
+from app.models.ai import AiModel
 from app.models.user import User
 from tests.conftest import auth_headers
 
@@ -15,6 +16,17 @@ OWNER = auth_headers(uid="uid-owner", username="owner", groups="admins,study-use
 
 def _chat_body() -> dict:
     return {"messages": [{"role": "user", "content": "你好"}]}
+
+
+def set_model_min_plan(name: str, min_plan: str | None) -> None:
+    async def run() -> None:
+        async with SessionLocal() as db:
+            row = await db.scalar(select(AiModel).where(AiModel.name == name))
+            assert row is not None, "startup seed must have created the model row"
+            row.min_plan = min_plan
+            await db.commit()
+
+    asyncio.run(run())
 
 
 def user_id_of(uid: str) -> int:
@@ -59,9 +71,7 @@ def test_pricing_endpoint(client):
 
 
 def test_chat_requires_plan_for_gated_model(client, monkeypatch):
-    monkeypatch.setattr(
-        ai_settings(), "model_plan_gate", '{"gpt-4o-mini":"premium"}', raising=False
-    )
+    set_model_min_plan(ai_settings().default_model, "premium")
 
     denied = client.post("/api/v1/ai/chat/completions", headers=FREE, json=_chat_body())
     assert denied.status_code == 403
@@ -75,12 +85,10 @@ def test_chat_requires_plan_for_gated_model(client, monkeypatch):
     assert allowed.status_code == 200
 
 
-def test_models_reports_gate(client, monkeypatch):
-    monkeypatch.setattr(
-        ai_settings(), "model_plan_gate", '{"gpt-4o-mini":"premium"}', raising=False
-    )
+def test_models_reports_gate(client):
+    set_model_min_plan(ai_settings().default_model, "premium")
     body = client.get("/api/v1/ai/models", headers=FREE).json()
-    assert body["modelGate"] == {"gpt-4o-mini": "premium"}
+    assert body["modelGate"] == {ai_settings().default_model: "premium"}
 
 
 def test_monthly_limit_zero_returns_429(client):

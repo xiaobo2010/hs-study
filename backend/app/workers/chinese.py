@@ -245,8 +245,6 @@ async def _request(
     temperature: float = 0.3,
 ) -> dict[str, Any]:
     ai = ai_settings()
-    if not ai.upstream_api_key:
-        raise WorkerError("AI_NO_PROVIDER", "ai upstream not configured")
     model = ai.default_model
     payload = {
         "model": model,

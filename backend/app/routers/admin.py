@@ -15,7 +15,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import billing, quota as quota_service
+from app.ai import billing, providers, quota as quota_service
 from app.ai.config import ai_settings
 from app.ai.ocr import OcrError, resolve_engine
 from app.core import idempotency, storage_quota
@@ -692,7 +692,7 @@ async def system_status(
     return {
         "version": _version(),
         "ai": {
-            "upstreamConfigured": bool(ai.upstream_api_key),
+            "upstreamConfigured": await providers.upstream_configured(),
             "defaultModel": ai.default_model,
             "ocrMode": ai.ocr_mode,
             "ocrEngine": _ocr_engine(),

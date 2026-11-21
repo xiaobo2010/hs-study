@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import time
 from typing import Any, Protocol
@@ -9,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import quota, usage
 from app.ai.config import ai_settings
+from app.ai.registry import env_model_rate, model_rate as registry_model_rate
 from app.core.config import settings
 from app.models.ai import AiUsageLog
 
@@ -97,15 +97,6 @@ async def _hit(key: str, cap: int) -> bool:
     return await store.hit(key, cap)
 
 
-def model_rate(model: str) -> float:
-    try:
-        rates = json.loads(ai_settings().model_rates)
-    except ValueError:
-        return 1.0
-    rate = rates.get(model, 1.0) if isinstance(rates, dict) else 1.0
-    return rate if isinstance(rate, (int, float)) and not isinstance(rate, bool) else 1.0
-
-
 async def rate_limited(key: str, limit: int | None = None, multiplier: int = 1) -> bool:
     if multiplier <= 0:
         return True
@@ -121,11 +112,12 @@ def compute_units(
     completion_chars: int,
     status: str,
     fixed_units: int | None = None,
+    rate: float | None = None,
 ) -> int:
     if fixed_units is not None:
         return max(0, int(fixed_units))
     fields = tokens or {}
-    rate = model_rate(model)
+    rate = env_model_rate(model) if rate is None else rate
     if usage.has_tokens(fields):
         return usage.credit_units(fields.get("total_tokens"), rate)
     if status == "error" and completion_chars == 0:
@@ -149,10 +141,19 @@ async def settle(
     completion_chars: int = 0,
     fixed_units: int | None = None,
 ) -> int:
-    units = compute_units(model, tokens, prompt_chars, completion_chars, status, fixed_units)
+    rate = await registry_model_rate(db, model)
+    units = compute_units(model, tokens, prompt_chars, completion_chars, status, fixed_units, rate)
     if units > 0:
         try:
-            await quota.consume(db, principal.user_id, principal.plan, units)
+            consumed, used, limit = await quota.consume(db, principal.user_id, principal.plan, units)
+            if not consumed:
+                _logger.error(
+                    "ai quota consume rejected during settle: user_id=%s units=%s used=%s limit=%s",
+                    principal.user_id,
+                    units,
+                    used,
+                    limit,
+                )
         except Exception as exc:
             await db.rollback()
             _logger.warning("ai quota settle failed: %s", type(exc).__name__)
@@ -176,6 +177,7 @@ async def settle(
                 cache_read_tokens=fields.get("cache_read_tokens"),
                 cache_write_tokens=fields.get("cache_write_tokens"),
                 units=units,
+                rate_snapshot=rate,
             )
         )
         await db.commit()

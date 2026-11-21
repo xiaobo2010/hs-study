@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import keys as key_service
 from app.ai import quota as quota_service
-from app.ai.billing import model_rate
+from app.ai import registry
 from app.ai.config import ai_settings
 from app.ai.gateway import Principal, handle_chat
 from app.ai.keys import ApiKeyError
@@ -86,7 +86,7 @@ async def chat_completions(
             raise HTTPException(status_code=422, detail="idempotency_key_conflict") from None
         if cached is not None:
             return JSONResponse(status_code=200, content=cached)
-    _require_plan_for_model(payload.get("model"), principal.plan)
+    await _require_plan_for_model(db, payload.get("model"), principal.plan)
     response = await handle_chat(db, principal, payload, uuid.uuid4().hex)
     if cacheable and response.status_code == 200:
         try:
@@ -98,10 +98,10 @@ async def chat_completions(
     return response
 
 
-def _require_plan_for_model(model: object, plan: str) -> None:
+async def _require_plan_for_model(db: AsyncSession, model: object, plan: str) -> None:
     settings = ai_settings()
     requested = model if isinstance(model, str) and model else settings.default_model
-    required = settings.model_gate.get(requested)
+    required = await registry.model_min_plan(db, requested)
     if required is None:
         return
     if PLAN_RANK.get(plan, 0) < PLAN_RANK.get(required, 0):
@@ -109,25 +109,27 @@ def _require_plan_for_model(model: object, plan: str) -> None:
 
 
 @router.get("/models")
-async def list_models(principal: Principal = Depends(get_principal)):
-    settings = ai_settings()
-    gate = settings.model_gate
+async def list_models(
+    principal: Principal = Depends(get_principal), db: AsyncSession = Depends(get_db)
+):
+    rows = await registry.enabled_models(db)
     return {
-        "models": settings.model_allowlist,
-        "default": settings.default_model,
-        "modelGate": {name: gate[name] for name in settings.model_allowlist if name in gate},
+        "models": [row.name for row in rows],
+        "default": ai_settings().default_model,
+        "modelGate": {row.name: row.min_plan for row in rows if row.min_plan is not None},
     }
 
 
 @router.get("/pricing")
-async def pricing(principal: Principal = Depends(get_principal)):
+async def pricing(principal: Principal = Depends(get_principal), db: AsyncSession = Depends(get_db)):
     settings = ai_settings()
+    rows = await registry.enabled_models(db)
     return {
         "unit": "1 AF = ceil(total_tokens/1000 × rate)",
         "defaultModel": settings.default_model,
-        "models": {name: model_rate(name) for name in settings.model_allowlist},
+        "models": {row.name: float(row.rate) for row in rows},
         "ocrFixedAf": settings.af_ocr_fixed,
-        "modelGate": settings.model_gate,
+        "modelGate": {row.name: row.min_plan for row in rows if row.min_plan is not None},
     }
 
 
@@ -174,7 +176,7 @@ async def my_quota(principal: Principal = Depends(get_principal), db: AsyncSessi
     return await quota_service.snapshot(db, principal.user_id, principal.plan)
 
 
-@router.get("/quota/{user_id}")
+@router.get("/quota/{user_id}", deprecated=True)
 async def user_quota(
     user_id: int, owner=Depends(require_owner), db: AsyncSession = Depends(get_db)
 ):
@@ -183,7 +185,7 @@ async def user_quota(
     return await quota_service.snapshot(db, user_id, plan)
 
 
-@router.put("/quota/{user_id}/limit")
+@router.put("/quota/{user_id}/limit", deprecated=True)
 async def set_quota_limit(
     user_id: int,
     body: LimitUpdate,
@@ -198,7 +200,7 @@ async def set_quota_limit(
         raise _translate(exc) from None
 
 
-@router.post("/quota/{user_id}/reset")
+@router.post("/quota/{user_id}/reset", deprecated=True)
 async def reset_quota(
     user_id: int, owner=Depends(require_owner), db: AsyncSession = Depends(get_db)
 ):
