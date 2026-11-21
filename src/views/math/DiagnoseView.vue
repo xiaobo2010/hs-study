@@ -162,7 +162,7 @@ function isLevelOpen(i: number) {
     </div>
 
     <div v-else-if="stage === 'confirm'" class="card p-5 md:p-6">
-      <h2 class="font-display text-xl font-semibold text-ink">识别结果（可编辑）</h2>
+      <h2 class="font-display text-xl font-medium text-ink">识别结果（可编辑）</h2>
       <textarea v-model="editText" rows="3" class="input mt-3" />
       <div class="mt-3 flex flex-wrap gap-2">
         <span class="chip bg-math/[0.06] text-math">{{ problem?.knowledge }}</span>

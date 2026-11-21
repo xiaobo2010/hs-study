@@ -59,7 +59,7 @@ async function copyCode() {
             <span class="grid h-9 w-9 place-items-center rounded-full bg-brand/10 text-brand">
               <BadgeCheck class="h-[18px] w-[18px]" aria-hidden="true" />
             </span>
-            <h2 class="font-display text-lg font-semibold text-ink">兑换码已生成</h2>
+            <h2 class="font-display text-lg font-medium text-ink">兑换码已生成</h2>
           </div>
 
           <p v-if="summary" class="mt-3 text-sm text-ink-soft">授予内容：{{ summary }}</p>

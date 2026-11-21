@@ -397,15 +397,15 @@ async function savePlan() {
 
         <section class="grid grid-cols-3 gap-3 text-center">
           <div class="rounded-xl bg-ink/[0.03] p-3">
-            <p class="font-display text-xl font-semibold tabular-nums text-ink">{{ detail.usage.calls }}</p>
+            <p class="font-display text-xl font-medium tabular-nums text-ink">{{ detail.usage.calls }}</p>
             <p class="mt-0.5 text-2xs text-ink-faint">调用次数</p>
           </div>
           <div class="rounded-xl bg-ink/[0.03] p-3">
-            <p class="font-display text-xl font-semibold tabular-nums text-ink">{{ detail.usage.units }}</p>
+            <p class="font-display text-xl font-medium tabular-nums text-ink">{{ detail.usage.units }}</p>
             <p class="mt-0.5 text-2xs text-ink-faint">AF 消耗</p>
           </div>
           <div class="rounded-xl bg-ink/[0.03] p-3">
-            <p class="font-display text-xl font-semibold tabular-nums text-ink">{{ detail.apiKeyCount }}</p>
+            <p class="font-display text-xl font-medium tabular-nums text-ink">{{ detail.apiKeyCount }}</p>
             <p class="mt-0.5 text-2xs text-ink-faint">API keys</p>
           </div>
         </section>

@@ -1,19 +1,22 @@
 :root {
-  --c-paper: #f0eee6;
+  --c-paper: #f5f4ed;
   --c-surface: #faf9f5;
-  --c-line: #e0ddd2;
+  --c-sand: 232 230 220;
+  --c-line: #e8e6dc;
   --c-ink: 20 20 19;
   --c-ink-soft: 94 93 89;
   --c-ink-faint: 107 106 100;
-  --c-brand: 91 91 214;
+  --c-brand: 173 83 52;
+  --c-brand-bright: 201 100 66;
   --c-chinese: 175 68 42;
   --c-math: 47 95 208;
   --c-english: 19 132 116;
   --c-success: 23 141 79;
   --c-warn: 176 122 20;
-  --c-danger: 185 58 43;
+  --c-danger: 181 51 51;
+  --c-focus: 56 152 236;
   --dur-fast: 140ms;
-  --dur-base: 180ms;
+  --dur-base: 200ms;
   --dur-slow: 240ms;
-  --ease-out: cubic-bezier(0.33, 1, 0.68, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }

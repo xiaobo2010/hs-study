@@ -19,24 +19,21 @@ const accentKey = computed(() => props.accent)
 </script>
 
 <template>
-  <header :class="compact ? 'mb-3 md:mb-6 [@media(max-width:767px)_and_(max-height:640px)]:mb-2' : 'mb-6'">
-    <div class="flex items-center gap-3">
-      <span
-        v-if="eyebrow"
-        class="chip border border-line bg-surface text-ink-faint [@media(max-width:767px)_and_(max-height:640px)]:hidden"
-      >{{ eyebrow }}</span>
-      <span class="h-px flex-1 bg-line" />
+  <header :class="compact ? 'mb-4 md:mb-7 [@media(max-width:767px)_and_(max-height:640px)]:mb-2' : 'mb-8 md:mb-10'">
+    <div
+      v-if="eyebrow"
+      class="flex items-center gap-2 text-[13px] leading-5 tracking-[0.02em] text-ink-soft [@media(max-width:767px)_and_(max-height:640px)]:hidden"
+    >
+      <span class="h-1.5 w-1.5 rounded-full" :class="subjectBg[accentKey]" />
+      <span>{{ eyebrow }}</span>
     </div>
-    <div class="flex items-baseline gap-3" :class="compact ? 'mt-2 md:mt-3' : 'mt-3'">
-      <h1
-        class="font-display font-semibold leading-tight text-ink"
-        :class="compact ? 'text-[22px] md:text-[30px]' : 'text-[26px] md:text-[30px]'"
-      >{{ title }}</h1>
-      <span class="hidden h-2 w-2 rounded-full md:block" :class="subjectBg[accentKey]" />
-    </div>
+    <h1
+      class="max-w-[22em] font-display font-medium text-ink"
+      :class="compact ? 'mt-2 text-[26px] leading-[1.35] md:text-[32px]' : 'mt-3 text-[30px] leading-[1.35] md:mt-4 md:text-[38px]'"
+    >{{ title }}</h1>
     <p
       v-if="desc"
-      class="mt-2 text-[15px] leading-7 text-ink-faint md:text-sm"
+      class="mt-3 max-w-2xl text-[15px] leading-7 text-ink-soft md:text-sm md:leading-7"
       :class="compact ? 'hidden md:block' : ''"
     >{{ desc }}</p>
   </header>

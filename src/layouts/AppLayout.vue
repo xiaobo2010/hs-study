@@ -75,13 +75,18 @@ onMounted(() => {
 
 const sidebarUser = computed<SidebarUser>(() => {
   // 用户名来自 auth session；mock 模式为演示会话身份
-  const name = auth.user?.name ?? auth.user?.username
-  const avatar = name && name.length > 0 ? name.charAt(0) : '学'
+  const name = userStore.profile.nickname || auth.user?.name || auth.user?.username
+  const builtinAvatars = ['拾', '学', '思', '恒', '进', '星']
+  const avatarSource = userStore.profile.avatarUrl
+  const builtinIndex = /^builtin:avatar-([1-6])$/.exec(avatarSource)?.[1]
+  const avatar = builtinIndex ? builtinAvatars[Number(builtinIndex) - 1] : name?.charAt(0) || '学'
+  const avatarUrl = avatarSource && !avatarSource.startsWith('builtin:') ? avatarSource : undefined
   // 档案摘要「年级 · 省份」来自 profile；后端没有的字段不拼接、不伪造
-  const line1 = userStore.gradeSummary || '学习档案待完善'
-  const badgeInfo = plan.value !== null ? planBadges[plan.value] : null
+  const line1 = name || userStore.gradeSummary || '学习档案待完善'
+  const badgeInfo = plan.value !== null && plan.value !== 'owner' ? planBadges[plan.value] : null
   return {
     avatar,
+    avatarUrl,
     line1,
     line2: `连续学习 ${study.streak} 天`,
     badge: badgeInfo?.text,
@@ -104,7 +109,7 @@ function openCoach() {
     />
     <main class="md:pl-64">
       <div
-        class="mx-auto max-w-6xl px-4 pt-5 md:px-10 md:pb-12 md:pt-8"
+        class="mx-auto max-w-6xl px-5 pt-7 md:px-12 md:pb-16 md:pt-10 lg:px-14"
         :class="
           route.name === 'coach'
             ? 'h-[calc(100dvh_-_env(safe-area-inset-bottom)_-_4.5rem)] overflow-hidden pb-0 md:h-auto md:overflow-visible'

@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     pdf_cjk_font_path: str = "/usr/share/fonts/truetype/arphic/uming.ttc"
     job_lease_seconds: int = 300
     job_max_attempts: int = 3
+    memory_search_rate_per_minute: int = 12
+    memory_upstream_concurrency: int = 4
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

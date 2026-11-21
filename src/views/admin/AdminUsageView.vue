@@ -86,7 +86,7 @@ function endpointShare(units: number): number {
           <span class="grid h-8 w-8 place-items-center rounded-lg bg-brand/[0.07]">
             <Fuel class="h-4 w-4 text-brand" aria-hidden="true" />
           </span>
-          <p class="mt-2.5 font-display text-3xl font-semibold tabular-nums text-ink">
+          <p class="mt-2.5 font-display text-3xl font-medium tabular-nums text-ink">
             {{ summary.totals.units.toLocaleString('zh-CN') }}
           </p>
           <p class="text-[15px] text-ink-soft">月度 AF 消耗</p>
@@ -95,7 +95,7 @@ function endpointShare(units: number): number {
           <span class="grid h-8 w-8 place-items-center rounded-lg bg-math/[0.07]">
             <Hash class="h-4 w-4 text-math" aria-hidden="true" />
           </span>
-          <p class="mt-2.5 font-display text-3xl font-semibold tabular-nums text-ink">
+          <p class="mt-2.5 font-display text-3xl font-medium tabular-nums text-ink">
             {{ summary.totals.calls.toLocaleString('zh-CN') }}
           </p>
           <p class="text-[15px] text-ink-soft">AI 调用次数</p>
@@ -104,14 +104,14 @@ function endpointShare(units: number): number {
           <span class="grid h-8 w-8 place-items-center rounded-lg bg-ink/[0.05]">
             <Fuel class="h-4 w-4 text-ink-soft" aria-hidden="true" />
           </span>
-          <p class="mt-2.5 font-display text-xl font-semibold text-ink-faint">暂不提供</p>
+          <p class="mt-2.5 font-display text-xl font-medium text-ink-faint">暂不提供</p>
           <p class="text-[15px] text-ink-soft">AF 池余量</p>
           <p class="mt-1 text-2xs text-ink-faint">后端 /admin/usage/summary 未提供全局池/成本数据</p>
         </div>
       </div>
 
       <div class="card p-4 md:p-5">
-        <h2 class="font-display text-lg font-semibold text-ink">按端点分布</h2>
+        <h2 class="font-display text-lg font-medium text-ink">按端点分布</h2>
         <EmptyState v-if="summary.byEndpoint.length === 0" title="本月暂无调用" desc="有 AI 调用后，这里会显示各端点的 AF 消耗分布。" />
         <ul v-else class="mt-4 space-y-4">
           <li v-for="ep in summary.byEndpoint" :key="ep.endpoint">
@@ -130,7 +130,7 @@ function endpointShare(units: number): number {
       </div>
 
       <div class="card p-4 md:p-5">
-        <h2 class="font-display text-lg font-semibold text-ink">用户排行</h2>
+        <h2 class="font-display text-lg font-medium text-ink">用户排行</h2>
         <EmptyState v-if="summary.topUsers.length === 0" title="本月暂无活跃用户" />
         <div v-else class="mt-4">
           <AdminDataTable

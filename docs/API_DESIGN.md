@@ -107,7 +107,9 @@ Material 结构：
 
 ### 6.2 古诗文默写与释义
 
-三种题型共用同一组端点，以 `kind` 区分：`context`（情境默写）、`word_meaning`（重点字词释义）、`translation`（课内句子翻译）。
+三种学生题型共用同一组端点，以 `kind` 区分：`context`（情境默写）、`word_meaning`（重点字词释义）、`translation`（课内句子翻译）。学生端情境默写必须显式请求 `kind=context`；旧 `dictation` 仅用于兼容早期全文语料，不再作为理解性默写出题来源。
+
+情境题统一采用高考理解性默写结构：`stem.hint` 包含篇目、具体情境/手法/情感说明与 `________` 空格，`answer.text` 只含对应名句而非全文。题库位于 `data/seeds/chinese/dictation-context.json`，导入时校验篇目存在、题干含篇目和空格、答案能在原篇中逐字匹配。
 
 | 端点 | 说明 |
 |---|---|

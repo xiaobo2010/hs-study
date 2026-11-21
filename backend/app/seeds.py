@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +29,18 @@ class ClassicPiece:
     module: str = ""
     note: str = ""
     text: str = ""
+
+
+@dataclass
+class ContextDictationQuestion:
+    id: str
+    piece: str
+    prompt: str
+    answer: str
+    common_errors: list[str]
+    difficulty: int
+    source: str
+    module: str
 
 
 @dataclass
@@ -118,6 +131,51 @@ def parse_gushiwen(path: Path) -> list[ClassicPiece]:
         body.append(line)
     _close()
     return pieces
+
+
+def parse_dictation_context(path: Path, pieces: list[ClassicPiece]) -> list[ContextDictationQuestion]:
+    pieces_by_title = {piece.title: piece for piece in pieces}
+    raw_items = json.loads(path.read_text(encoding="utf-8"))
+    questions: list[ContextDictationQuestion] = []
+    seen_ids: set[str] = set()
+    for raw in raw_items:
+        question_id = str(raw["id"])
+        piece_title = str(raw["piece"])
+        prompt = str(raw["prompt"]).strip()
+        answer = str(raw["answer"]).strip()
+        difficulty = int(raw["difficulty"])
+        if question_id in seen_ids:
+            raise ValueError(f"duplicate dictation question id: {question_id}")
+        seen_ids.add(question_id)
+        piece = pieces_by_title.get(piece_title)
+        if piece is None:
+            raise ValueError(f"unknown dictation source: {piece_title}")
+        normalized_answer = re.sub(r"[\W_]+", "", answer)
+        normalized_piece = re.sub(r"[\W_]+", "", piece.text)
+        if not normalized_answer or normalized_answer not in normalized_piece:
+            raise ValueError(f"dictation answer does not match source: {question_id}")
+        core_title = piece.title.split("·", 1)[0]
+        short_title = re.sub(r"[（(].*?[)）]", "", core_title)
+        if core_title not in prompt and short_title not in prompt:
+            raise ValueError(f"dictation prompt is missing its source title: {question_id}")
+        if "________" not in prompt:
+            raise ValueError(f"dictation prompt is missing answer blanks: {question_id}")
+        if difficulty not in (1, 2, 3):
+            raise ValueError(f"invalid dictation difficulty: {question_id}")
+        source_title = piece.title if piece.title.startswith("《") else f"《{piece.title}》"
+        questions.append(
+            ContextDictationQuestion(
+                id=question_id,
+                piece=piece.title,
+                prompt=prompt,
+                answer=answer,
+                common_errors=[str(error) for error in raw.get("common_errors", raw.get("commonErrors", []))],
+                difficulty=difficulty,
+                source=f"{source_title}{piece.author}",
+                module=piece.module,
+            )
+        )
+    return questions
 
 
 def parse_outline(path: Path) -> list[OutlineModule]:
@@ -314,6 +372,51 @@ async def import_chinese(db: AsyncSession, pieces: list[ClassicPiece]) -> int:
     return created
 
 
+async def import_dictation_context(db: AsyncSession, questions: list[ContextDictationQuestion]) -> int:
+    rows = (
+        await db.execute(
+            select(ContentItem).where(
+                ContentItem.subject == "chinese",
+                ContentItem.kind == "context",
+                ContentItem.source_type == "bank",
+            )
+        )
+    ).scalars().all()
+    known = {(row.stem or {}).get("question_id"): row for row in rows}
+    created = 0
+    for question in questions:
+        stem = {
+            "question_id": question.id,
+            "title": question.piece,
+            "source": question.source,
+            "hint": question.prompt,
+            "module": question.module,
+            "question_format": "gaokao_context",
+        }
+        answer = {"text": question.answer, "common_errors": question.common_errors}
+        existing = known.get(question.id)
+        if existing is not None:
+            existing.stem = stem
+            existing.answer = answer
+            existing.difficulty = question.difficulty
+            existing.verification_status = "verified"
+            continue
+        db.add(
+            ContentItem(
+                subject="chinese",
+                kind="context",
+                stem=stem,
+                answer=answer,
+                difficulty=question.difficulty,
+                source_type="bank",
+                verification_status="verified",
+            )
+        )
+        created += 1
+    await db.commit()
+    return created
+
+
 async def import_math(db: AsyncSession, modules: list[OutlineModule]) -> int:
     rows = (await db.execute(select(KnowledgePoint).where(KnowledgePoint.subject == "math"))).scalars().all()
     by_code = {row.code: row for row in rows}
@@ -372,6 +475,9 @@ async def run_import(data_dir: Path, subjects: set[str]) -> dict[str, int]:
             summary["chinese_pieces"] = len(pieces)
             summary["chinese_no_catalog_meta"] = missing_meta
             summary["chinese_created"] = await import_chinese(db, pieces)
+            context_questions = parse_dictation_context(data_dir / "chinese" / "dictation-context.json", pieces)
+            summary["chinese_context_questions"] = len(context_questions)
+            summary["chinese_context_created"] = await import_dictation_context(db, context_questions)
             topics = parse_composition_topics(data_dir / "chinese" / "composition-topics.md")
             summary["chinese_topics"] = len(topics)
             summary["chinese_topics_created"] = await import_composition_topics(db, topics)

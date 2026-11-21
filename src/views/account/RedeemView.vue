@@ -8,7 +8,7 @@ import { redeemCode, fetchSponsorStatus, type RedeemGranted, type SponsorStatus 
 import { useAuthStore } from '@/stores/auth'
 import { useMock } from '@/lib/mode'
 import { PageHeader } from 'xiaobo-ui'
-import { accountPlanBadgeClass, accountPlanLabel, afLimitText, formatDate } from './plan'
+import { accountPlanBadgeClass, accountPlanLabel, formatDate } from './plan'
 
 const auth = useAuthStore()
 
@@ -19,6 +19,7 @@ const redeemError = ref('')
 const status = ref<SponsorStatus | null>(null)
 const statusError = ref('')
 const refreshing = ref(false)
+const afUnlimited = computed(() => status.value?.fuel.unlimited === true || status.value?.effectivePlan === 'owner')
 
 const redeemErrorText: Record<string, string> = {
   redeem_invalid_code: '兑换码不存在，请检查拼写（格式如 STAIRS-XXXX-XXXX）',
@@ -132,7 +133,7 @@ onMounted(async () => {
     <div class="card p-5 md:p-6">
       <div class="flex items-center gap-2">
         <Ticket class="h-4 w-4 text-ink-faint" aria-hidden="true" />
-        <h2 class="font-display text-xl font-semibold text-ink">输入兑换码</h2>
+        <h2 class="font-display text-xl font-medium text-ink">输入兑换码</h2>
       </div>
       <form class="mt-4 flex flex-col gap-3 sm:flex-row" @submit.prevent="submit">
         <div class="flex-1">
@@ -192,10 +193,10 @@ onMounted(async () => {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
           <Gift class="h-4 w-4 text-ink-faint" aria-hidden="true" />
-          <h2 class="font-display text-xl font-semibold text-ink">当前额度</h2>
+          <h2 class="font-display text-xl font-medium text-ink">当前额度</h2>
         </div>
         <div class="flex items-center gap-2">
-          <span class="inline-flex h-6 select-none items-center rounded-full px-2.5 text-2xs font-medium" :class="accountPlanBadgeClass(status.effectivePlan)">
+          <span v-if="status.effectivePlan !== 'owner'" class="inline-flex h-6 select-none items-center rounded-full px-2.5 text-2xs font-medium" :class="accountPlanBadgeClass(status.effectivePlan)">
             {{ accountPlanLabel(status.effectivePlan) }}
           </span>
           <button class="btn-ghost flex items-center gap-1 text-xs" type="button" :disabled="refreshing" @click="refreshAfterRedeem">
@@ -210,14 +211,14 @@ onMounted(async () => {
         <div class="flex items-baseline justify-between gap-2">
           <span class="text-2xs text-ink-faint">月度 AF</span>
           <span class="text-sm tabular-nums" :class="status.fuel.limit > 0 && status.fuel.used > status.fuel.limit ? 'font-medium text-danger' : 'text-ink-soft'">
-            {{ status.fuel.used }} / {{ afLimitText(status.fuel.limit) }}
+             {{ status.fuel.used }} / {{ afUnlimited ? '无限' : status.fuel.limit }}
           </span>
         </div>
-        <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]" role="img" :aria-label="`已用 ${status.fuel.used}，上限 ${afLimitText(status.fuel.limit)}`">
-          <div class="h-full rounded-full transition-[width] duration-300" :class="fuelBarClass" :style="{ width: `${status.fuel.limit > 0 ? fuelPct : 8}%` }" />
+        <div v-if="!afUnlimited" class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]" role="img" :aria-label="`已用 ${status.fuel.used}，上限 ${status.fuel.limit}`">
+          <div class="h-full rounded-full transition-[width] duration-300" :class="fuelBarClass" :style="{ width: `${fuelPct}%` }" />
         </div>
         <p v-if="status.fuel.daily" class="mt-2 text-2xs text-ink-faint">
-          今日：{{ status.fuel.daily.used }} / {{ afLimitText(status.fuel.daily.limit) }} AF
+          今日：{{ status.fuel.daily.used }} / {{ afUnlimited ? '无限' : status.fuel.daily.limit }} AF
         </p>
       </div>
 

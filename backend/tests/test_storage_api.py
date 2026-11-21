@@ -144,7 +144,7 @@ def test_plans_public_and_gate_filtered(client, monkeypatch: pytest.MonkeyPatch)
     response = client.get("/api/v1/account/plans")
     assert response.status_code == 200
     plans = {item["key"]: item for item in response.json()["plans"]}
-    assert set(plans) == {"free", "premium", "owner"}
+    assert set(plans) == {"free", "premium"}
 
     assert plans["premium"]["monthlyAf"] == 3000
     assert plans["premium"]["dailyAf"] == 200
@@ -158,8 +158,3 @@ def test_plans_public_and_gate_filtered(client, monkeypatch: pytest.MonkeyPatch)
     assert plans["free"]["maxUploadMb"] == 10
     assert plans["free"]["rateMultiplier"] == 1
     assert plans["free"]["models"] == ["gpt-4o-mini"]
-
-    assert plans["owner"]["models"] == ["gpt-4o-mini", "o3-pro"]
-    assert plans["owner"]["rateMultiplier"] == 0
-    assert plans["owner"]["storageMb"] == 51200
-    assert plans["owner"]["maxUploadMb"] == 100

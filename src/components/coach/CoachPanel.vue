@@ -4,6 +4,8 @@ import { Sparkles } from 'lucide-vue-next'
 import { ChatInput, EmptyState, subjectNames, subjectSoft, subjectText } from 'xiaobo-ui'
 import { useCoachStore } from '@/stores/coach'
 import CoachMessageList from './CoachMessageList.vue'
+import DictateButton from '@/components/audio/DictateButton.vue'
+import { appendTranscript, micSupported } from '@/lib/voice'
 import { demoMode, followUpsFor, startersFor } from './context'
 
 const props = withDefaults(
@@ -104,6 +106,11 @@ function useStarter(text: string) {
   inputRef.value?.focus()
 }
 
+function onDictateTranscript(text: string) {
+  draft.value = appendTranscript(draft.value, text)
+  inputRef.value?.focus()
+}
+
 async function doSendText(text: string) {
   const t = text.trim()
   if (!t || store.isActiveBusy) return
@@ -134,7 +141,7 @@ defineExpose({ newConversation })
     :class="
       variant === 'drawer'
         ? 'h-full'
-        : 'h-full md:h-[calc(100dvh-17rem)] md:min-h-[26rem]'
+        : 'card h-full p-3 md:h-[calc(100dvh-17rem)] md:min-h-[26rem]'
     "
   >
     <span class="sr-only" aria-live="polite">{{ liveText }}</span>
@@ -238,6 +245,9 @@ defineExpose({ newConversation })
       <p class="mt-1 text-2xs leading-4 text-ink-faint">
         开启后对话会检索你的记忆库并可能将其内容发送给 AI 服务
       </p>
+      <p v-if="micSupported && !demoMode" class="mt-1 text-2xs leading-4 text-ink-faint">
+        麦克风录音上传到语音转写服务，转写结果先填入草稿，由你确认发送。
+      </p>
     </div>
 
     <div class="mt-3 shrink-0">
@@ -250,6 +260,9 @@ defineExpose({ newConversation })
         @send="doSend"
         @stop="onStop"
       >
+        <template #leading>
+          <DictateButton @transcript="onDictateTranscript" />
+        </template>
         <template #send-icon>
           <span class="flex items-center gap-1.5"><Sparkles class="h-3.5 w-3.5" />发送</span>
         </template>

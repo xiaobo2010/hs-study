@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import quota
@@ -33,6 +33,7 @@ from app.schemas.chinese import (
     CompositionTopicOut,
     DictationAttemptIn,
     DictationAttemptOut,
+    DictationDueItemOut,
     DictationItemOut,
     FrameworkReviewIn,
     MaterialGenerateIn,
@@ -568,17 +569,33 @@ async def read_work(
     return _work_out(work, list(versions), feedbacks)
 
 
+def _dictation_item_out(item: ContentItem) -> DictationItemOut:
+    stem = item.stem or {}
+    answer = item.answer or {}
+    return DictationItemOut(
+        id=str(item.id),
+        source=stem.get("source", ""),
+        hint=stem.get("hint", ""),
+        answer=answer.get("text", "") or _expected_text(item),
+        common_errors=answer.get("common_errors", []),
+        difficulty=item.difficulty,
+    )
+
+
 @router.get("/dictation/queue", response_model=list[DictationItemOut])
 async def dictation_queue(
     kind: str = Query(default="dictation"),
     scope: str | None = Query(default=None),
     phenomenon: str | None = Query(default=None),
+    difficulty: int | None = Query(default=None, ge=1, le=3),
     cursor: str | None = Query(default=None),
-    limit: int = Query(default=20),
+    limit: int = Query(default=20, ge=1, le=100),
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[DictationItemOut]:
     stmt = select(ContentItem).where(ContentItem.subject == "chinese", ContentItem.kind == kind)
+    if difficulty is not None:
+        stmt = stmt.where(ContentItem.difficulty == difficulty)
     stmt = apply_cursor(stmt, ContentItem, cursor, limit)
     items = (await db.execute(stmt)).scalars().all()
     result: list[DictationItemOut] = []
@@ -588,14 +605,54 @@ async def dictation_queue(
             continue
         if phenomenon and kind in PHENOMENON_KINDS and stem.get("phenomenon") != phenomenon:
             continue
-        answer = item.answer or {}
+        result.append(_dictation_item_out(item))
+    return result
+
+
+@router.get("/dictation/due", response_model=list[DictationDueItemOut])
+async def dictation_due(
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[DictationDueItemOut]:
+    now = datetime.now(timezone.utc)
+    stmt = apply_user_scope(select(ReviewTask), ReviewTask, user).where(
+        ReviewTask.subject == "chinese",
+        ReviewTask.origin == "dictation",
+        ReviewTask.status == "pending",
+        ReviewTask.content_item_id.is_not(None),
+        ReviewTask.due_at.is_not(None),
+        ReviewTask.due_at <= now,
+    )
+    stmt = apply_cursor(stmt, ReviewTask, cursor, limit)
+    tasks = (await db.execute(stmt)).scalars().all()
+    if not tasks:
+        return []
+    items = {
+        row.id: row
+        for row in (
+            await db.execute(
+                select(ContentItem).where(ContentItem.id.in_([task.content_item_id for task in tasks]))
+            )
+        ).scalars()
+    }
+    result: list[DictationDueItemOut] = []
+    seen: set[int] = set()
+    for task in tasks:
+        item = items.get(task.content_item_id)
+        if item is None or item.id in seen:
+            continue
+        seen.add(item.id)
+        due_at = task.due_at
+        if due_at.tzinfo is None:
+            due_at = due_at.replace(tzinfo=timezone.utc)
+        item_out = _dictation_item_out(item)
         result.append(
-            DictationItemOut(
-                id=str(item.id),
-                source=stem.get("source", ""),
-                hint=stem.get("hint", ""),
-                answer=answer.get("text", "") or _expected_text(item),
-                common_errors=answer.get("common_errors", []),
+            DictationDueItemOut(
+                **item_out.model_dump(),
+                task_id=task.id,
+                due_at=due_at,
             )
         )
     return result
@@ -643,14 +700,45 @@ async def dictation_attempt(
         )
     )
     if next_review_at is not None:
-        db.add(
-            ReviewTask(
-                user_id=user.id,
-                subject="chinese",
-                content_item_id=item.id,
-                due_at=next_review_at,
-                origin="dictation",
+        existing = await db.scalar(
+            select(ReviewTask.id).where(
+                ReviewTask.user_id == user.id,
+                ReviewTask.content_item_id == item.id,
+                ReviewTask.origin == "dictation",
+                ReviewTask.status == "pending",
             )
+        )
+        if existing is None:
+            db.add(
+                ReviewTask(
+                    user_id=user.id,
+                    subject="chinese",
+                    content_item_id=item.id,
+                    due_at=next_review_at,
+                    origin="dictation",
+                )
+            )
+        else:
+            await db.execute(
+                update(ReviewTask)
+                .where(
+                    ReviewTask.user_id == user.id,
+                    ReviewTask.content_item_id == item.id,
+                    ReviewTask.origin == "dictation",
+                    ReviewTask.status == "pending",
+                )
+                .values(due_at=next_review_at)
+            )
+    else:
+        await db.execute(
+            update(ReviewTask)
+            .where(
+                ReviewTask.user_id == user.id,
+                ReviewTask.content_item_id == item.id,
+                ReviewTask.origin == "dictation",
+                ReviewTask.status == "pending",
+            )
+            .values(status="done")
         )
     await db.commit()
     return DictationAttemptOut(

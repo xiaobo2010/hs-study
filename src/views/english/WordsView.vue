@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { Check, CheckCircle2, Eye, RefreshCw, Volume2, X } from 'lucide-vue-next'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { Check, CheckCircle2, Eye, RefreshCw, X } from 'lucide-vue-next'
 import { PageHeader, Skeleton } from 'xiaobo-ui'
 import type { WordItem } from '@/mock/types'
 import { fetchWordSession, submitWordAttempt, type WordAttemptResult, type WordAttemptStage } from '@/api/english'
+import SpeakButton from '@/components/audio/SpeakButton.vue'
+import { browserTtsSupported } from '@/lib/voice'
 import { useMock } from '@/lib/mode'
 
 const words = ref<WordItem[]>([])
@@ -21,8 +23,10 @@ const attemptResults = reactive(new Map<string, WordAttemptResult>())
 const attemptError = ref('')
 const stageStartedAt = ref(Date.now())
 
-const speechSupported = typeof window !== 'undefined' && 'speechSynthesis' in window
-const speaking = ref(false)
+const wordSpeakRef = ref<InstanceType<typeof SpeakButton> | null>(null)
+const wordSpeakError = ref('')
+const exampleSpeakRef = ref<InstanceType<typeof SpeakButton> | null>(null)
+const exampleSpeakError = ref('')
 
 onMounted(async () => {
   words.value = await fetchWordSession()
@@ -43,40 +47,6 @@ const options = computed(() => {
 
 const newCount = computed(() => words.value.filter((w) => w.isNew).length)
 const reviewCount = computed(() => words.value.filter((w) => !w.isNew).length)
-
-function stopSpeech() {
-  if (!speechSupported) return
-  window.speechSynthesis.cancel()
-  speaking.value = false
-}
-
-function toggleSpeak() {
-  if (!speechSupported || !current.value) return
-  if (speaking.value) {
-    stopSpeech()
-    return
-  }
-  window.speechSynthesis.cancel()
-  const utterance = new SpeechSynthesisUtterance(current.value.word)
-  utterance.lang = 'en-US'
-  utterance.onend = () => {
-    speaking.value = false
-  }
-  utterance.onerror = () => {
-    speaking.value = false
-  }
-  speaking.value = true
-  window.speechSynthesis.speak(utterance)
-}
-
-watch(
-  () => current.value?.word,
-  (nw, ow) => {
-    if (nw !== ow) stopSpeech()
-  },
-)
-
-onBeforeUnmount(stopSpeech)
 
 function startChoose() {
   stage.value = 'choose'
@@ -221,7 +191,7 @@ const doneSummary = computed(() => {
 
       <div v-if="stage === 'done'" class="card p-8 text-center">
         <CheckCircle2 class="mx-auto h-10 w-10 text-success" />
-        <p class="mt-3 font-display text-xl font-semibold text-ink">今日词单完成</p>
+        <p class="mt-3 font-display text-xl font-medium text-ink">今日词单完成</p>
         <p class="mt-1.5 text-[15px] text-ink-faint">
           新学 {{ newCount }} 词 · 复习 {{ reviewCount }} 词。{{ doneSummary }}
         </p>
@@ -242,26 +212,56 @@ const doneSummary = computed(() => {
             >
               {{ current.isNew ? '新词' : '到期复习' }}
             </span>
-            <button
-              type="button"
-              class="absolute right-4 top-4 grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface text-ink-soft transition-colors hover:bg-ink/[0.04] hover:text-ink disabled:pointer-events-none disabled:opacity-40"
-              :disabled="!speechSupported"
-              :class="speaking ? 'border-english/40 text-english' : ''"
-              :aria-label="speaking ? '停止朗读' : `朗读 ${current.word}`"
-              :title="speechSupported ? undefined : '当前浏览器不支持语音朗读'"
-              @click="toggleSpeak"
-            >
-              <Volume2 class="h-5 w-5" aria-hidden="true" />
-            </button>
-            <p class="font-display text-[40px] font-semibold tracking-wide text-ink">{{ current.word }}</p>
+            <SpeakButton
+              ref="wordSpeakRef"
+              class="absolute right-4 top-4"
+              :text="current.word"
+              label="朗读单词"
+              @error="(message: string) => (wordSpeakError = message)"
+            />
+            <p class="font-display text-[40px] font-medium tracking-wide text-ink">{{ current.word }}</p>
             <p class="mt-2 text-base text-ink-soft">{{ current.phonetic }} <span class="text-ink-faint">· {{ current.pos }}</span></p>
+            <p
+              v-if="wordSpeakError"
+              class="mt-2 text-2xs text-danger"
+              aria-live="polite"
+            >
+              {{ wordSpeakError }}
+              <button
+                v-if="!useMock && browserTtsSupported"
+                type="button"
+                class="ml-1 underline underline-offset-2 hover:text-danger/80"
+                @click="wordSpeakRef?.speakBrowser()"
+              >改用浏览器朗读</button>
+            </p>
           </div>
 
           <div v-if="stage === 'recog'" class="p-5 text-center">
             <p class="text-[15px] text-ink-faint">先在心里回忆词义，再选择下一步</p>
             <div v-if="revealed" class="mt-4 space-y-2 rounded-xl bg-ink/[0.02] p-4 text-left">
               <p class="text-[17px] font-medium text-ink">{{ current.meaning }}</p>
-              <p class="text-[15px] leading-7 text-ink-soft">{{ current.example }}</p>
+              <div v-if="current.example" class="flex items-start gap-1.5">
+                <p class="min-w-0 flex-1 text-[15px] leading-7 text-ink-soft">{{ current.example }}</p>
+                <SpeakButton
+                  ref="exampleSpeakRef"
+                  :text="current.example"
+                  label="朗读例句"
+                  @error="(message: string) => (exampleSpeakError = message)"
+                />
+              </div>
+              <p
+                v-if="exampleSpeakError"
+                class="text-2xs text-danger"
+                aria-live="polite"
+              >
+                {{ exampleSpeakError }}
+                <button
+                  v-if="!useMock && browserTtsSupported"
+                  type="button"
+                  class="ml-1 underline underline-offset-2 hover:text-danger/80"
+                  @click="exampleSpeakRef?.speakBrowser()"
+                >改用浏览器朗读</button>
+              </p>
               <p class="text-[15px] text-ink-faint">{{ current.exampleZh }}</p>
               <p class="text-[15px] text-english">{{ current.collocation }}</p>
             </div>

@@ -4,9 +4,8 @@ import { RouterLink } from 'vue-router'
 import { HardDrive, Sparkles, Ticket } from 'lucide-vue-next'
 import { fetchPlans, fetchStorage, type PlanView, type StorageUsage } from '@/api/account'
 import { fetchSponsorStatus, type SponsorStatus } from '@/api/sponsor'
-import { useMock } from '@/lib/mode'
 import { PageHeader } from 'xiaobo-ui'
-import { accountPlanBadgeClass, accountPlanLabel, afLimitText, formatBytes, formatDate } from './plan'
+import { accountPlanBadgeClass, accountPlanLabel, formatBytes, formatDate } from './plan'
 
 const loading = ref(true)
 const plans = ref<PlanView[]>([])
@@ -16,6 +15,9 @@ const loadError = ref('')
 const redeemRoute = '/account/redeem'
 
 const effectivePlan = computed(() => status.value?.effectivePlan ?? storage.value?.plan ?? null)
+const afUnlimited = computed(
+  () => (status.value?.fuel.unlimited ?? false) || effectivePlan.value === 'owner',
+)
 
 function isCurrent(key: PlanView['key']): boolean {
   return effectivePlan.value === key
@@ -51,15 +53,15 @@ const storageView = computed(() => {
 
 function planRows(plan: PlanView): { label: string; value: string }[] {
   return [
-    { label: '月度 AF 额度', value: afLimitText(plan.monthlyAf) },
-    { label: '日 AF 额度', value: afLimitText(plan.dailyAf) },
+    { label: '月度 AF 额度', value: String(plan.monthlyAf) },
+    { label: '日 AF 额度', value: String(plan.dailyAf) },
     { label: '存储空间', value: storageLimitText(plan) },
     { label: '单文件上传上限', value: plan.maxUploadMb > 0 ? `${plan.maxUploadMb} MB` : '不限' },
     {
       label: '请求速率倍率',
       value: plan.rateMultiplier > 0 ? `基础速率 ×${plan.rateMultiplier}` : '不限速',
     },
-    { label: '可用模型', value: plan.models.length > 0 ? plan.models.join('、') : '基础模型' },
+    { label: '可用模型', value: plan.key === 'free' ? '基础模型' : '更多高级模型' },
   ]
 }
 
@@ -67,7 +69,7 @@ onMounted(async () => {
   try {
     // 三端点并行：套餐矩阵 / 空间用量 / 当前档位与 fuel
     const [p, s, st] = await Promise.all([fetchPlans(), fetchStorage(), fetchSponsorStatus()])
-    plans.value = p.plans
+    plans.value = p.plans.filter(plan => plan.key === 'free' || plan.key === 'premium')
     storage.value = s
     status.value = st
   } catch (err) {
@@ -98,10 +100,10 @@ onMounted(async () => {
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2">
             <Sparkles class="h-4 w-4 text-ink-faint" aria-hidden="true" />
-            <h2 class="font-display text-xl font-semibold text-ink">当前状态</h2>
+            <h2 class="font-display text-xl font-medium text-ink">当前状态</h2>
           </div>
           <span
-            v-if="effectivePlan"
+            v-if="effectivePlan && effectivePlan !== 'owner'"
             class="inline-flex h-6 select-none items-center rounded-full px-2.5 text-2xs font-medium"
             :class="accountPlanBadgeClass(effectivePlan)"
           >
@@ -113,23 +115,24 @@ onMounted(async () => {
           <div class="mt-4 w-full max-w-[420px]">
             <div class="flex items-baseline justify-between gap-2">
               <span class="text-2xs text-ink-faint">月度 AF</span>
-              <span class="text-sm tabular-nums" :class="status.fuel.limit > 0 && status.fuel.used > status.fuel.limit ? 'font-medium text-danger' : 'text-ink-soft'">
-                {{ status.fuel.used }} / {{ afLimitText(status.fuel.limit) }}
+              <span class="text-sm tabular-nums" :class="!afUnlimited && status.fuel.limit > 0 && status.fuel.used > status.fuel.limit ? 'font-medium text-danger' : 'text-ink-soft'">
+                {{ status.fuel.used }} / {{ afUnlimited ? '无限' : status.fuel.limit }}
               </span>
             </div>
-            <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]" role="img" :aria-label="`已用 ${status.fuel.used}，上限 ${afLimitText(status.fuel.limit)}`">
+            <div v-if="!afUnlimited" class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]" role="img" :aria-label="`已用 ${status.fuel.used}，上限 ${status.fuel.limit}`">
               <div
                 class="h-full rounded-full"
                 :class="status.fuel.limit > 0 && status.fuel.used > status.fuel.limit ? 'bg-danger' : fuelPct >= 80 ? 'bg-warn' : 'bg-brand'"
-                :style="{ width: `${status.fuel.limit > 0 ? fuelPct : 8}%` }"
+                :style="{ width: `${fuelPct}%` }"
               />
             </div>
             <p v-if="status.fuel.daily" class="mt-2 text-2xs text-ink-faint">
-              今日：{{ status.fuel.daily.used }} / {{ afLimitText(status.fuel.daily.limit) }} AF
+              今日：{{ status.fuel.daily.used }} / {{ afUnlimited ? '无限' : status.fuel.daily.limit }} AF
             </p>
           </div>
           <p class="mt-3 text-[13px] text-ink-faint">
-            <template v-if="status.grant">
+            <template v-if="effectivePlan === 'owner'">管理账号，AF 额度无限。</template>
+            <template v-else-if="status.grant">
               档位来自兑换码授予，{{ status.grant.expiresAt ? `${formatDate(status.grant.expiresAt)} 到期` : '长期有效' }}。
             </template>
             <template v-else>档位来自账号分组{{ status.groupPlan !== 'free' ? `（${accountPlanLabel(status.groupPlan)}）` : '（免费档）' }}。</template>
@@ -143,9 +146,9 @@ onMounted(async () => {
       </div>
 
       <div class="card p-5 md:p-6">
-        <h2 class="font-display text-xl font-semibold text-ink">套餐对比</h2>
+        <h2 class="font-display text-xl font-medium text-ink">套餐对比</h2>
         <p class="mt-1 text-xs text-ink-faint">数据来自后端套餐端点，各档位权益如下</p>
-        <div class="mt-5 grid gap-4 lg:grid-cols-3">
+        <div class="mt-5 grid gap-4 sm:grid-cols-2">
           <div
             v-for="plan in plans"
             :key="plan.key"
@@ -153,7 +156,7 @@ onMounted(async () => {
             :class="isCurrent(plan.key) ? 'border-brand/40 ring-2 ring-brand/30' : 'border-line'"
           >
             <div class="flex items-center justify-between gap-2">
-              <span class="font-display text-lg font-semibold text-ink">{{ accountPlanLabel(plan.key) }}</span>
+              <span class="font-display text-lg font-medium text-ink">{{ accountPlanLabel(plan.key) }}</span>
               <span
                 class="inline-flex h-6 select-none items-center rounded-full px-2.5 text-2xs font-medium"
                 :class="accountPlanBadgeClass(plan.key)"
@@ -176,7 +179,7 @@ onMounted(async () => {
       <div class="card p-5 md:p-6">
         <div class="flex items-center gap-2">
           <HardDrive class="h-4 w-4 text-ink-faint" aria-hidden="true" />
-          <h2 class="font-display text-xl font-semibold text-ink">空间用量</h2>
+          <h2 class="font-display text-xl font-medium text-ink">空间用量</h2>
         </div>
         <template v-if="storageView">
           <div class="mt-4 w-full max-w-[420px]">

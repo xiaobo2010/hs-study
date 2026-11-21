@@ -4,7 +4,7 @@ import logging
 import math
 import time
 
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.memory_config import memory_settings
@@ -81,50 +81,82 @@ def _validate_filters(filters: dict | None) -> dict:
     return {key: value for key, value in filters.items() if value is not None}
 
 
-async def _active_candidates(
-    db: AsyncSession, user_id: int, model_id: str, filters: dict
-) -> list[tuple[float, MemoryChunk, MemoryItem]]:
-    stmt = (
-        select(MemoryChunk, MemoryItem)
-        .join(MemoryItem, MemoryItem.id == MemoryChunk.memory_id)
-        .where(
-            MemoryChunk.user_id == user_id,
-            MemoryChunk.embedding_model == model_id,
-            MemoryChunk.revision == MemoryItem.active_revision,
-            MemoryChunk.embedding.isnot(None),
-        )
+def _dialect_name(db: AsyncSession) -> str:
+    bind = db.bind
+    if bind is None:
+        return ""
+    return bind.dialect.name
+
+
+def _candidate_filters(stmt, user_id: int, model_id: str, filters: dict):
+    """候选集强制过滤：用户隔离 + active revision + 同一 embedding 模型。"""
+    stmt = stmt.where(
+        MemoryChunk.user_id == user_id,
+        MemoryChunk.embedding_model == model_id,
+        MemoryChunk.revision == MemoryItem.active_revision,
+        MemoryChunk.embedding.isnot(None),
     )
     if "kind" in filters:
         stmt = stmt.where(MemoryItem.kind == filters["kind"])
     if "subject" in filters:
         stmt = stmt.where(MemoryItem.subject == filters["subject"])
+    return stmt
+
+
+def _candidate_join(stmt):
+    return stmt.join(MemoryItem, MemoryItem.id == MemoryChunk.memory_id)
+
+
+async def _count_candidates(
+    db: AsyncSession, user_id: int, model_id: str, filters: dict
+) -> int:
+    stmt = _candidate_filters(
+        _candidate_join(select(func.count()).select_from(MemoryChunk)),
+        user_id,
+        model_id,
+        filters,
+    )
+    return int(await db.scalar(stmt) or 0)
+
+
+async def _active_candidates(
+    db: AsyncSession, user_id: int, model_id: str, filters: dict
+) -> list[tuple[float, MemoryChunk, MemoryItem]]:
+    stmt = _candidate_filters(
+        _candidate_join(select(MemoryChunk, MemoryItem)),
+        user_id,
+        model_id,
+        filters,
+    )
     rows = (await db.execute(stmt)).all()
     return [(0.0, chunk, item) for chunk, item in rows]
 
 
-async def search_memory(
+async def _pg_dense_candidates(
     db: AsyncSession,
     user_id: int,
-    query: str,
-    filters: dict | None = None,
-    top_k: int = DEFAULT_TOP_K,
-) -> dict:
-    """用户内 Dense 召回 + Rerank 精排。
+    model_id: str,
+    filters: dict,
+    query_vector: list[float],
+) -> list[tuple[float, MemoryChunk, MemoryItem]]:
+    """PG 方言：pgvector cosine 距离 `<=>` 下推，ORDER BY 距离 LIMIT Top-K。
 
-    SQLite 路径：候选集全量拉取后内存 cosine 排序；
-    PG 方言可用 pgvector 余弦算子下推，留 M5 混合召回/规模化优化。
+    向量字面量经参数绑定传 text，SQL 内 `CAST(:query_vector AS vector)` 显式转型，
+    避免 asyncpg 未知类型编解码问题；过滤条件与 SQLite 路径完全一致。
     """
-    started = time.monotonic()
-    query = _validate_query(query)
-    filters = _validate_filters(filters)
-    if not 1 <= top_k <= 10:
-        raise RetrievalError("MEM_BAD_TOP_K", "topK must be between 1 and 10")
+    vector_literal = "[" + ",".join(repr(float(v)) for v in query_vector) + "]"
+    distance = text("memory_chunks.embedding <=> CAST(:query_vector AS vector)")
+    stmt = _candidate_filters(
+        _candidate_join(select(MemoryChunk, MemoryItem)),
+        user_id,
+        model_id,
+        filters,
+    ).order_by(distance, MemoryChunk.id).limit(DENSE_TOP_K)
+    rows = (await db.execute(stmt, {"query_vector": vector_literal})).all()
+    return [(0.0, chunk, item) for chunk, item in rows]
 
-    model_id = memory_settings().embeddings_model
-    rows = await _active_candidates(db, user_id, model_id, filters)
-    if not rows:
-        return _build([], {"degraded": False, "took_ms": _elapsed_ms(started), "candidates": 0})
 
+async def _embed_query(query: str) -> list[float]:
     try:
         query_vector = (await _provider_client().embed_texts([query]))[0]
     except MemoryProviderError as exc:
@@ -136,6 +168,43 @@ async def search_memory(
         raise RetrievalError(
             "MEM_QUERY_EMBEDDING_FAILED", "invalid query embedding", 503
         )
+    return query_vector
+
+
+async def search_memory(
+    db: AsyncSession,
+    user_id: int,
+    query: str,
+    filters: dict | None = None,
+    top_k: int = DEFAULT_TOP_K,
+) -> dict:
+    """用户内 Dense 召回 + Rerank 精排。
+
+    方言分支：
+    - PostgreSQL：先廉价计数判断空语料（空语料不外呼 embed），
+      再用 pgvector `<=>` 余弦距离下推排序取 Top 40；
+    - SQLite（及未知方言）：候选集全量拉取后内存 cosine 排序。
+    两条路径过滤、降级与错误语义完全一致；dense 分数统一本地复算，
+    保证跨方言数值口径一致。
+    """
+    started = time.monotonic()
+    query = _validate_query(query)
+    filters = _validate_filters(filters)
+    if not 1 <= top_k <= 10:
+        raise RetrievalError("MEM_BAD_TOP_K", "topK must be between 1 and 10")
+
+    model_id = memory_settings().embeddings_model
+    pg_pushdown = _dialect_name(db) == "postgresql"
+    if pg_pushdown:
+        if await _count_candidates(db, user_id, model_id, filters) == 0:
+            return _build([], {"degraded": False, "took_ms": _elapsed_ms(started), "candidates": 0})
+        query_vector = await _embed_query(query)
+        rows = await _pg_dense_candidates(db, user_id, model_id, filters, query_vector)
+    else:
+        rows = await _active_candidates(db, user_id, model_id, filters)
+        if not rows:
+            return _build([], {"degraded": False, "took_ms": _elapsed_ms(started), "candidates": 0})
+        query_vector = await _embed_query(query)
 
     scored: list[tuple[float, MemoryChunk, MemoryItem]] = []
     for _score, chunk, item in rows:
@@ -144,8 +213,12 @@ async def search_memory(
         if not isinstance(vector, list) or len(vector) != len(query_vector):
             continue
         scored.append((_cosine(query_vector, vector), chunk, item))
-    scored.sort(key=lambda row: row[0], reverse=True)
-    dense_top = scored[:DENSE_TOP_K]
+    if pg_pushdown:
+        # SQL 已按 cosine 距离排序并 LIMIT Top 40，本地复算只补分数
+        dense_top = scored
+    else:
+        scored.sort(key=lambda row: row[0], reverse=True)
+        dense_top = scored[:DENSE_TOP_K]
 
     # 条目级多样性去重：同一 memory 最多 MAX_CHUNKS_PER_MEMORY 个 chunk 进精排
     per_memory: dict[int, int] = {}

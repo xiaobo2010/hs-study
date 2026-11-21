@@ -103,6 +103,8 @@ defineExpose({ focus })
         <slot name="attach-icon">＋</slot>
       </button>
 
+      <slot name="leading" />
+
       <textarea
         ref="textareaRef"
         :value="modelValue"

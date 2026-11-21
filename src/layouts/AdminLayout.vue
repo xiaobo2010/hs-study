@@ -30,11 +30,11 @@ function isActive(to: string) {
 
 <template>
   <div class="min-h-screen bg-paper">
-    <aside class="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line bg-surface md:flex">
+    <aside class="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line bg-paper md:flex">
       <div class="flex items-center gap-2.5 px-5 pb-3 pt-6">
-        <span class="grid h-9 w-9 place-items-center rounded-xl bg-ink font-display text-lg text-white">拾</span>
+        <span class="grid h-9 w-9 place-items-center rounded-xl bg-brand/10 font-display text-lg font-medium text-brand">拾</span>
         <div>
-          <p class="font-display text-lg tracking-wide text-ink">拾级</p>
+          <p class="font-display text-lg font-medium text-ink">拾级</p>
           <p class="text-2xs text-ink-faint">运营台</p>
         </div>
       </div>
@@ -71,10 +71,10 @@ function isActive(to: string) {
       </div>
     </aside>
 
-    <header class="sticky top-0 z-30 border-b border-line bg-surface md:hidden">
+    <header class="sticky top-0 z-30 border-b border-line bg-paper md:hidden">
       <div class="flex h-14 items-center gap-2.5 px-4">
-        <span class="grid h-7 w-7 place-items-center rounded-lg bg-ink font-display text-sm text-white">拾</span>
-        <p class="font-display text-base tracking-wide text-ink">拾级 · 运营台</p>
+        <span class="grid h-7 w-7 place-items-center rounded-lg bg-brand/10 font-display text-sm font-medium text-brand">拾</span>
+        <p class="font-display text-base font-medium text-ink">拾级 · 运营台</p>
         <span
           v-if="demoMode"
           class="ml-auto inline-flex items-center gap-1.5 rounded-full border border-warn/30 bg-warn/[0.07] px-2 py-0.5 text-2xs font-medium text-warn"

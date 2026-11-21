@@ -2,13 +2,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { storeToRefs } from 'pinia'
-import { CalendarDays, Check, ChevronRight, Flame, NotebookPen, PenLine, Settings2, ShieldCheck, TrendingUp } from 'lucide-vue-next'
-import type { CalendarDay, MasteryGroup, StudyStats } from '@/mock/types'
-import { fetchCalendar, fetchMastery, fetchStats } from '@/api/profile'
+import { Check, ChevronRight, Flame, NotebookPen, PenLine, Settings2, ShieldCheck, TrendingUp } from 'lucide-vue-next'
+import type { MasteryGroup, StudyStats } from '@/mock/types'
+import { fetchMastery, fetchStats } from '@/api/profile'
+import { uploadMathImage } from '@/api/math'
+import StudyCalendar from '@/components/StudyCalendar.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useUserStore } from '@/stores/user'
 import { useMock } from '@/lib/mode'
-import { markUnwired } from '@/lib/unwired'
 import { PageHeader, subjectBg, subjectText } from 'xiaobo-ui'
 
 const userStore = useUserStore()
@@ -21,8 +22,17 @@ onMounted(() => {
 
 const mastery = ref<MasteryGroup[]>([])
 const stats = ref<StudyStats | null>(null)
-const days = ref<CalendarDay[]>([])
-const summary = ref('')
+const masteryError = ref('')
+const statsError = ref('')
+const avatarBusy = ref(false)
+const avatarError = ref('')
+const avatarFile = ref<HTMLInputElement | null>(null)
+const builtinAvatars = ['拾', '学', '思', '恒', '进', '星']
+const avatarImage = computed(() => profile.value.avatarUrl && !profile.value.avatarUrl.startsWith('builtin:') ? profile.value.avatarUrl : '')
+const avatarLetter = computed(() => {
+  const index = /^builtin:avatar-([1-6])$/.exec(profile.value.avatarUrl)?.[1]
+  return index ? builtinAvatars[Number(index) - 1] : profile.value.nickname.charAt(0) || '学'
+})
 const loading = ref(true)
 const savedTip = ref(false)
 const saving = ref(false)
@@ -33,27 +43,63 @@ function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-onMounted(async () => {
-  if (useMock) {
-    const [m, s, c] = await Promise.all([fetchMastery(), fetchStats(), fetchCalendar()])
-    mastery.value = m
-    stats.value = s
-    days.value = c.days
-    summary.value = c.summary
-  } else {
-    // 真实模式：档案配置走 GET /profile；掌握度/统计/日历后端暂无端点，显式标记未接入（不伪造数据）
-    try {
-      await userStore.loadProfile()
-    } catch (err) {
-      profileError.value = errMsg(err)
-    }
-    markUnwired()
+async function loadProfile() {
+  profileError.value = ''
+  try { await userStore.loadProfile() } catch (err) { profileError.value = errMsg(err) }
+}
+
+async function loadMastery() {
+  masteryError.value = ''
+  try { mastery.value = await fetchMastery() } catch (err) { masteryError.value = errMsg(err) }
+}
+
+async function loadStats() {
+  statsError.value = ''
+  try { stats.value = await fetchStats() } catch (err) { statsError.value = errMsg(err) }
+}
+
+async function uploadAvatar(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file || avatarBusy.value) return
+  avatarError.value = ''
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    avatarError.value = '请选择 PNG、JPEG 或 WebP 图片'
+    return
   }
+  if (file.size > 2 * 1024 * 1024) {
+    avatarError.value = '头像图片不能超过 2 MB'
+    return
+  }
+  avatarBusy.value = true
+  try {
+    if (useMock) {
+      profile.value.avatarUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = () => reject(new Error('图片读取失败，请重试'))
+        reader.readAsDataURL(file)
+      })
+    } else {
+      const id = await uploadMathImage(file)
+      profile.value.avatarUrl = `/api/v1/assets/${id}`
+    }
+    savedTip.value = false
+  } catch (err) {
+    avatarError.value = errMsg(err)
+  } finally {
+    avatarBusy.value = false
+  }
+}
+
+onMounted(async () => {
+  await Promise.all([loadProfile(), loadMastery(), loadStats()])
   loading.value = false
 })
 
 async function save() {
-  if (saving.value) return
+  if (saving.value || avatarBusy.value || profileError.value) return
   saving.value = true
   saveError.value = ''
   try {
@@ -81,22 +127,6 @@ const provinceOptions = computed(() =>
 )
 const textbookOptions = computed(() => withCurrent(['人教版', '苏教版', '北师大版', '外研版'], profile.value.textbook))
 
-const now = new Date()
-const calendarTitle = `${now.getFullYear()} 年 ${now.getMonth() + 1} 月`
-const todayDate = now.getDate()
-
-const leadingDays = computed(() => {
-  const first = new Date(now.getFullYear(), now.getMonth(), 1).getDay()
-  return first === 0 ? 6 : first - 1
-})
-
-const cellStyle: Record<CalendarDay['state'], string> = {
-  done: 'bg-success/[0.08] text-success',
-  partial: 'bg-warn/[0.08] text-warn',
-  none: 'bg-ink/[0.03] text-ink-faint/70',
-  future: 'text-ink-faint/40',
-}
-
 const statCards = computed(() => {
   if (!stats.value) return []
   return [
@@ -120,7 +150,9 @@ const statCards = computed(() => {
       icon: TrendingUp,
       value: `${stats.value.wordsMastered}`,
       label: '已掌握单词',
-      sub: `目标 3500 · 完成 ${Math.round((stats.value.wordsMastered / stats.value.wordsTarget) * 100)}%`,
+      sub: stats.value.wordsTarget > 0
+        ? `当前词书 ${stats.value.wordsTarget} 词 · 完成 ${Math.round((stats.value.wordsMastered / stats.value.wordsTarget) * 100)}%`
+        : '当前词书暂无单词',
       cls: 'text-english',
       soft: 'bg-english/[0.06]',
     },
@@ -128,7 +160,7 @@ const statCards = computed(() => {
       icon: Flame,
       value: String(stats.value.streak),
       label: '连续学习天数',
-      sub: '近 30 天出勤 17 天',
+      sub: '按实际学习记录统计',
       cls: 'text-warn',
       soft: 'bg-warn/[0.06]',
     },
@@ -165,6 +197,7 @@ const statCards = computed(() => {
     <div v-else class="space-y-4">
       <p v-if="profileError" class="card border-l-2 border-danger p-3 text-[13px] text-danger" aria-live="polite">
         档案加载失败：{{ profileError }}
+        <button class="btn-soft ml-2 h-8 px-3" @click="loadProfile">重试</button>
       </p>
 
       <div v-if="!useMock && !userStore.profileComplete" class="card border-l-2 border-warn p-4 text-[15px] text-ink-soft">
@@ -174,8 +207,26 @@ const statCards = computed(() => {
       <div class="card p-5 md:p-6">
         <div class="flex items-center gap-2">
           <Settings2 class="h-4 w-4 text-ink-faint" />
-          <h2 class="font-display text-xl font-semibold text-ink">个人配置</h2>
+          <h2 class="font-display text-xl font-medium text-ink">个人配置</h2>
         </div>
+        <div class="mt-4 flex flex-wrap items-center gap-4">
+          <span class="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full bg-brand/10 text-xl font-medium text-brand">
+            <img v-if="avatarImage" :src="avatarImage" alt="头像预览" class="h-full w-full object-cover" />
+            <template v-else>{{ avatarLetter }}</template>
+          </span>
+          <div class="min-w-0 flex-1">
+            <label class="label" for="profile-nickname">昵称</label>
+            <input id="profile-nickname" v-model="profile.nickname" class="input" maxlength="40" placeholder="填写你的昵称" />
+          </div>
+          <button type="button" class="btn-ghost" :disabled="avatarBusy || saving" @click="avatarFile?.click()">{{ avatarBusy ? '上传中…' : '上传头像' }}</button>
+          <input ref="avatarFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" aria-label="选择头像图片" @change="uploadAvatar" />
+        </div>
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <span class="text-[13px] text-ink-faint">内置头像</span>
+          <button v-for="(letter, index) in builtinAvatars" :key="letter" type="button" class="grid h-8 w-8 place-items-center rounded-full border text-sm" :class="profile.avatarUrl === `builtin:avatar-${index + 1}` ? 'border-brand bg-brand/10 text-brand' : 'border-line text-ink-soft'" :aria-label="`选择头像${letter}`" :aria-pressed="profile.avatarUrl === `builtin:avatar-${index + 1}`" :disabled="avatarBusy || saving" @click="profile.avatarUrl = `builtin:avatar-${index + 1}`">{{ letter }}</button>
+          <span class="text-[13px] text-ink-faint">PNG / JPEG / WebP，最大 2 MB；选择后保存配置。</span>
+        </div>
+        <p v-if="avatarError" class="mt-2 text-[13px] text-danger" aria-live="polite">头像上传失败：{{ avatarError }}</p>
         <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label class="label">年级</label>
@@ -212,25 +263,24 @@ const statCards = computed(() => {
             </span>
             <span v-else-if="saveError" class="block text-xs text-danger" aria-live="polite">保存失败：{{ saveError }}</span>
           </span>
-          <button class="btn-brand" :disabled="saving" @click="save">保存配置</button>
+          <button class="btn-brand" :disabled="saving || avatarBusy || !!profileError" @click="save">{{ saving ? '保存中…' : '保存配置' }}</button>
         </div>
       </div>
 
-      <div v-if="!useMock" class="card p-5 text-[15px] text-ink-faint">
-        掌握度、学习统计与复习日历尚未接入真实后端，暂不展示演示数据。
-      </div>
-
-      <div v-else class="grid gap-4 lg:grid-cols-2">
+      <div class="grid gap-4 lg:grid-cols-2">
         <div class="card p-5 md:p-6">
-          <h2 class="font-display text-xl font-semibold text-ink">掌握度概览</h2>
+          <h2 class="font-display text-xl font-medium text-ink">掌握度概览</h2>
           <p class="mt-1 text-xs text-ink-faint">按近 30 天练习正确率估算，越低越薄弱</p>
-          <div class="mt-5 space-y-6">
+          <p v-if="masteryError" class="mt-4 text-[13px] text-danger" aria-live="polite">掌握度加载失败：{{ masteryError }} <button class="btn-soft h-8 px-3" @click="loadMastery">重试</button></p>
+          <p v-else-if="!mastery.some(group => group.items.length)" class="mt-5 text-sm leading-6 text-ink-faint">近 30 天暂无练习数据，完成练习后会展示掌握度。</p>
+          <div v-else class="mt-5 space-y-6">
             <div v-for="g in mastery" :key="g.key">
               <div class="flex items-center gap-2">
                 <span class="h-2 w-2 rounded-full" :class="subjectBg[g.key]" />
                 <p class="text-sm font-medium" :class="subjectText[g.key]">{{ g.name }}</p>
               </div>
-              <div class="mt-3 space-y-3.5">
+              <p v-if="!g.items.length" class="mt-3 text-sm text-ink-faint">暂无练习数据</p>
+              <div v-else class="mt-3 space-y-3.5">
                 <div v-for="item in g.items" :key="item.name">
                   <div class="flex items-baseline justify-between text-[15px]">
                     <span class="text-ink-soft">{{ item.name }}</span>
@@ -248,44 +298,19 @@ const statCards = computed(() => {
         </div>
 
         <div class="space-y-4">
-          <div class="grid grid-cols-2 gap-4">
+          <p v-if="statsError" class="card p-4 text-[13px] text-danger" aria-live="polite">统计加载失败：{{ statsError }} <button class="btn-soft h-8 px-3" @click="loadStats">重试</button></p>
+          <div v-else-if="stats" class="grid grid-cols-2 gap-4">
             <div v-for="s in statCards" :key="s.label" class="card p-4">
               <span class="grid h-8 w-8 place-items-center rounded-lg" :class="s.soft">
                 <component :is="s.icon" class="h-4 w-4" :class="s.cls" />
               </span>
-              <p class="mt-2.5 font-display text-3xl font-semibold tabular-nums text-ink">{{ s.value }}</p>
+              <p class="mt-2.5 font-display text-3xl font-medium tabular-nums text-ink">{{ s.value }}</p>
               <p class="text-[15px] text-ink-soft">{{ s.label }}</p>
               <p class="mt-0.5 text-[13px] text-ink-faint">{{ s.sub }}</p>
             </div>
           </div>
 
-          <div class="card p-5">
-            <div class="flex items-center gap-2">
-              <CalendarDays class="h-4 w-4 text-ink-faint" />
-              <h2 class="font-display text-xl font-semibold text-ink">复习日历 · {{ calendarTitle }}</h2>
-            </div>
-            <div class="mt-4 grid grid-cols-7 gap-1.5 text-center text-[13px] text-ink-faint">
-              <span v-for="w in ['一', '二', '三', '四', '五', '六', '日']" :key="w">{{ w }}</span>
-            </div>
-            <div class="mt-1.5 grid grid-cols-7 gap-1.5">
-              <span v-for="i in leadingDays" :key="'lead-' + i" />
-              <div
-                v-for="d in days"
-                :key="d.date"
-                class="grid aspect-square place-items-center rounded-lg text-[14px] tabular-nums"
-                :class="[cellStyle[d.state], d.date === todayDate ? 'ring-2 ring-brand/40' : '']"
-              >
-                <span v-if="d.state !== 'future'">{{ d.count > 0 ? d.count : '' }}</span>
-                <span v-else class="text-[13px]">{{ d.date }}</span>
-              </div>
-            </div>
-            <div class="mt-4 flex flex-wrap items-center gap-3 text-[13px] text-ink-faint">
-              <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-success/60" />完成 3 项以上</span>
-              <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-warn/60" />部分完成</span>
-              <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-ink/15" />未学习</span>
-            </div>
-            <p class="mt-3 rounded-xl bg-ink/[0.03] p-3 text-[15px] leading-7 text-ink-soft">{{ summary }}</p>
-          </div>
+          <StudyCalendar />
         </div>
       </div>
     </div>

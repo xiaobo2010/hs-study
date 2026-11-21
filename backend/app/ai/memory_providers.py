@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 
 from app.ai.memory_config import MemorySettings, memory_settings
+from app.core.config import settings
 
 RETRYABLE_CODES = {"MEM_UPSTREAM_TIMEOUT", "MEM_UPSTREAM_UNAVAILABLE", "MEM_UPSTREAM_RATE_LIMITED"}
 
@@ -54,6 +55,20 @@ def _invalid_response(detail: str) -> MemoryProviderError:
     return error
 
 
+_upstream_semaphore: asyncio.Semaphore | None = None
+_upstream_semaphore_size: int = 0
+
+
+def _upstream_gate() -> asyncio.Semaphore:
+    """跨请求共享的上游并发上限：超限排队等待，只影响时延不影响正确性。"""
+    global _upstream_semaphore, _upstream_semaphore_size
+    size = max(1, settings.memory_upstream_concurrency)
+    if _upstream_semaphore is None or _upstream_semaphore_size != size:
+        _upstream_semaphore = asyncio.Semaphore(size)
+        _upstream_semaphore_size = size
+    return _upstream_semaphore
+
+
 class MemoryProviderClient:
     def __init__(
         self,
@@ -92,8 +107,9 @@ class MemoryProviderClient:
         last_error: MemoryProviderError | None = None
         for attempt in range(attempts):
             try:
-                async with self._new_client() as client:
-                    response = await client.post(path, json=payload)
+                async with _upstream_gate():
+                    async with self._new_client() as client:
+                        response = await client.post(path, json=payload)
             except Exception as exc:
                 last_error = _translate_exception(exc)
                 retry_after = None

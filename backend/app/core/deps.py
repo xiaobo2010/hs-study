@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+import re
 
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import Select, select
@@ -33,7 +34,7 @@ class CurrentUser:
 def parse_groups(raw: str | None) -> list[str]:
     if not raw:
         return []
-    return [item.strip() for item in raw.split(",") if item.strip()]
+    return [item.strip() for item in re.split(r"[|,]", raw) if item.strip()]
 
 
 def role_from_groups(groups: list[str]) -> str:

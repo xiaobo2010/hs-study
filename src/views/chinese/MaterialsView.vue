@@ -282,7 +282,7 @@ async function verifyMaterial(material: WritingMaterial) {
     />
 
     <div class="card p-5 md:p-6">
-      <h2 class="font-display text-xl font-semibold text-ink">AI 生成素材</h2>
+      <h2 class="font-display text-xl font-medium text-ink">AI 生成素材</h2>
       <p class="mt-1 text-xs leading-5 text-ink-faint">
         按主题生成一条可直接引用的素材。生成结果会自动保存，并标记「AI 生成 · 未核实」；引用前请自行查证来源。
       </p>
@@ -335,7 +335,7 @@ async function verifyMaterial(material: WritingMaterial) {
 
     <div class="mt-5 card p-5 md:p-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="font-display text-xl font-semibold text-ink">我的素材</h2>
+        <h2 class="font-display text-xl font-medium text-ink">我的素材</h2>
         <button class="btn-ghost h-8" @click="showCreate = !showCreate; createError = ''">
           <Plus class="h-3.5 w-3.5" />{{ showCreate ? '收起表单' : '手写录入' }}
         </button>

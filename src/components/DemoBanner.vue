@@ -7,7 +7,7 @@ import { unwired } from '@/lib/unwired'
 <template>
   <div
     v-if="useMock"
-    class="mb-4 flex items-center gap-2.5 rounded-xl border border-warn/30 bg-warn/[0.08] px-4 py-3 text-[14px] leading-6 text-warn"
+    class="mb-6 flex items-center gap-2.5 border-b border-line pb-4 text-[14px] leading-6 text-ink-faint"
     role="status"
   >
     <FlaskConical class="h-4 w-4 shrink-0" />

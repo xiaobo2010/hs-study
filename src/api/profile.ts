@@ -1,4 +1,4 @@
-import { delay, notWiredError, requestJson } from './client'
+import { delay, requestJson } from './client'
 import { useMock } from '@/lib/mode'
 import { calendarDays, masteryGroups, monthlySummary, studyStats } from '@/mock/profile'
 import type { CalendarDay, MasteryGroup, StudyStats } from '@/mock/types'
@@ -8,6 +8,8 @@ import type { CalendarDay, MasteryGroup, StudyStats } from '@/mock/types'
 // 注意：后端无 profileComplete 字段，是否补全由前端按必填字段自行计算
 // TODO: 前端暂无 examDate/subjectScopes 编辑入口，只透传不伪造
 export interface ProfilePayload {
+  nickname: string | null
+  avatarUrl: string | null
   grade: string | null
   province: string | null
   textbook: string | null
@@ -17,7 +19,7 @@ export interface ProfilePayload {
 }
 
 export type ProfileUpdateInput = Partial<
-  Pick<ProfilePayload, 'grade' | 'province' | 'textbook' | 'dailyMinutes' | 'examDate' | 'subjectScopes'>
+  Pick<ProfilePayload, 'nickname' | 'avatarUrl' | 'grade' | 'province' | 'textbook' | 'dailyMinutes' | 'examDate' | 'subjectScopes'>
 >
 
 const PROFILE_PATH = '/api/v1/profile'
@@ -40,8 +42,7 @@ export async function fetchMastery(): Promise<MasteryGroup[]> {
     await delay()
     return masteryGroups
   }
-  // 后端 /api/v1/profile 仅含 grade/province 等档案字段，无掌握度分组端点
-  throw notWiredError('掌握度数据')
+  return requestJson<MasteryGroup[]>(`${PROFILE_PATH}/mastery`)
 }
 
 export async function fetchStats(): Promise<StudyStats> {
@@ -49,15 +50,15 @@ export async function fetchStats(): Promise<StudyStats> {
     await delay()
     return studyStats
   }
-  // 后端无学习统计端点
-  throw notWiredError('学习统计')
+  return requestJson<StudyStats>(`${PROFILE_PATH}/stats`)
 }
 
-export async function fetchCalendar(): Promise<{ days: CalendarDay[]; summary: string }> {
+export async function fetchCalendar(month?: string): Promise<{ month: string; days: CalendarDay[]; summary: string }> {
   if (useMock) {
     await delay()
-    return { days: calendarDays, summary: monthlySummary }
+    const now = new Date()
+    const selected = month ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+    return { month: selected, days: calendarDays, summary: monthlySummary }
   }
-  // 后端无学习日历端点
-  throw notWiredError('学习日历')
+  return requestJson(`${PROFILE_PATH}/calendar${month ? `?month=${encodeURIComponent(month)}` : ''}`)
 }

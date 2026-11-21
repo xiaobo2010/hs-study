@@ -156,7 +156,7 @@ async function toggle(row: AdminRedeemCode) {
 
     <div class="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
       <form class="card h-fit p-4 md:p-5" @submit.prevent="mint">
-        <h2 class="font-display text-lg font-semibold text-ink">铸码</h2>
+        <h2 class="font-display text-lg font-medium text-ink">铸码</h2>
         <p class="mt-1 text-2xs leading-5 text-ink-faint">至少填一项授予；码格式 STAIRS-XXXXXXXX-XXXXXXXX。</p>
 
         <div class="mt-4 space-y-4">
@@ -202,7 +202,7 @@ async function toggle(row: AdminRedeemCode) {
 
       <div class="card min-w-0 p-4 md:p-5">
         <div class="flex items-baseline justify-between gap-3">
-          <h2 class="font-display text-lg font-semibold text-ink">码列表</h2>
+          <h2 class="font-display text-lg font-medium text-ink">码列表</h2>
           <p class="text-2xs text-ink-faint">按提示段辨认，明文不可再查</p>
         </div>
         <div class="mt-4">

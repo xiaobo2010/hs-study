@@ -43,6 +43,12 @@ interface DictationItemWire {
   hint: string
   answer: string
   commonErrors: string[]
+  difficulty: number
+}
+
+interface DictationDueItemWire extends DictationItemWire {
+  taskId: number
+  dueAt: string
 }
 
 // POST /dictation/attempt 响应（camelCase，见 DictationAttemptOut / test_chinese_domain.py）
@@ -180,16 +186,24 @@ export interface MaterialVerifyResult {
   note: string | null
 }
 
-// 四种题型对应 backend DICTATION_KINDS；情境默写不传 kind（后端默认 kind=dictation）
+// 四种题型对应 backend DICTATION_KINDS；学生端情境默写显式请求 kind=context，dictation 仅保留旧数据兼容
 export type DictationKind = 'dictation' | 'context' | 'word_meaning' | 'translation'
+
+// 难度档位对应 backend dictation/queue 的 difficulty（int 1..3）
+export type DictationDifficulty = 1 | 2 | 3
 
 export interface DictationQueueQuery {
   kind?: DictationKind
   phenomenon?: string
+  difficulty?: DictationDifficulty
 }
 
 // 题卡 = DictationItem + 可选 phenomenon（mock 演示数据携带；真实模式 queue 响应无该字段）
-export type DictationCard = DictationItem & { phenomenon?: string }
+// difficulty 真实模式必回（backend DictationItemOut）；mock 演示数据未标注难度
+export type DictationCard = DictationItem & { phenomenon?: string; difficulty?: number }
+
+// 到期复习卡：本人 pending 到期 ReviewTask 去重后的题卡 + 任务信息（DictationDueItemOut）
+export type DictationDueCard = DictationCard & { taskId: number; dueAt: string }
 
 export interface DictationAttemptInput {
   itemId: string
@@ -209,6 +223,7 @@ export interface DictationAttemptResult {
 
 const COMPOSITION_TOPICS_PATH = '/api/v1/chinese/composition/topics'
 const DICTATION_QUEUE_PATH = '/api/v1/chinese/dictation/queue'
+const DICTATION_DUE_PATH = '/api/v1/chinese/dictation/due'
 const DICTATION_ATTEMPT_PATH = '/api/v1/chinese/dictation/attempt'
 const OUTLINE_PATH = '/api/v1/chinese/composition/outline'
 const FRAMEWORK_REVIEW_PATH = '/api/v1/chinese/composition/framework-review'
@@ -435,6 +450,7 @@ export async function fetchDictationItems(query: DictationQueueQuery = {}): Prom
   const params = new URLSearchParams()
   if (query.kind) params.set('kind', query.kind)
   if (query.phenomenon) params.set('phenomenon', query.phenomenon)
+  if (query.difficulty) params.set('difficulty', String(query.difficulty))
   const suffix = params.toString() ? `?${params.toString()}` : ''
   const items = await requestJson<DictationItemWire[]>(`${DICTATION_QUEUE_PATH}${suffix}`)
   return items.map((item) => ({
@@ -443,6 +459,30 @@ export async function fetchDictationItems(query: DictationQueueQuery = {}): Prom
     hint: item.hint,
     answer: item.answer,
     commonErrors: item.commonErrors,
+    difficulty: item.difficulty,
+  }))
+}
+
+// GET /dictation/due：本人 pending 到期复习任务（origin=dictation，去重）
+// 响应可能混合题型且无 kind 字段；作答时省略 kind 交由服务端按 ContentItem.kind 判断
+export async function fetchDictationDueItems(query: { cursor?: string; limit?: number } = {}): Promise<DictationDueCard[]> {
+  if (useMock) {
+    await delay()
+    return []
+  }
+  const params = new URLSearchParams()
+  if (query.cursor) params.set('cursor', query.cursor)
+  params.set('limit', String(query.limit ?? 20))
+  const items = await requestJson<DictationDueItemWire[]>(`${DICTATION_DUE_PATH}?${params.toString()}`)
+  return items.map((item) => ({
+    id: item.id,
+    source: item.source,
+    hint: item.hint,
+    answer: item.answer,
+    commonErrors: item.commonErrors,
+    difficulty: item.difficulty,
+    taskId: item.taskId,
+    dueAt: item.dueAt,
   }))
 }
 
