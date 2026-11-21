@@ -1,11 +1,12 @@
 import { delay, requestJson } from './client'
 import { useMock } from '@/lib/mode'
-import { streak, todayTasks } from '@/mock/today'
+import { streak, streakRecent, todayTasks } from '@/mock/today'
 import type { SubjectKey, TodayTask } from '@/mock/types'
 
 export interface TodayBundle {
   tasks: TodayTask[]
   streak: number
+  recentDays: boolean[]
   generatedAt: string
 }
 
@@ -22,6 +23,7 @@ interface TodayTaskWire {
 interface TodayBundleWire {
   tasks: TodayTaskWire[]
   streak: number
+  recentDays: boolean[]
   generatedAt: string
 }
 
@@ -37,13 +39,14 @@ const TODAY_TASKS_PATH = '/api/v1/today/tasks'
 export async function fetchTodayBundle(): Promise<TodayBundle> {
   if (useMock) {
     await delay()
-    return { tasks: todayTasks, streak, generatedAt: new Date().toISOString() }
+    return { tasks: todayTasks, streak, recentDays: streakRecent, generatedAt: new Date().toISOString() }
   }
   const bundle = await requestJson<TodayBundleWire>(TODAY_TASKS_PATH)
   // TODO: 后端 subject 为开放字符串（SUBJECT_META 之外的科目走 DEFAULT_META），当前仅产生 chinese/math/english
   return {
     tasks: bundle.tasks.map((t) => ({ ...t, subject: t.subject as SubjectKey })),
     streak: bundle.streak,
+    recentDays: bundle.recentDays,
     generatedAt: bundle.generatedAt,
   }
 }

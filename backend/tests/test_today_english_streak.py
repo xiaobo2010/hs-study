@@ -134,8 +134,28 @@ def test_today_english_task_driven_by_due_words_and_done_count(client: TestClien
 
     refreshed = client.get(f"{API}/today/tasks", headers=headers).json()
     english = [task for task in refreshed["tasks"] if task["subject"] == "english"]
-    assert english[0]["count"] == 1
+    assert english[0]["count"] == 2
     assert english[0]["doneCount"] == 1
+
+
+def test_today_english_complete_requires_finishing_due_words(client: TestClient) -> None:
+    headers = auth_headers(uid="uid-w-complete", username="uid-w-complete")
+    word_id = seed(Word(headword="honest", definitions=[{"pos": "adj.", "meaning": "诚实的"}]))[0]
+    seed(VocabState(user_id=1, word_id=word_id, fsrs_state={}, lapses=0, due_at=None))
+
+    blocked = client.post(f"{API}/today/tasks/review-english/complete", headers=headers)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "task_requires_learning"
+
+    assert attempt_word(client, headers, word_id).status_code == 200
+    bundle = client.get(f"{API}/today/tasks", headers=headers).json()
+    english = next(task for task in bundle["tasks"] if task["subject"] == "english")
+    assert english["doneCount"] == english["count"]
+    assert bundle["recentDays"][-1] is True
+
+    completed = client.post(f"{API}/today/tasks/review-english/complete", headers=headers)
+    assert completed.status_code == 200
+    assert completed.json()["done"] is True
 
 
 def test_today_english_task_hidden_without_words(client: TestClient) -> None:

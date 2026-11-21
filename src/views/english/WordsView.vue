@@ -78,12 +78,10 @@ watch(
 
 onBeforeUnmount(stopSpeech)
 
-function startChoose(knowsIt: boolean) {
-  revealed.value = knowsIt
+function startChoose() {
   stage.value = 'choose'
   stageStartedAt.value = Date.now()
-  // 识记步：认识 = recognize 正确，不认识 = 错误
-  void submitStage('recognize', knowsIt)
+  void submitStage('recognize', !revealed.value)
 }
 
 function pickOption(i: number) {
@@ -269,7 +267,7 @@ const doneSummary = computed(() => {
             </div>
             <div class="mt-4 flex justify-center gap-2">
               <button v-if="!revealed" class="btn-ghost" @click="revealed = true"><Eye class="h-4 w-4" />不认识，看词义</button>
-              <button class="btn-ink" @click="startChoose(revealed)">进入词义选择</button>
+              <button class="btn-ink" @click="startChoose">进入词义选择</button>
             </div>
           </div>
 
