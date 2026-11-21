@@ -19,6 +19,12 @@ class DictationItemOut(APIModel):
     hint: str
     answer: str
     common_errors: list[str]
+    difficulty: int = 1
+
+
+class DictationDueItemOut(DictationItemOut):
+    task_id: int
+    due_at: datetime
 
 
 class FrameworkReviewIn(APIModel):

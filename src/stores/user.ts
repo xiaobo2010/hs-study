@@ -3,6 +3,8 @@ import { useMock } from '@/lib/mode'
 import { fetchProfile, updateProfile, type ProfilePayload } from '@/api/profile'
 
 export interface ProfileConfig {
+  nickname: string
+  avatarUrl: string
   grade: string
   province: string
   textbook: string
@@ -12,7 +14,7 @@ export interface ProfileConfig {
 const STORAGE_KEY = 'hs-study-profile'
 
 function load(): ProfileConfig {
-  const fallback: ProfileConfig = { grade: '高二', province: '江苏', textbook: '人教版', dailyMinutes: 45 }
+  const fallback: ProfileConfig = { nickname: '', avatarUrl: '', grade: '高二', province: '江苏', textbook: '人教版', dailyMinutes: 45 }
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return fallback
@@ -25,6 +27,8 @@ function load(): ProfileConfig {
 // 服务端 grade/province/textbook 可为 null，下拉控件需要字符串，以空串承接（不伪造缺省值）
 function fromServer(p: ProfilePayload): ProfileConfig {
   return {
+    nickname: p.nickname ?? '',
+    avatarUrl: p.avatarUrl ?? '',
     grade: p.grade ?? '',
     province: p.province ?? '',
     textbook: p.textbook ?? '',
@@ -40,7 +44,7 @@ function computeComplete(p: ProfilePayload): boolean {
 export const useUserStore = defineStore('user', {
   state: () => ({
     // mock 模式沿用 localStorage；真实模式初始为空，等 GET /profile 回填
-    profile: useMock ? load() : ({ grade: '', province: '', textbook: '', dailyMinutes: 45 } as ProfileConfig),
+    profile: useMock ? load() : ({ nickname: '', avatarUrl: '', grade: '', province: '', textbook: '', dailyMinutes: 45 } as ProfileConfig),
     serverProfile: null as ProfilePayload | null,
     profileComplete: useMock,
   }),

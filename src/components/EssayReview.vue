@@ -20,7 +20,7 @@ const kindStyle = {
 <template>
   <div class="card p-5 md:p-7">
     <div class="flex flex-wrap items-baseline justify-between gap-2">
-      <h3 class="font-display text-xl font-semibold text-ink">{{ review.title }}</h3>
+      <h3 class="font-display text-xl font-medium text-ink">{{ review.title }}</h3>
       <span class="chip text-white" :class="subjectBg[accent]">{{ review.grade }}</span>
     </div>
     <p class="mt-1 text-xs text-ink-faint">{{ review.prompt }}</p>
@@ -69,7 +69,7 @@ const kindStyle = {
       </div>
       <div class="card flex flex-col items-center justify-center px-8 py-5">
         <p class="text-xs text-ink-faint">分数参考</p>
-        <p class="mt-1 font-display text-4xl font-semibold tabular-nums text-ink">
+        <p class="mt-1 font-display text-4xl font-medium tabular-nums text-ink">
           {{ review.totalScore }}<span class="text-lg text-ink-faint"> / {{ review.totalMax }}</span>
         </p>
       </div>

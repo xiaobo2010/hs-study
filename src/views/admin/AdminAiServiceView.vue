@@ -636,7 +636,7 @@ onBeforeUnmount(() => {
             <span class="grid h-8 w-8 place-items-center rounded-lg bg-brand/[0.07]">
               <Hash class="h-4 w-4 text-brand" aria-hidden="true" />
             </span>
-            <p class="mt-2.5 font-display text-3xl font-semibold tabular-nums text-ink">
+            <p class="mt-2.5 font-display text-3xl font-medium tabular-nums text-ink">
               {{ overview.totals.calls.toLocaleString('zh-CN') }}
             </p>
             <p class="text-[15px] text-ink-soft">总调用次数</p>
@@ -645,7 +645,7 @@ onBeforeUnmount(() => {
             <span class="grid h-8 w-8 place-items-center rounded-lg bg-math/[0.07]">
               <Fuel class="h-4 w-4 text-math" aria-hidden="true" />
             </span>
-            <p class="mt-2.5 font-display text-3xl font-semibold tabular-nums text-ink">
+            <p class="mt-2.5 font-display text-3xl font-medium tabular-nums text-ink">
               {{ overview.totals.units.toLocaleString('zh-CN') }}
             </p>
             <p class="text-[15px] text-ink-soft">总 AF 消耗</p>
@@ -654,7 +654,7 @@ onBeforeUnmount(() => {
             <span class="grid h-8 w-8 place-items-center rounded-lg bg-success/10">
               <Activity class="h-4 w-4 text-success" aria-hidden="true" />
             </span>
-            <p class="mt-2.5 font-display text-3xl font-semibold tabular-nums text-ink">
+            <p class="mt-2.5 font-display text-3xl font-medium tabular-nums text-ink">
               {{ successRate ?? '—' }}
             </p>
             <p class="text-[15px] text-ink-soft">调用成功率</p>
@@ -663,7 +663,7 @@ onBeforeUnmount(() => {
             <span class="grid h-8 w-8 place-items-center rounded-lg bg-ink/[0.05]">
               <Timer class="h-4 w-4 text-ink-soft" aria-hidden="true" />
             </span>
-            <p class="mt-2.5 font-display text-3xl font-semibold tabular-nums text-ink">
+            <p class="mt-2.5 font-display text-3xl font-medium tabular-nums text-ink">
               {{ overview.latency ? `${overview.latency.p95Ms.toLocaleString('zh-CN')}ms` : '—' }}
             </p>
             <p class="text-[15px] text-ink-soft">P95 延迟</p>
@@ -672,7 +672,7 @@ onBeforeUnmount(() => {
 
         <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <div class="card p-4 md:p-5">
-            <h2 class="font-display text-lg font-semibold text-ink">Top 模型榜</h2>
+            <h2 class="font-display text-lg font-medium text-ink">Top 模型榜</h2>
             <EmptyState
               v-if="overview.byModel.length === 0"
               title="本月暂无调用"
@@ -698,7 +698,7 @@ onBeforeUnmount(() => {
           </div>
 
           <div class="card p-4 md:p-5">
-            <h2 class="font-display text-lg font-semibold text-ink">错误码分布</h2>
+            <h2 class="font-display text-lg font-medium text-ink">错误码分布</h2>
             <EmptyState
               v-if="overview.byErrorCode.length === 0"
               title="本月没有失败调用"
@@ -722,7 +722,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="card p-4 md:p-5">
-          <h2 class="font-display text-lg font-semibold text-ink">网关状态</h2>
+          <h2 class="font-display text-lg font-medium text-ink">网关状态</h2>
           <Skeleton v-if="stLoading" :lines="3" />
           <ErrorState v-else-if="stError" desc="网关状态暂时拉取失败。" @retry="() => loadStatus()" />
           <dl v-else-if="status" class="mt-4 grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -769,7 +769,7 @@ onBeforeUnmount(() => {
     <div v-show="tab === 'models'" class="card p-4 md:p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="font-display text-lg font-semibold text-ink">模型列表</h2>
+          <h2 class="font-display text-lg font-medium text-ink">模型列表</h2>
           <p class="mt-0.5 text-2xs text-ink-faint">倍率决定 AF 计价，档位门以下的用户无法选用对应模型。</p>
         </div>
         <button class="btn-ink min-h-11" @click="openCreate">
@@ -823,7 +823,7 @@ onBeforeUnmount(() => {
     <div v-show="tab === 'keys'" class="card p-4 md:p-5">
       <div class="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 class="font-display text-lg font-semibold text-ink">用户密钥</h2>
+          <h2 class="font-display text-lg font-medium text-ink">用户密钥</h2>
           <p class="mt-0.5 text-2xs text-ink-faint">吊销最多 30 秒生效（多进程缓存）；停用/启用立即生效。</p>
         </div>
         <div class="w-full sm:w-44">
@@ -913,7 +913,7 @@ onBeforeUnmount(() => {
 
     <div v-show="tab === 'providers'" class="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
       <form class="card h-fit p-4 md:p-5" @submit.prevent="createProvider">
-        <h2 class="font-display text-lg font-semibold text-ink">接入新上游</h2>
+        <h2 class="font-display text-lg font-medium text-ink">接入新上游</h2>
         <p class="mt-1 text-2xs leading-5 text-ink-faint">密钥经密码框输入，入库后只保留提示段，明文不再回显。</p>
         <div class="mt-4 space-y-4">
           <div>
@@ -946,7 +946,7 @@ onBeforeUnmount(() => {
 
       <div class="card min-w-0 p-4 md:p-5">
         <div class="flex items-baseline justify-between gap-3">
-          <h2 class="font-display text-lg font-semibold text-ink">上游列表</h2>
+          <h2 class="font-display text-lg font-medium text-ink">上游列表</h2>
           <p class="text-2xs text-ink-faint">删光后回落环境变量上游</p>
         </div>
         <div class="mt-4">

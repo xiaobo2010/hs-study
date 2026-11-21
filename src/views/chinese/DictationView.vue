@@ -1,26 +1,34 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { CheckCircle2, RefreshCw, ScrollText, Sparkles } from 'lucide-vue-next'
-import type { DictationCard } from '@/api/chinese'
-import { fetchDictationItems, submitDictationAttempt, type DictationAttemptResult, type DictationKind } from '@/api/chinese'
+import { AlarmClock, CheckCircle2, RefreshCw, ScrollText, Sparkles } from 'lucide-vue-next'
+import type { DictationCard, DictationDueCard } from '@/api/chinese'
+import {
+  fetchDictationDueItems,
+  fetchDictationItems,
+  submitDictationAttempt,
+  type DictationAttemptResult,
+  type DictationDifficulty,
+  type DictationKind,
+} from '@/api/chinese'
 import { countDiffKinds, diffChars, type DiffChar } from '@/lib/diff'
 import { useMock } from '@/lib/mode'
 import { PageHeader } from 'xiaobo-ui'
 
 type KindTab = 'dictation' | 'word_meaning' | 'translation'
+type MainTab = 'answer' | 'review' | 'due'
+type DifficultyOption = 'all' | DictationDifficulty
 
 const KIND_TABS: { key: KindTab; label: string; queueKind?: DictationKind }[] = [
-  // 情境默写沿用后端默认 kind（dictation，生产种子的理解性默写内容均在该 kind 下）
-  { key: 'dictation', label: '情境默写' },
+  { key: 'dictation', label: '情境默写', queueKind: 'context' },
   { key: 'word_meaning', label: '词义默写', queueKind: 'word_meaning' },
   { key: 'translation', label: '文言翻译', queueKind: 'translation' },
 ]
 
 const KIND_META: Record<KindTab, { promptLabel: string; placeholder: string; emptyHint: string }> = {
   dictation: {
-    promptLabel: '提示',
-    placeholder: '凭记忆默写原句…',
-    emptyHint: '（该题未提供提示）',
+    promptLabel: '情境',
+    placeholder: '根据情境，补写出空缺的名句…',
+    emptyHint: '（该题未提供情境，暂不适用于理解性默写）',
   },
   word_meaning: {
     promptLabel: '释义',
@@ -34,6 +42,28 @@ const KIND_META: Record<KindTab, { promptLabel: string; placeholder: string; emp
   },
 }
 
+const DIFFICULTY_OPTIONS: { key: DifficultyOption; label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 1, label: '一档' },
+  { key: 2, label: '二档' },
+  { key: 3, label: '三档' },
+]
+
+function difficultyLabel(difficulty: number): string {
+  return DIFFICULTY_OPTIONS.find((o) => o.key === difficulty)?.label ?? `难度 ${difficulty}`
+}
+
+function dueLabel(dueAt: string): string {
+  const due = new Date(dueAt)
+  const now = new Date()
+  if (Number.isNaN(due.getTime())) return '已到期'
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const dueDay = new Date(due.getFullYear(), due.getMonth(), due.getDate()).getTime()
+  const days = Math.round((startOfToday - dueDay) / 86400000)
+  if (days <= 0) return '今天到期'
+  return `已逾期 ${days} 天`
+}
+
 const ERROR_TYPE_LABELS: Record<string, string> = {
   typo: '错字',
   context_misread: '情境记误',
@@ -41,13 +71,15 @@ const ERROR_TYPE_LABELS: Record<string, string> = {
   keypoint_missed: '关键点缺失',
 }
 
-const tab = ref<'answer' | 'review'>('answer')
+const tab = ref<MainTab>('answer')
 
 const kindTab = ref<KindTab>('dictation')
 const allItems = ref<DictationCard[]>([])
 const sourceFilter = ref('all')
 const phenomenonFilter = ref('all')
+const difficultyFilter = ref<DifficultyOption>('all')
 const loading = ref(true)
+const loadError = ref('')
 
 const started = ref(false)
 const idx = ref(0)
@@ -59,6 +91,20 @@ const submitError = ref('')
 const submitting = ref(false)
 const wrongIds = ref<string[]>([])
 const finished = ref(false)
+
+const dueItems = ref<DictationDueCard[]>([])
+const dueLoading = ref(false)
+const dueError = ref('')
+const dueStarted = ref(false)
+const dueDone = ref(false)
+const dueIdx = ref(0)
+const dueTotal = ref(0)
+const dueCorrect = ref(0)
+const dueInput = ref('')
+const dueDiff = ref<DiffChar[] | null>(null)
+const dueAttempt = ref<DictationAttemptResult | null>(null)
+const dueSubmitting = ref(false)
+const dueSubmitError = ref('')
 
 const sources = computed(() => {
   const set = new Set(allItems.value.map((i) => i.source))
@@ -79,6 +125,9 @@ const items = computed(() =>
 const current = computed(() => items.value[idx.value])
 const reviewItems = computed(() => allItems.value.filter((item) => wrongIds.value.includes(item.id)))
 
+const dueCount = computed(() => dueItems.value.length)
+const dueCurrent = computed(() => dueItems.value[dueIdx.value])
+
 function phenomenaSupported(tabConf?: { queueKind?: DictationKind }): boolean {
   // 仅词义 / 翻译题型有 phenomenon 维度（后端 PHENOMENON_KINDS）
   return tabConf?.queueKind === 'word_meaning' || tabConf?.queueKind === 'translation'
@@ -91,11 +140,13 @@ const phenomenaVisible = computed(() => {
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const tabConf = KIND_TABS.find((t) => t.key === kindTab.value)
     const queueKind = tabConf?.queueKind
     const phenomenon = phenomenaSupported(tabConf) && phenomenonFilter.value !== 'all' ? phenomenonFilter.value : undefined
-    const fetched = await fetchDictationItems({ kind: queueKind, phenomenon })
+    const difficulty = difficultyFilter.value === 'all' ? undefined : difficultyFilter.value
+    const fetched = await fetchDictationItems({ kind: queueKind, phenomenon, difficulty })
     allItems.value = fetched
     for (const item of fetched) {
       if (item.phenomenon && !knownPhenomena.value.includes(item.phenomenon)) {
@@ -103,8 +154,23 @@ async function load() {
       }
     }
     sourceFilter.value = 'all'
+  } catch (error) {
+    allItems.value = []
+    loadError.value = error instanceof Error ? error.message : '加载题库失败'
   } finally {
     loading.value = false
+  }
+}
+
+async function loadDue() {
+  dueLoading.value = true
+  dueError.value = ''
+  try {
+    dueItems.value = await fetchDictationDueItems()
+  } catch (error) {
+    dueError.value = error instanceof Error ? error.message : '加载到期复习列表失败'
+  } finally {
+    dueLoading.value = false
   }
 }
 
@@ -124,7 +190,18 @@ function switchPhenomenon() {
   load()
 }
 
-onMounted(load)
+function switchDifficulty(key: DifficultyOption) {
+  if (difficultyFilter.value === key) return
+  difficultyFilter.value = key
+  reset()
+  wrongIds.value = []
+  load()
+}
+
+onMounted(() => {
+  load()
+  loadDue()
+})
 
 function start() {
   started.value = true
@@ -200,6 +277,75 @@ function reset() {
   judgeFallback.value = false
 }
 
+function startDue() {
+  dueStarted.value = true
+  dueDone.value = false
+  dueIdx.value = 0
+  dueTotal.value = dueItems.value.length
+  dueCorrect.value = 0
+  dueInput.value = ''
+  dueDiff.value = null
+  dueAttempt.value = null
+  dueSubmitError.value = ''
+}
+
+// 到期队列可能混合题型且响应无 kind 字段，作答省略 kind 交由服务端判断
+async function submitDue() {
+  const current = dueCurrent.value
+  if (!current || dueSubmitting.value) return
+  const text = dueInput.value.trim()
+  if (!text) return
+  dueSubmitting.value = true
+  dueSubmitError.value = ''
+  try {
+    dueAttempt.value = await submitDictationAttempt({ itemId: current.id, text })
+    dueDiff.value = dueAttempt.value.diff
+    if (dueAttempt.value.correct) dueCorrect.value++
+  } catch (error) {
+    if (!useMock) {
+      dueSubmitError.value = error instanceof Error ? error.message : '判分请求失败，请稍后重试'
+      return
+    }
+    dueAttempt.value = null
+    dueDiff.value = diffChars(current.answer, text)
+  } finally {
+    dueSubmitting.value = false
+  }
+}
+
+function dueNext() {
+  dueItems.value.splice(dueIdx.value, 1)
+  dueInput.value = ''
+  dueDiff.value = null
+  dueAttempt.value = null
+  dueSubmitError.value = ''
+  if (dueIdx.value >= dueItems.value.length) {
+    dueDone.value = true
+  }
+}
+
+function exitDue() {
+  dueStarted.value = false
+  dueDone.value = false
+  dueIdx.value = 0
+  dueInput.value = ''
+  dueDiff.value = null
+  dueAttempt.value = null
+  dueSubmitError.value = ''
+}
+
+function exitDueAndRefresh() {
+  exitDue()
+  loadDue()
+}
+
+const dueCounts = computed(() => {
+  if (!dueDiff.value) return { wrong: 0, miss: 0, extra: 0 }
+  return countDiffKinds(dueDiff.value)
+})
+
+const dueWrongTotal = computed(() => dueCounts.value.wrong + dueCounts.value.miss + dueCounts.value.extra)
+
 const diffCharCls: Record<DiffChar['kind'], string> = {
   ok: 'text-ink',
   wrong: 'rounded bg-danger/10 text-danger',
@@ -215,7 +361,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
     <PageHeader
       eyebrow="语文 · 理解性默写"
       title="理解性默写"
-      desc="情境、词义、翻译三题型，逐字对比自动标出错字、漏字与多字。"
+      desc="按高考理解性默写方式，先读情境，再补写对应名句；词义与翻译可单独训练。"
       accent="chinese"
     />
 
@@ -229,14 +375,26 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
         class="chip border transition-colors"
         :class="tab === 'review' ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
         @click="tab = 'review'"
-      ><Sparkles class="h-3.5 w-3.5" />易错句复习</button>
+      ><Sparkles class="h-3.5 w-3.5" />本轮错题</button>
+      <button
+        class="chip border transition-colors"
+        :class="tab === 'due' ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
+        @click="tab = 'due'"
+      ><AlarmClock class="h-3.5 w-3.5" />到期复习
+        <span v-if="dueCount > 0" class="rounded-full bg-chinese px-1.5 text-[11px] font-medium leading-4 text-surface">{{ dueCount }}</span>
+      </button>
     </div>
 
     <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint">正在加载题库…</div>
 
     <template v-else-if="tab === 'answer'">
-      <div v-if="!started" class="card p-5 md:p-6">
-        <h2 class="font-display text-xl font-semibold text-ink">出题设置</h2>
+      <div v-if="loadError" class="card p-6 text-center">
+        <p class="text-sm text-danger">题库加载失败：{{ loadError }}</p>
+        <button class="btn-ink mt-3" @click="load"><RefreshCw class="h-4 w-4" />重试</button>
+      </div>
+
+      <div v-else-if="!started" class="card p-5 md:p-6">
+        <h2 class="font-display text-xl font-medium text-ink">出题设置</h2>
         <div class="mt-4 flex flex-wrap gap-1.5">
           <button
             v-for="k in KIND_TABS"
@@ -245,6 +403,21 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
             :class="kindTab === k.key ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
             @click="switchKind(k.key)"
           >{{ k.label }}</button>
+        </div>
+        <div class="mt-4">
+          <label class="label">难度</label>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="d in DIFFICULTY_OPTIONS"
+              :key="d.key"
+              class="chip border transition-colors"
+              :class="difficultyFilter === d.key ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
+              @click="switchDifficulty(d.key)"
+            >{{ d.label }}</button>
+          </div>
+          <p v-if="useMock && difficultyFilter !== 'all'" class="mt-2 text-xs text-ink-faint">
+            演示题库未标注难度，此筛选暂不生效；真实环境下将只出所选档位的题。
+          </p>
         </div>
         <div class="mt-4 flex max-w-sm flex-col gap-4">
           <div>
@@ -260,31 +433,34 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
             </select>
           </div>
         </div>
-        <p class="mt-3 text-xs text-ink-faint">共 {{ items.length }} 题到期，按遗忘曲线今天该复习了。</p>
+        <p class="mt-3 text-xs text-ink-faint">共 {{ items.length }} 题。</p>
         <button class="btn-ink mt-4" :disabled="items.length === 0" @click="start"><RefreshCw class="h-4 w-4" />开始默写</button>
-        <p v-if="items.length === 0" class="mt-2 text-xs text-ink-faint">当前筛选下暂无题目，可切换题型或现象类目。</p>
+        <p v-if="items.length === 0" class="mt-2 text-xs text-ink-faint">当前筛选下暂无题目，可切换题型、难度或现象类目。</p>
       </div>
 
       <div v-else-if="finished" class="card p-6 text-center">
         <CheckCircle2 class="mx-auto h-10 w-10 text-success" />
-        <p class="mt-3 font-display text-xl font-semibold text-ink">本轮完成 · 默对 {{ correctCount }} / {{ items.length }} 题</p>
+        <p class="mt-3 font-display text-xl font-medium text-ink">本轮完成 · 默对 {{ correctCount }} / {{ items.length }} 题</p>
         <p v-if="wrongIds.length" class="mt-1.5 text-[15px] text-ink-faint">
-          错过的 {{ new Set(wrongIds).size }} 题已自动加入下方「易错句复习」。
+          错过的 {{ new Set(wrongIds).size }} 题可在「本轮错题」回看，服务端已安排它们进入明天的「到期复习」。
         </p>
         <p v-else class="mt-1.5 text-[15px] text-ink-faint">全对！这批题目下次复习周期将延长到 7 天后。</p>
         <div class="mt-4 flex justify-center gap-2">
           <button class="btn-ghost" @click="reset">再来一轮</button>
-          <button class="btn-ink" @click="tab = 'review'; reset()">查看易错题</button>
+          <button class="btn-ink" @click="tab = 'review'; reset()">查看本轮错题</button>
         </div>
       </div>
 
       <div v-else class="card p-5 md:p-6">
         <div class="flex items-center justify-between">
           <p class="text-[15px] font-medium text-ink-soft">第 {{ idx + 1 }} / {{ items.length }} 题</p>
-          <span class="chip bg-chinese/[0.06] text-chinese">{{ current?.source || '未标注来源' }}</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <span v-if="current?.difficulty" class="chip border border-line text-ink-faint">{{ difficultyLabel(current.difficulty) }}</span>
+            <span class="chip bg-chinese/[0.06] text-chinese">{{ current?.source || '未标注来源' }}</span>
+          </div>
         </div>
         <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-ink/[0.06]">
-          <div class="h-full rounded-full bg-chinese" :style="{ width: `${(idx / items.length) * 100}%` }" />
+          <div class="h-full rounded-full bg-chinese" :style="{ width: `${((idx + (currentDiff ? 1 : 0)) / items.length) * 100}%` }" />
         </div>
 
         <p class="mt-5 text-[17px] leading-8 text-ink">
@@ -319,7 +495,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
             </template>
             <span v-else class="font-medium text-success">本题全对</span>
             <span v-if="attempt?.errorType" class="chip bg-danger/10 text-danger">{{ ERROR_TYPE_LABELS[attempt.errorType] ?? attempt.errorType }}</span>
-            <span v-if="attempt?.nextReviewAt" class="text-ink-faint">已安排后续复习</span>
+            <span v-if="attempt?.nextReviewAt" class="text-ink-faint">已安排明天的「到期复习」</span>
             <span v-if="judgeFallback" class="text-ink-faint">判分接口暂不可用，已切换本地对比</span>
           </div>
           <div v-if="current?.commonErrors.length && wrongCountTotal > 0" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5">
@@ -337,11 +513,12 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
       </div>
     </template>
 
-    <template v-else>
+    <template v-else-if="tab === 'review'">
       <div class="card p-5" :class="new Set(wrongIds).size ? 'border-chinese/30' : ''">
         <p class="text-[15px] font-medium text-ink-soft">
-          {{ new Set(wrongIds).size ? `本轮错过的 ${new Set(wrongIds).size} 题` : '本轮没有错题' }}
+          {{ new Set(wrongIds).size ? `本轮错题 ${new Set(wrongIds).size} 题` : '本轮没有错题' }}
         </p>
+        <p class="mt-1 text-xs text-ink-faint">错题只在本轮作答内保留；答错后服务端安排的跨天复习请看「到期复习」。</p>
       </div>
       <div class="mt-3 space-y-3">
         <div
@@ -354,6 +531,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
             <div class="flex flex-wrap items-center gap-2">
               <span class="chip bg-chinese/[0.06] text-chinese">{{ item.source || '未标注来源' }}</span>
               <span v-if="item.phenomenon" class="chip border border-chinese/20 text-chinese/80">{{ item.phenomenon }}</span>
+              <span v-if="item.difficulty" class="chip border border-line text-ink-faint">{{ difficultyLabel(item.difficulty) }}</span>
             </div>
             <span v-if="wrongIds.includes(item.id)" class="chip bg-danger/10 text-danger">本轮有误</span>
           </div>
@@ -362,6 +540,117 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
           <div class="mt-2.5 flex flex-wrap gap-2">
             <span v-for="e in item.commonErrors" :key="e" class="chip border border-warn/25 bg-warn/[0.05] text-warn">{{ e }}</span>
           </div>
+        </div>
+      </div>
+    </template>
+
+    <template v-else>
+      <template v-if="!dueStarted">
+        <div class="card p-5">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p class="text-[15px] font-medium text-ink-soft">到期复习</p>
+              <p class="mt-1 text-xs text-ink-faint">之前答错、由服务端按天安排的跨轮复习，到期后在这里集中重练。</p>
+            </div>
+            <button class="btn-ghost" :disabled="dueLoading" @click="loadDue">
+              <RefreshCw class="h-4 w-4" :class="dueLoading ? 'animate-spin' : ''" />{{ dueLoading ? '刷新中…' : '刷新' }}
+            </button>
+          </div>
+        </div>
+        <div v-if="dueLoading" class="card mt-3 p-8 text-center text-sm text-ink-faint">正在加载到期复习…</div>
+        <div v-else-if="dueError" class="card mt-3 p-6 text-center">
+          <p class="text-sm text-danger">到期复习加载失败：{{ dueError }}</p>
+          <button class="btn-ink mt-3" @click="loadDue">重试</button>
+        </div>
+        <div v-else-if="dueCount === 0" class="card mt-3 p-8 text-center">
+          <CheckCircle2 class="mx-auto h-8 w-8 text-success" />
+          <p class="mt-2 text-sm text-ink-faint">
+            {{ useMock ? '演示模式没有历史错题记录。' : '当前没有到期的复习任务，答错的题会安排到这里。' }}
+          </p>
+        </div>
+        <template v-else>
+          <div class="mt-3 space-y-3">
+            <div v-for="item in dueItems" :key="item.taskId" class="card p-4">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="chip bg-chinese/[0.06] text-chinese">{{ item.source || '未标注来源' }}</span>
+                <span v-if="item.difficulty" class="chip border border-line text-ink-faint">{{ difficultyLabel(item.difficulty) }}</span>
+                <span class="chip bg-warn/[0.07] text-warn">{{ dueLabel(item.dueAt) }}</span>
+              </div>
+              <p class="mt-2.5 text-[15px] leading-7 text-ink-soft">{{ item.hint || '（该题未提供题面提示）' }}</p>
+            </div>
+          </div>
+          <button class="btn-ink mt-4" @click="startDue"><RefreshCw class="h-4 w-4" />开始复习（{{ dueCount }} 题）</button>
+        </template>
+      </template>
+
+      <div v-else-if="dueDone" class="card p-6 text-center">
+        <CheckCircle2 class="mx-auto h-10 w-10 text-success" />
+        <p class="mt-3 font-display text-xl font-medium text-ink">到期复习完成 · 答对 {{ dueCorrect }} / {{ dueTotal }} 题</p>
+        <p class="mt-1.5 text-[15px] text-ink-faint">答对的题已完结对应复习任务；答错的题已重新安排明天再来。</p>
+        <div class="mt-4 flex justify-center gap-2">
+          <button class="btn-ghost" @click="exitDue">返回到期列表</button>
+          <button class="btn-ink" @click="exitDueAndRefresh">刷新服务端列表</button>
+        </div>
+      </div>
+
+      <div v-else class="card p-5 md:p-6">
+        <div class="flex items-center justify-between">
+          <p class="text-[15px] font-medium text-ink-soft">到期复习 · 第 {{ dueIdx + 1 }} / {{ dueTotal }} 题</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <span v-if="dueCurrent?.difficulty" class="chip border border-line text-ink-faint">{{ difficultyLabel(dueCurrent.difficulty) }}</span>
+            <span class="chip bg-chinese/[0.06] text-chinese">{{ dueCurrent?.source || '未标注来源' }}</span>
+          </div>
+        </div>
+        <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-ink/[0.06]">
+          <div class="h-full rounded-full bg-chinese" :style="{ width: `${((dueIdx + (dueDiff ? 1 : 0)) / dueTotal) * 100}%` }" />
+        </div>
+
+        <p class="mt-5 text-[17px] leading-8 text-ink">
+          <span class="text-ink-faint">题面：</span>{{ dueCurrent?.hint || '（该题未提供题面提示）' }}
+        </p>
+
+        <div v-if="!dueDiff" class="mt-4">
+          <textarea v-model="dueInput" rows="2" class="input" placeholder="凭记忆作答，题型可能混合，按题面写下答案…" @keydown.ctrl.enter="submitDue" />
+          <button class="btn-ink mt-3" :disabled="!dueInput.trim() || dueSubmitting" @click="submitDue">
+            {{ dueSubmitting ? '判分中…' : '提交本题' }}
+          </button>
+          <p v-if="dueSubmitError" class="mt-2 text-[13px] text-danger" role="alert">
+            判分未完成，本次作答未保存：{{ dueSubmitError }}
+          </p>
+        </div>
+
+        <div v-else class="mt-4">
+          <div class="rounded-xl bg-ink/[0.02] p-4 text-xl leading-10">
+            <span
+              v-for="(d, i) in dueDiff"
+              :key="i"
+              class="py-0.5 text-xl"
+              :class="diffCharCls[d.kind]"
+              :title="d.kind === 'wrong' && d.expected ? `应为：${d.expected}` : undefined"
+            >{{ d.char }}</span>
+          </div>
+          <div class="mt-2.5 flex flex-wrap items-center gap-3 text-xs">
+            <template v-if="dueWrongTotal > 0">
+              <span class="flex items-center gap-1.5"><span class="rounded bg-danger/10 px-1 text-danger">字</span>错字 {{ dueCounts.wrong }} 个</span>
+              <span class="flex items-center gap-1.5"><span class="rounded border border-dashed border-danger/60 px-1 text-danger/70">字</span>漏字 {{ dueCounts.miss }} 个</span>
+              <span class="flex items-center gap-1.5"><span class="rounded bg-warn/10 px-1 text-warn line-through">字</span>多字 {{ dueCounts.extra }} 个</span>
+            </template>
+            <span v-else class="font-medium text-success">本题全对</span>
+            <span v-if="dueAttempt?.errorType" class="chip bg-danger/10 text-danger">{{ ERROR_TYPE_LABELS[dueAttempt.errorType] ?? dueAttempt.errorType }}</span>
+            <span v-if="dueAttempt?.correct" class="font-medium text-success">已完结对应复习任务</span>
+            <span v-else-if="dueAttempt" class="text-ink-faint">已重新安排明天再来</span>
+          </div>
+          <div v-if="dueCurrent?.commonErrors.length && dueWrongTotal > 0" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5">
+            <p class="text-xs font-medium text-danger">常见错法</p>
+            <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ dueCurrent?.commonErrors.join('；') }}</p>
+          </div>
+          <div class="mt-3 rounded-xl bg-ink/[0.02] p-3.5">
+            <p class="text-xs text-ink-faint">参考答案</p>
+            <p class="mt-1 font-display text-[17px] leading-8 text-ink">{{ dueAttempt?.answer ?? dueCurrent?.answer }}</p>
+          </div>
+          <button class="btn-ink mt-4" @click="dueNext">
+            {{ dueIdx >= dueItems.length - 1 ? '完成本轮复习' : '下一题' }}
+          </button>
         </div>
       </div>
     </template>

@@ -164,7 +164,7 @@ onBeforeUnmount(() => {
           class="absolute inset-y-0 right-0 flex w-full flex-col overflow-hidden border-l border-line bg-paper shadow-pop md:w-[400px]"
         >
           <header class="flex items-center gap-2.5 border-b border-line px-4 py-3">
-            <span class="grid h-8 w-8 place-items-center rounded-lg bg-ink text-sm text-white" aria-hidden="true">拾</span>
+            <span class="grid h-8 w-8 place-items-center rounded-lg bg-brand/10 font-display text-sm font-medium text-brand" aria-hidden="true">拾</span>
             <div class="min-w-0 flex-1">
               <p class="font-display text-[15px] font-medium text-ink">拾级 · AI 学习教练</p>
               <p v-if="demoMode" class="text-2xs text-ink-faint">演示模式 · 回复为本地模拟</p>

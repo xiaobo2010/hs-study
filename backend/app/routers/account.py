@@ -13,7 +13,7 @@ from app.db.engine import get_db
 
 router = APIRouter(tags=["account"])
 
-PLANS = ("free", "premium", "owner")
+PLANS = ("free", "premium")
 RATE_DEFAULTS = {"free": 1, "premium": 3, "owner": 0}
 
 

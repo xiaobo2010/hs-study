@@ -22,6 +22,7 @@ export interface MobileNavItem {
 
 export interface SidebarUser {
   avatar: string
+  avatarUrl?: string
   line1: string
   line2: string
   badge?: string

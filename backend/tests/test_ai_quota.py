@@ -26,7 +26,7 @@ def test_plan_budget_defaults():
     assert settings.plan_map == {"admins": "owner", "study-premium": "premium"}
     assert settings.monthly_af_free == 500
     assert settings.monthly_af_premium == 3000
-    assert settings.monthly_af_owner == 20000
+    assert settings.monthly_af_owner == 0
     assert settings.daily_af_free == 50
     assert settings.daily_af_premium == 200
     assert settings.daily_af_owner == 0

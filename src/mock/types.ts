@@ -271,5 +271,6 @@ export interface StudyStats {
 export interface CalendarDay {
   date: number
   count: number
+  plannedCount?: number
   state: 'done' | 'partial' | 'none' | 'future'
 }

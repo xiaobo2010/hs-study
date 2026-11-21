@@ -39,7 +39,7 @@ def day_period_now(now: datetime | None = None) -> str:
 def default_limit_for(plan: str | None) -> int:
     settings = ai_settings()
     if plan == "owner":
-        return settings.monthly_af_owner
+        return 0
     if plan == "premium":
         return settings.monthly_af_premium
     return settings.monthly_af_free
@@ -48,7 +48,7 @@ def default_limit_for(plan: str | None) -> int:
 def daily_limit_for(plan: str | None) -> int:
     settings = ai_settings()
     if plan == "owner":
-        return settings.daily_af_owner
+        return 0
     if plan == "premium":
         return settings.daily_af_premium
     return settings.daily_af_free
@@ -91,6 +91,8 @@ async def _ensure_row(
 def _state(row: AiQuota | None, plan: str | None) -> tuple[int, int, str]:
     if row is None:
         return 0, default_limit_for(plan), "plan_default"
+    if plan == "owner":
+        return row.used, 0, "explicit"
     if row.limit_count == default_limit_for(plan):
         return row.used, row.limit_count, "explicit"
     return row.used, row.limit_count, "override"
@@ -112,6 +114,8 @@ async def peek(
     units = max(0, int(amount))
     row = await _get_row(db, user_id, period_now())
     used, limit, _ = _state(row, plan)
+    if plan == "owner":
+        return True, used, limit
     if used + units > limit:
         return False, used, limit
     daily = await _daily_state(db, user_id, plan)
@@ -131,17 +135,19 @@ async def consume(
         await _ensure_row(db, user_id, period, KIND, default_limit_for(plan))
         if cap > 0:
             await _ensure_row(db, user_id, day_period, DAILY_KIND, cap)
-        monthly = await db.execute(
+        monthly_update = (
             update(AiQuota)
             .where(
                 AiQuota.user_id == user_id,
                 AiQuota.period == period,
                 AiQuota.kind == KIND,
-                AiQuota.used + units <= AiQuota.limit_count,
             )
             .values(used=AiQuota.used + units)
             .returning(AiQuota.used, AiQuota.limit_count)
         )
+        if plan != "owner":
+            monthly_update = monthly_update.where(AiQuota.used + units <= AiQuota.limit_count)
+        monthly = await db.execute(monthly_update)
         row = monthly.first()
         if row is None:
             await db.rollback()
@@ -163,7 +169,7 @@ async def consume(
                 return await _denied(db, user_id, period, plan)
         used, limit = int(row[0]), int(row[1])
         await db.commit()
-        return True, used, limit
+        return True, used, 0 if plan == "owner" else limit
     except Exception:
         await db.rollback()
         raise
@@ -187,6 +193,7 @@ async def snapshot(db: AsyncSession, user_id: int, plan: str | None) -> dict:
         "limit": limit,
         "plan": plan or "free",
         "source": source,
+        "unlimited": plan == "owner",
     }
     daily = await _daily_state(db, user_id, plan)
     if daily is not None:

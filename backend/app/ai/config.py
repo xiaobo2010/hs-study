@@ -18,7 +18,7 @@ class AiSettings(BaseSettings):
     plan_group_map: str = '{"admins":"owner","study-premium":"premium"}'
     monthly_af_free: int = 500
     monthly_af_premium: int = 3000
-    monthly_af_owner: int = 20000
+    monthly_af_owner: int = 0
     daily_af_free: int = 50
     daily_af_premium: int = 200
     daily_af_owner: int = 0

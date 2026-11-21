@@ -9,10 +9,12 @@ from app.seeds import (
     DEFAULT_DATA_DIR,
     import_chinese,
     import_composition_topics,
+    import_dictation_context,
     import_english,
     import_math,
     import_writing_tasks,
     parse_composition_topics,
+    parse_dictation_context,
     parse_gushiwen,
     parse_outline,
     parse_vocab,
@@ -47,6 +49,32 @@ def test_gushiwen_parse_counts_and_meta():
     assert len(titles) == len(set(titles))
     chibi = next(p for p in pieces if "赤壁赋" in p.title)
     assert "共适" in chibi.text and "共食" not in chibi.text
+
+
+def test_context_dictation_bank_uses_gaokao_scenarios(client):
+    questions = parse_dictation_context(
+        DEFAULT_DATA_DIR / "chinese" / "dictation-context.json",
+        _pieces(),
+    )
+    assert len(questions) == 24
+    assert all("________" in question.prompt for question in questions)
+    assert all(question.prompt != question.answer for question in questions)
+
+    async def seed():
+        async with SessionLocal() as db:
+            return await import_dictation_context(db, questions)
+
+    assert _run(seed()) == 24
+    assert _run(seed()) == 0
+
+    response = client.get("/api/v1/chinese/dictation/queue?kind=context", headers=auth_headers())
+    assert response.status_code == 200
+    items = response.json()
+    assert len(items) == 20
+    assert all("________" in item["hint"] for item in items)
+    assert all(item["source"] and item["answer"] for item in items)
+    assert all(len(item["answer"]) < 80 for item in items)
+    assert any(item["source"] == "《论语》十二章孔子及其弟子" for item in items)
 
 
 def test_outline_parse_structure():

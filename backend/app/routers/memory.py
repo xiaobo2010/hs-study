@@ -8,6 +8,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai import billing
+from app.core.config import settings
 from app.core.deps import CurrentUser, apply_cursor, apply_user_scope, get_current_user
 from app.core.errors import error_body
 from app.core.memory_quota import limit_for
@@ -52,6 +54,14 @@ def _limit_error_response(used: int, limit: int, plan: str) -> JSONResponse:
     body = error_body("MEMORY_LIMIT_EXCEEDED", "memory limit exceeded")
     body["error"]["detail"] = {"used": used, "limit": limit, "plan": plan}
     return JSONResponse(status_code=status.HTTP_409_CONFLICT, content=body)
+
+
+def _rate_limited_response() -> JSONResponse:
+    # 限流语义：拒绝（429）而非降级；滑动窗口计数复用 billing 限流存储
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        content=error_body("MEMORY_RATE_LIMITED", "rate limited"),
+    )
 
 
 def _validate_metadata(metadata: dict | None) -> dict | None:
@@ -194,6 +204,11 @@ async def search_memories(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> MemorySearchResponse:
+    # 每用户检索限速：超限直接 429，不静默降级
+    if not await billing.rate_limited(
+        f"memory_search:{user.id}", settings.memory_search_rate_per_minute
+    ):
+        return _rate_limited_response()
     # 白名单 filter（kind/subject Literal）由 pydantic 校验；不拼任意 metadata 进 SQL
     filters = payload.filters.model_dump(exclude_none=True) if payload.filters else {}
     try:

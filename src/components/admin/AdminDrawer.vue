@@ -30,7 +30,7 @@ const panel = useOverlay(open, () => emit('close'))
         >
           <header class="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
             <div class="min-w-0">
-              <h2 class="font-display text-lg font-semibold text-ink">{{ title }}</h2>
+              <h2 class="font-display text-lg font-medium text-ink">{{ title }}</h2>
               <p v-if="desc" class="mt-0.5 truncate text-2xs text-ink-faint">{{ desc }}</p>
             </div>
             <button

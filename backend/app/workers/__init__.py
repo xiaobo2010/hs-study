@@ -21,13 +21,12 @@ BACKOFF_BASE_S = 5.0
 
 # 默认可重试错误码：仅上游瞬时故障（AI/MEM 同族，与 app/ai/providers.py、
 # app/ai/memory_providers.py 各自的 RETRYABLE_CODES 对齐）。
-# 刻意不含 AI_UPSTREAM_UNAVAILABLE：既有行为契约（测试断言）是该码一次即
-# failed，且重试会产生多条零计费 usage log；如部署环境需要放开，在此集合
-# 中补码即可。业务 handler 无需感知该集合——分类统一在框架层完成。
+# 业务 handler 无需感知该集合——分类统一在框架层完成。
 RETRYABLE_CODES = frozenset(
     {
         "AI_UPSTREAM_TIMEOUT",
         "AI_UPSTREAM_RATE_LIMITED",
+        "AI_UPSTREAM_UNAVAILABLE",
         "MEM_UPSTREAM_TIMEOUT",
         "MEM_UPSTREAM_UNAVAILABLE",
         "MEM_UPSTREAM_RATE_LIMITED",

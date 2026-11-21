@@ -13,6 +13,9 @@ import {
 } from '@/api/english'
 import { PageHeader } from 'xiaobo-ui'
 import EssayReview from '@/components/EssayReview.vue'
+import SpeakButton from '@/components/audio/SpeakButton.vue'
+import DictateButton from '@/components/audio/DictateButton.vue'
+import { appendTranscript, browserTtsSupported, micSupported } from '@/lib/voice'
 import { useMock } from '@/lib/mode'
 import { ApiError } from '@/api/client'
 
@@ -32,6 +35,9 @@ const essayError = ref('')
 const works = ref<WritingWorkData[]>([])
 const worksLoading = ref(false)
 const worksError = ref('')
+
+const materialSpeakRef = ref<InstanceType<typeof SpeakButton> | null>(null)
+const materialSpeakError = ref('')
 
 // mock 模式保留原两标签演示；真实模式追加「习作库」（GET /english/writing/works）
 const tabs = computed(() => {
@@ -139,6 +145,14 @@ function verdictCls(verdict: string): string {
   if (verdict.includes('可行') || verdict.includes('成立')) return 'bg-success/10 text-success'
   return 'bg-ink/[0.06] text-ink-soft'
 }
+
+function appendFrameworkTranscript(i: number, text: string) {
+  inputs.value[i] = appendTranscript(inputs.value[i] ?? '', text)
+}
+
+function appendEssayTranscript(text: string) {
+  essayText.value = appendTranscript(essayText.value, text)
+}
 </script>
 
 <template>
@@ -190,18 +204,45 @@ function verdictCls(verdict: string): string {
     <div v-else-if="task" class="space-y-4">
       <div class="card p-5 md:p-6">
         <div class="flex items-center justify-between gap-2">
-          <h2 class="font-display text-xl font-semibold text-ink">{{ task.title }}</h2>
+          <h2 class="font-display text-xl font-medium text-ink">{{ task.title }}</h2>
         </div>
         <p class="mt-1 text-xs text-english">{{ task.introZh }}</p>
         <p class="mt-3 whitespace-pre-line text-[16px] leading-8 text-ink-soft">{{ task.material }}</p>
+        <div class="mt-3 flex flex-wrap items-center gap-1.5">
+          <SpeakButton
+            ref="materialSpeakRef"
+            :text="task.material"
+            label="朗读材料"
+            @error="(message: string) => (materialSpeakError = message)"
+          />
+        </div>
+        <p
+          v-if="materialSpeakError"
+          class="mt-1.5 text-2xs text-danger"
+          aria-live="polite"
+        >
+          {{ materialSpeakError }}
+          <button
+            v-if="!useMock && browserTtsSupported"
+            type="button"
+            class="ml-1 underline underline-offset-2 hover:text-danger/80"
+            @click="materialSpeakRef?.speakBrowser()"
+          >改用浏览器朗读</button>
+        </p>
       </div>
 
       <div class="card p-5 md:p-6">
         <h3 class="text-[17px] font-medium text-ink">第一步 · 提交情节框架</h3>
         <p class="mt-1 text-xs text-ink-faint">不用写成文，先用中文或英文把两段情节走向说清楚。</p>
+        <p v-if="micSupported && !useMock" class="mt-1 text-2xs leading-5 text-ink-faint">
+          支持录音转写：录音上传到语音转写服务，转写结果先填入输入框，可修改后再提交。
+        </p>
         <div class="mt-4 space-y-4">
           <div v-for="(f, i) in task.framework" :key="i">
-            <label class="label">{{ f.label }}</label>
+            <div class="flex items-center justify-between gap-2">
+              <label class="label mb-0">{{ f.label }}</label>
+              <DictateButton @transcript="(text: string) => appendFrameworkTranscript(i, text)" />
+            </div>
             <textarea v-model="inputs[i]" rows="2" class="input" />
           </div>
           <div class="flex justify-end">
@@ -250,7 +291,14 @@ function verdictCls(verdict: string): string {
           <div class="card p-5 md:p-6">
             <h3 class="text-[17px] font-medium text-ink">提交习作全文</h3>
             <div class="mt-4 grid gap-4">
-              <textarea v-model="essayText" rows="10" class="input" placeholder="粘贴你的习作全文，AI 将逐段批注并按四个维度评分…" />
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="label mb-0">习作全文</span>
+                <DictateButton
+                  hint="录音上传到语音转写服务，转写结果先填入输入框，可修改后再提交"
+                  @transcript="appendEssayTranscript"
+                />
+              </div>
+              <textarea v-model="essayText" rows="10" class="input" placeholder="粘贴或口述你的习作全文，AI 将逐段批注并按四个维度评分…" />
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <p class="text-xs leading-5 text-ink-faint">
                   批改为异步任务：逐段批注 · Content / Organization / Language / Cohesion 四维评分。

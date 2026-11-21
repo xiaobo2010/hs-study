@@ -125,7 +125,7 @@ Authentik 侧配置（实施清单，不改动现网，待批准后执行）：
 - 当前实现：FastAPI lifespan 内起单条 asyncio worker 循环，轮询 `jobs` 表（默认 0.25s）；原子认领（`UPDATE ... WHERE status='pending'` 抢占，多副本部署不双跑），认领即写租约 `lease_expires_at = now + JOB_LEASE_SECONDS`（默认 300s）；状态机 `pending → running → done|failed`；
 - 崩溃恢复：worker 启动时与空闲期（每 5s 节流）扫描 `status='running' AND lease_expires_at < now` 的残留任务 → 计入 `attempts` 后重置 pending（清租约）；`attempts` 已达 `JOB_MAX_ATTEMPTS` 的残留直接判 failed（`WORKER_LEASE_EXPIRED`）。单进程顺序处理、无逐条心跳，长任务（AI 外呼）请调大 `JOB_LEASE_SECONDS`（须大于最长单任务耗时）；
 - 多副本并发约束：副本 B 可能在副本 A 仍在执行（但租约已过期）时重置并重复执行同一任务——handler 必须幂等（先例：`memory.index` 按 `already_indexed`/contentHash 去重）；租约取宽默认值可显著缩小该窗口；
-- 可配置重试：框架层按错误码分类（模块常量 `RETRYABLE_CODES`，`app/workers/__init__.py`），可重试码（AI/MEM 上游瞬时故障同族）`attempts+1` 后回 pending 并按 5s×2^n 抖动退避（`lease_expires_at` 复用为「最早可认领时间」not_before）；耗尽 `JOB_MAX_ATTEMPTS`（默认 3）或错误码不可重试（如 `AI_NO_PROVIDER`、`unknown_job_kind`、`AI_UPSTREAM_UNAVAILABLE`——既有契约一次即 failed）→ 直接 failed 落 `result.error`；
+- 可配置重试：框架层按错误码分类（模块常量 `RETRYABLE_CODES`，`app/workers/__init__.py`），可重试码（AI/MEM 上游瞬时故障同族，含 `AI_UPSTREAM_UNAVAILABLE`）`attempts+1` 后回 pending 并按 5s×2^n 抖动退避（`lease_expires_at` 复用为「最早可认领时间」not_before）；耗尽 `JOB_MAX_ATTEMPTS`（默认 3）或错误码不可重试（如 `AI_NO_PROVIDER`、`unknown_job_kind`）→ 直接 failed 落 `result.error`。失败尝试不扣 AF，usage log 按每次调用记录；
 - 配置项：`JOB_LEASE_SECONDS`（默认 300）、`JOB_MAX_ATTEMPTS`（默认 3），均在 `app/core/config.py` Settings；
 - handler 注册表按 `kind` 分发，处理器内完成上游调用、结构化落库与计费；处理器抛 `WorkerError` 落 `result.error`，未预期异常统一 `WORKER_INTERNAL`，日志只记类型不泄内容；旧占位实现 `app/worker/runner.py` 已删除退役（零引用，唯一实现在 `app/workers/`）；
 - 任务类型（均已有 handler）：`math.diagnose`、`math.variant_generate`（`app/workers/math.py`）；`composition.framework_review`、`composition.outline`、`composition.review`、`composition.material_generate`、`composition.material_verify`（`app/workers/chinese.py`）；`english.writing_review`（英语读后续写/应用文，stage 分流，`app/workers/english.py`）；
@@ -139,7 +139,7 @@ Authentik 侧配置（实施清单，不改动现网，待批准后执行）：
 
 - 数据源：`data/seeds/`（语文 72 篇课标古诗文全文 + 12 道自编 bank 作文题、数学人教 A 版 5 模块/18 章/109 知识点大纲、英语 3874 高考词表 + 6 个自编 bank 写作任务（读后续写 3 + 应用文 3），来源与清洗记录见 `data/seeds/SOURCES.md`）；
 - 导入器：`app/seeds.py`，CLI `python -m app.seeds [--data-dir PATH] [--subject chinese|math|english]`，幂等（按 `stem.title` / `kp.code` / `headword` 去重，重跑零新增）；
-- 语文：每篇一条 `content_items`（`kind=dictation`，`source_type=bank`，`verification_status=verified`，stem 含 title/author/dynasty/genre/module/note/source，answer 为全文）+ 每道 bank 作文题一条 `kind=writing_prompt`；默写判分比对基准已按教材口径统一（赤壁赋「共适」）；
+- 语文：每篇一条全文语料（`kind=dictation`，仅作旧数据兼容）+ 每道情境题一条 `kind=context`（题干含篇目、情境与空格，答案为对应名句）+ 每道 bank 作文题一条 `kind=writing_prompt`；情境题库导入时校验答案与原篇匹配，默写判分基准已按教材口径统一（赤壁赋「共适」）；
 - 数学：三级 `knowledge_points` 树（模块 `math-bk{n}` → 章 `math-bk{n}-{c}` → 知识点 `…-{节号}-{序号}`），知识点一句话说明入 `description` 列（迁移 `c3f8d1a72b94`）；
 - 英语：3874 词条入 `words`（`definitions=[{pos, meaning}]`，`level=gaokao-3500`）+ 每个写作任务一条 `kind=writing_prompt`（stem 含 title/introZh/material/type/framework 槽位）；
 - 单词出队 bootstrap：用户首次请求 `GET /english/words/queue` 且无任何 `vocab_states` 时，自动为最前一批词（`max(limit, 20)`）建初始 state，保证新用户开箱有词可背。

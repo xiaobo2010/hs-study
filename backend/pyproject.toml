@@ -1,6 +1,6 @@
 [project]
 name = "hs-study-backend"
-version = "0.1.0"
+version = "0.1.1"
 description = "Backend skeleton for the hs-study application"
 requires-python = ">=3.12"
 dependencies = [
@@ -16,6 +16,7 @@ dependencies = [
     "reportlab>=5,<6",
     "sympy>=1.13,<2",
     "cryptography>=45,<47",
+    "edge-tts>=7.3.1,<8",
 ]
 
 [project.optional-dependencies]

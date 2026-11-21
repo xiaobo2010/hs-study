@@ -9,10 +9,12 @@ from sqlalchemy import select
 from app.ai import providers
 from app.ai.config import ai_settings
 from app.ai.providers import UpstreamError
+from app.core.config import settings
 from app.db.engine import SessionLocal
 from app.models import Job, User
 from app.models.ai import AiUsageLog
 from app.models.writing import WritingFeedback, WritingMaterial, WritingVersion, WritingWork
+import app.workers as workers
 from tests.conftest import auth_headers
 
 FRAMEWORK_JSON = {
@@ -414,11 +416,20 @@ def test_material_verify_writes_back_and_missing_material_fails(client, ai_ready
     assert called["count"] == 0
 
 
+def fetch_job_attempts() -> int:
+    async def run() -> int:
+        async with SessionLocal() as db:
+            return (await db.scalar(select(Job.attempts))) or 0
+
+    return asyncio.run(run())
+
+
 def test_upstream_error_fails_without_charging_quota(client, ai_ready, monkeypatch):
     async def failing(payload):
         raise UpstreamError("AI_UPSTREAM_UNAVAILABLE", 502)
 
     monkeypatch.setattr(providers, "chat_completion", failing)
+    monkeypatch.setattr(workers, "BACKOFF_BASE_S", 0.0)
     job = run_job(
         client,
         "composition.framework_review",
@@ -426,14 +437,15 @@ def test_upstream_error_fails_without_charging_quota(client, ai_ready, monkeypat
     )
     assert job["status"] == "failed", job
     assert job["result"]["error"]["code"] == "AI_UPSTREAM_UNAVAILABLE"
+    assert fetch_job_attempts() == settings.job_max_attempts
 
     snapshot = client.get("/api/v1/ai/quota", headers=auth_headers()).json()
     assert snapshot["fuel"]["used"] == 0
     rows = load_rows()
-    assert len(rows["logs"]) == 1
-    assert rows["logs"][0].status == "error"
-    assert rows["logs"][0].error_code == "AI_UPSTREAM_UNAVAILABLE"
-    assert rows["logs"][0].units == 0
+    assert len(rows["logs"]) == settings.job_max_attempts
+    assert all(log.status == "error" for log in rows["logs"])
+    assert all(log.units == 0 for log in rows["logs"])
+    assert all(log.error_code == "AI_UPSTREAM_UNAVAILABLE" for log in rows["logs"])
 
 
 def test_english_submit_creates_english_work_with_four_dimensions(client, ai_ready, monkeypatch):

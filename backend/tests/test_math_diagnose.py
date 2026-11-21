@@ -12,9 +12,10 @@ from app.ai.config import ai_settings
 from app.ai.providers import UpstreamError
 from app.core.config import settings
 from app.db.engine import SessionLocal
-from app.models import ContentItem, KnowledgePoint
+from app.models import ContentItem, Job, KnowledgePoint
 from app.models.ai import AiUsageLog
 from app.models.asset import Asset
+import app.workers as workers
 from tests.conftest import auth_headers
 
 UPLOADS_ROOT = Path("/tmp/opencode/hs_worker_uploads")
@@ -220,22 +221,32 @@ def test_bad_json_marks_failed_and_bills_tokens(client, ai_ready, monkeypatch):
     assert items == []
 
 
+def fetch_job_attempts() -> int:
+    async def run() -> int:
+        async with SessionLocal() as db:
+            return (await db.scalar(select(Job.attempts))) or 0
+
+    return asyncio.run(run())
+
+
 def test_upstream_error_marks_failed_zero_charge(client, ai_ready, monkeypatch):
     async def failing(payload):
         raise UpstreamError("AI_UPSTREAM_UNAVAILABLE", 502)
 
     monkeypatch.setattr(providers, "chat_completion", failing)
+    monkeypatch.setattr(workers, "BACKOFF_BASE_S", 0.0)
     job = run_diagnose(client, {"text": "题目"})
-    assert job["status"] == "failed"
+    assert job["status"] == "failed", job
     assert job["result"]["error"]["code"] == "AI_UPSTREAM_UNAVAILABLE"
+    assert fetch_job_attempts() == settings.job_max_attempts
 
     snapshot = client.get("/api/v1/ai/quota", headers=auth_headers()).json()
     assert snapshot["fuel"]["used"] == 0
 
     logs, _, items = fetch_logs_and_rows()
-    assert len(logs) == 1
-    assert logs[0].status == "error"
-    assert logs[0].units == 0
+    assert len(logs) == settings.job_max_attempts
+    assert all(log.status == "error" for log in logs)
+    assert all(log.units == 0 for log in logs)
     assert items == []
 
 

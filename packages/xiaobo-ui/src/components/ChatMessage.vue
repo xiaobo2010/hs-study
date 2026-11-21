@@ -39,7 +39,7 @@ const renderedText = computed(() => {
 
 <template>
   <div v-if="role === 'user'" class="flex flex-col items-end">
-    <div class="max-w-[85%] rounded-2xl rounded-br-md bg-ink/[0.05] px-4 py-2.5">
+    <div class="max-w-[85%] rounded-2xl rounded-br-md bg-sand/70 px-4 py-3">
       <p class="whitespace-pre-wrap break-words text-sm leading-7 text-ink">{{ text }}</p>
       <slot />
     </div>
@@ -51,7 +51,7 @@ const renderedText = computed(() => {
 
   <div v-else class="flex gap-3">
     <span
-      class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-ink/[0.05] text-2xs font-medium text-ink-soft"
+      class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand/10 text-[13px] font-medium text-brand"
       aria-hidden="true"
     >{{ avatar }}</span>
     <div class="min-w-0 flex-1">

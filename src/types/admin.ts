@@ -56,6 +56,7 @@ export interface AdminUserFuel {
   limit: number
   plan: PlanKey
   source: string
+  unlimited?: boolean
   daily?: { period: string; used: number; limit: number }
 }
 

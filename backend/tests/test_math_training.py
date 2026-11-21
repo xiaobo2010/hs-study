@@ -9,10 +9,12 @@ from sqlalchemy import select
 from app.ai import providers, quota
 from app.ai.config import ai_settings
 from app.ai.providers import UpstreamError
+from app.core.config import settings
 from app.db.engine import SessionLocal
 from app.models import (
     Attempt,
     ContentItem,
+    Job,
     KnowledgePoint,
     Mastery,
     Misconception,
@@ -20,6 +22,7 @@ from app.models import (
     User,
 )
 from app.models.ai import AiUsageLog
+import app.workers as workers
 from tests.conftest import auth_headers
 
 UID = "uid-student"
@@ -370,6 +373,14 @@ def test_variant_bad_json_billed(client, ai_ready, monkeypatch):
     assert [item for item in state["allItems"] if item.source_type == "ai_generated"] == []
 
 
+def fetch_job_attempts() -> int:
+    async def run() -> int:
+        async with SessionLocal() as db:
+            return (await db.scalar(select(Job.attempts))) or 0
+
+    return asyncio.run(run())
+
+
 def test_variant_upstream_error_zero_charge(client, ai_ready, monkeypatch):
     source = seed_source_item()
 
@@ -377,17 +388,19 @@ def test_variant_upstream_error_zero_charge(client, ai_ready, monkeypatch):
         raise UpstreamError("AI_UPSTREAM_UNAVAILABLE", 502)
 
     monkeypatch.setattr(providers, "chat_completion", failing)
+    monkeypatch.setattr(workers, "BACKOFF_BASE_S", 0.0)
     job = wait_job(client, run_variant(client, source["itemId"]).json()["jobId"])
-    assert job["status"] == "failed"
+    assert job["status"] == "failed", job
     assert job["result"]["error"]["code"] == "AI_UPSTREAM_UNAVAILABLE"
+    assert fetch_job_attempts() == settings.job_max_attempts
 
     snapshot = client.get("/api/v1/ai/quota", headers=auth_headers()).json()
     assert snapshot["fuel"]["used"] == 0
 
     state = fetch_state()
-    assert len(state["logs"]) == 1
-    assert state["logs"][0].status == "error"
-    assert state["logs"][0].units == 0
+    assert len(state["logs"]) == settings.job_max_attempts
+    assert all(log.status == "error" for log in state["logs"])
+    assert all(log.units == 0 for log in state["logs"])
 
 
 def test_variant_source_filter_fills_pages(client):

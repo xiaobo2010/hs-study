@@ -5,14 +5,26 @@
   body {
     @apply bg-paper font-body text-ink antialiased;
     font-size: 18px;
-    line-height: 1.6;
+    line-height: 1.7;
+    text-rendering: optimizeLegibility;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: theme('fontFamily.display');
+    font-weight: 500;
+  }
+  button,
+  [role='button'],
+  [role='tab'] {
+    letter-spacing: 0.02em;
   }
   ::selection {
-    background: rgb(var(--c-brand) / 0.18);
+    background: rgb(var(--c-brand-bright) / 0.2);
   }
   :where(a, button, input, textarea, select, summary, [role='button'], [role='tab'], [tabindex]):focus-visible {
-    outline: 2px solid rgb(var(--c-ink) / 0.55);
-    outline-offset: 2px;
+    outline: 2px solid rgb(var(--c-focus) / 0.85);
+    outline-offset: 3px;
   }
   .input:focus-visible {
     outline: none;
@@ -36,6 +48,9 @@
     @apply rounded-2xl bg-surface shadow-card;
     border: 1px solid var(--c-line);
   }
+  .card-interactive {
+    @apply rounded-2xl border border-line bg-surface shadow-card transition-shadow duration-200 hover:shadow-pop;
+  }
   .btn,
   .btn-ink,
   .btn-brand,
@@ -44,22 +59,22 @@
     @apply inline-flex h-10 select-none items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50;
   }
   .btn-ink {
-    @apply bg-ink text-white hover:bg-ink/85;
+    @apply bg-ink text-surface shadow-sm hover:bg-ink/90 active:translate-y-px;
   }
   .btn-brand {
-    @apply bg-brand text-white hover:bg-brand/85;
+    @apply bg-brand text-surface shadow-sm hover:bg-brand/90 active:translate-y-px;
   }
   .btn-ghost {
-    @apply border border-line bg-surface text-ink-soft hover:bg-ink/[0.04] hover:text-ink;
+    @apply border border-line bg-surface text-ink-soft shadow-none hover:bg-sand/60 hover:text-ink;
   }
   .btn-soft {
-    @apply bg-ink/[0.05] text-ink hover:bg-ink/10;
+    @apply bg-sand/70 text-ink-soft shadow-none hover:bg-sand hover:text-ink;
   }
   .chip {
     @apply inline-flex h-8 select-none items-center gap-1 rounded-full px-3 text-xs font-medium;
   }
   .input {
-    @apply h-10 w-full rounded-lg border border-line bg-surface px-3.5 text-sm text-ink outline-none transition-shadow placeholder:text-ink-faint focus:border-brand/60 focus:ring-2 focus:ring-brand/15;
+    @apply h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-sm text-ink shadow-none outline-none transition-shadow placeholder:text-ink-faint focus:border-focus/60 focus:ring-2 focus:ring-focus/15;
   }
   textarea.input {
     @apply h-auto py-3 leading-7;

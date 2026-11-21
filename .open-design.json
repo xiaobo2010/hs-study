@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "designSystem": {
+    "slug": "claude",
+    "path": "design-systems/claude"
+  },
+  "skill": {
+    "slug": "frontend-design",
+    "path": "skills/frontend-design",
+    "kind": "skill",
+    "mode": "prototype"
+  },
+  "boundAt": "2026-11-21T00:00:00Z"
+}

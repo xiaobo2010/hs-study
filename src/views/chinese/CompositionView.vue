@@ -280,7 +280,7 @@ async function submitEssay() {
     <div v-if="active === 'topic'" class="space-y-4">
       <div class="card p-5 md:p-6">
         <div class="flex items-center justify-between">
-          <h2 class="font-display text-xl font-semibold text-ink">今日作文题</h2>
+          <h2 class="font-display text-xl font-medium text-ink">今日作文题</h2>
           <button
             class="btn-ghost h-8"
             @click="topicIdx = (topicIdx + 1) % topics.length; outline = null"
@@ -306,7 +306,7 @@ async function submitEssay() {
 
       <div class="card p-5 md:p-6">
         <div class="flex items-center justify-between">
-          <h2 class="font-display text-xl font-semibold text-ink">写作大纲</h2>
+          <h2 class="font-display text-xl font-medium text-ink">写作大纲</h2>
           <div class="flex items-center gap-2">
             <div class="flex gap-1.5">
               <button
@@ -347,7 +347,7 @@ async function submitEssay() {
           </div>
         </div>
         <div v-if="outline" class="mt-4">
-          <p class="font-display text-base font-semibold text-chinese">{{ outline.title }}</p>
+          <p class="font-display text-base font-medium text-chinese">{{ outline.title }}</p>
           <div class="mt-3 space-y-2.5">
             <div v-for="(s, i) in outline.sections" :key="i" class="flex gap-3 rounded-xl bg-ink/[0.02] p-3.5">
               <span class="chip shrink-0 border border-chinese/25 text-chinese">{{ s.stage }}</span>
@@ -360,7 +360,7 @@ async function submitEssay() {
 
     <div v-else-if="active === 'framework'" class="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
       <div class="card p-5 md:p-6">
-        <h2 class="font-display text-xl font-semibold text-ink">中心论点 / 分论点</h2>
+        <h2 class="font-display text-xl font-medium text-ink">中心论点 / 分论点</h2>
         <p class="mt-1 text-xs text-ink-faint">按"是什么—为什么—怎么办"排布分论点，先搭骨架再动笔。</p>
         <div class="mt-4 space-y-4">
           <div>
@@ -396,7 +396,7 @@ async function submitEssay() {
       </div>
 
       <div class="card p-5 md:p-6">
-        <h2 class="font-display text-xl font-semibold text-ink">评判意见</h2>
+        <h2 class="font-display text-xl font-medium text-ink">评判意见</h2>
         <p v-if="!feedback && !feedbackLoading" class="mt-3 text-[15px] leading-7 text-ink-faint">
           提交后，AI 会检查：论点是否成立、是否切题、分论点之间是否有层次递进、句式是否统一。
         </p>
@@ -432,7 +432,7 @@ async function submitEssay() {
 
     <div v-else-if="active === 'review'" class="space-y-4">
       <div class="card p-5 md:p-6">
-        <h2 class="font-display text-xl font-semibold text-ink">提交习作</h2>
+        <h2 class="font-display text-xl font-medium text-ink">提交习作</h2>
         <div class="mt-4 grid gap-4">
           <div>
             <label class="label">标题</label>
@@ -470,7 +470,7 @@ async function submitEssay() {
             class="card mb-3 flex items-center gap-4 p-4 transition-shadow hover:shadow-pop"
           >
             <span
-              class="grid h-12 w-12 shrink-0 place-items-center rounded-xl font-display text-xl font-semibold"
+              class="grid h-12 w-12 shrink-0 place-items-center rounded-xl font-display text-xl font-medium"
               :class="v.score >= 45 ? 'bg-success/10 text-success' : 'bg-warn/10 text-warn'"
             >{{ v.score }}</span>
             <div class="min-w-0 flex-1">
@@ -494,7 +494,7 @@ async function submitEssay() {
 
         <div v-else class="card p-5 md:p-6">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="font-display text-xl font-semibold text-ink">版本对比 · 话题「边界」</h2>
+            <h2 class="font-display text-xl font-medium text-ink">版本对比 · 话题「边界」</h2>
             <div class="flex items-center gap-2 text-sm tabular-nums">
               <span class="chip bg-warn/10 text-warn">初稿 38</span>
               <span class="text-ink-faint">→</span>
@@ -550,7 +550,7 @@ async function submitEssay() {
           >
             <span
               v-if="workScore(w)"
-              class="grid h-12 w-12 shrink-0 place-items-center rounded-xl font-display text-xl font-semibold"
+              class="grid h-12 w-12 shrink-0 place-items-center rounded-xl font-display text-xl font-medium"
               :class="scoreClass(workScore(w)!)"
             >{{ workScore(w)!.total }}</span>
             <div class="min-w-0 flex-1">
@@ -587,7 +587,7 @@ async function submitEssay() {
 
         <div v-else class="card p-5 md:p-6">
           <div class="flex flex-wrap items-center justify-between gap-3">
-            <h2 class="font-display text-xl font-semibold text-ink">版本对比 · 《{{ compareWork.title }}》</h2>
+            <h2 class="font-display text-xl font-medium text-ink">版本对比 · 《{{ compareWork.title }}》</h2>
             <div class="flex items-center gap-2 text-sm tabular-nums">
               <span class="chip bg-ink/[0.06] text-ink-soft">{{ compareWork.versions.length }} 个版本</span>
               <template v-if="compareScoreView">
