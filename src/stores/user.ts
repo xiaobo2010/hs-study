@@ -12,6 +12,7 @@ export interface ProfileConfig {
 }
 
 const STORAGE_KEY = 'hs-study-profile'
+const pendingLoads = new WeakMap<object, Promise<void>>()
 
 function load(): ProfileConfig {
   const fallback: ProfileConfig = { nickname: '', avatarUrl: '', grade: '高二', province: '江苏', textbook: '人教版', dailyMinutes: 45 }
@@ -24,7 +25,6 @@ function load(): ProfileConfig {
   }
 }
 
-// 服务端 grade/province/textbook 可为 null，下拉控件需要字符串，以空串承接（不伪造缺省值）
 function fromServer(p: ProfilePayload): ProfileConfig {
   return {
     nickname: p.nickname ?? '',
@@ -37,8 +37,7 @@ function fromServer(p: ProfilePayload): ProfileConfig {
 }
 
 function computeComplete(p: ProfilePayload): boolean {
-  // 后端无 profileComplete 字段，前端按必填档案字段是否齐全计算
-  return Boolean(p.grade && p.province && p.textbook)
+  return Boolean(p.grade)
 }
 
 export const useUserStore = defineStore('user', {
@@ -49,25 +48,50 @@ export const useUserStore = defineStore('user', {
     profileComplete: useMock,
   }),
   getters: {
-    // 档案摘要「年级 · 省份」，缺失字段不拼接、不伪造
     gradeSummary(state): string {
-      return [state.profile.grade, state.profile.province].filter(Boolean).join(' · ')
+      return state.profile.grade
     },
   },
   actions: {
     async loadProfile(): Promise<void> {
       if (useMock) return
-      const p = await fetchProfile()
-      this.serverProfile = p
-      this.profile = fromServer(p)
-      this.profileComplete = computeComplete(p)
+      const pending = pendingLoads.get(this)
+      if (pending) return pending
+
+      const serverAtStart = this.serverProfile
+      const profileAtStart = this.profile
+      const draftAtStart = { ...profileAtStart }
+      const lastSaved = serverAtStart ? fromServer(serverAtStart) : draftAtStart
+      const request = fetchProfile().then((p) => {
+        if (this.serverProfile !== serverAtStart || this.profile !== profileAtStart) return
+
+        const next = fromServer(p)
+        const keepEdit = <K extends keyof ProfileConfig>(field: K): ProfileConfig[K] => {
+          const value = profileAtStart[field]
+          return value !== draftAtStart[field] || value !== lastSaved[field] ? value : next[field]
+        }
+        this.serverProfile = p
+        this.profile = {
+          ...next,
+          nickname: keepEdit('nickname'),
+          avatarUrl: keepEdit('avatarUrl'),
+          grade: keepEdit('grade'),
+          dailyMinutes: keepEdit('dailyMinutes'),
+        }
+        this.profileComplete = computeComplete(p)
+      }).finally(() => {
+        pendingLoads.delete(this)
+      })
+      pendingLoads.set(this, request)
+      return request
     },
     async saveProfile(): Promise<void> {
       if (useMock) {
         this.persist()
         return
       }
-      const p = await updateProfile({ ...this.profile })
+      const { nickname, avatarUrl, grade, dailyMinutes } = this.profile
+      const p = await updateProfile({ nickname, avatarUrl, grade, dailyMinutes })
       this.serverProfile = p
       this.profile = fromServer(p)
       this.profileComplete = computeComplete(p)

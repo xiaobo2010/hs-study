@@ -149,6 +149,23 @@ def test_today_streak_counts_consecutive_days(client: TestClient) -> None:
     assert response.json()["streak"] == 3
 
 
+def test_today_cache_expires_at_shanghai_midnight(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Clock:
+        instant = datetime(2026, 11, 21, 15, 59, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz):
+            return cls.instant.astimezone(tz)
+
+    monkeypatch.setattr("app.routers.today.datetime", Clock)
+    headers = auth_headers(uid="uid-today-midnight", username="uid-today-midnight")
+    before = client.get(f"{API}/today/tasks", headers=headers).json()
+    Clock.instant += timedelta(minutes=1)
+    after = client.get(f"{API}/today/tasks", headers=headers).json()
+    assert datetime.fromisoformat(before["generatedAt"]).astimezone(TZ).day == 21
+    assert datetime.fromisoformat(after["generatedAt"]).astimezone(TZ).day == 22
+
+
 def test_today_streak_truncates_on_gap(client: TestClient) -> None:
     gapped = make_user(client, "uid-today-gap")
     seed_attempts(gapped, [0, 2])

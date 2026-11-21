@@ -1,0 +1,51 @@
+[
+  {
+    "id": "quadratic-minimum",
+    "title": "二次函数的最小值",
+    "stem": "设 f(x) = 2x² − 8x + 3，x 为实数。求 f(x) 的最小值。",
+    "answer": "-5",
+    "explanation": "配方得 f(x) = 2(x − 2)² − 5。平方项非负，在 x = 2 时取零，所以最小值为 −5。"
+  },
+  {
+    "id": "geometric-sum",
+    "title": "等比数列求和",
+    "stem": "等比数列 {aₙ} 的首项为 3，公比为 2。求前 4 项的和。",
+    "answer": "45",
+    "explanation": "前 4 项分别为 3、6、12、24，相加得 45。也可用求和公式 3(2⁴ − 1)/(2 − 1) 求得。"
+  },
+  {
+    "id": "probability-without-replacement",
+    "title": "不放回抽取",
+    "stem": "袋中有 3 个红球和 2 个白球，各球被抽到的机会相同。从中随机不放回地抽取 2 个球，求两个球都是红球的概率。",
+    "answer": "3/10",
+    "explanation": "第一次抽到红球的概率为 3/5。若第一次抽到红球，第二次抽到红球的概率为 2/4。相乘得 3/10。"
+  },
+  {
+    "id": "tangent-slope",
+    "title": "曲线的切线斜率",
+    "stem": "求曲线 y = x³ − 2x 在 x = 2 处的切线斜率。",
+    "answer": "10",
+    "explanation": "导数为 y′ = 3x² − 2。在 x = 2 处代入得到 3 × 4 − 2 = 10，即切线斜率。"
+  },
+  {
+    "id": "trig-value",
+    "title": "二倍角公式",
+    "stem": "已知 α 是锐角，sin α = 3/5。求 sin(2α)。",
+    "answer": "24/25",
+    "explanation": "因为 α 是锐角，cos α 为正。由 sin² α + cos² α = 1 得 cos α = 4/5，故 sin(2α) = 2 × (3/5) × (4/5) = 24/25。"
+  },
+  {
+    "id": "vector-dot-product",
+    "title": "平面向量的数量积",
+    "stem": "设平面向量 a = (3, −2)，b = (4, 5)。求数量积 a · b。",
+    "answer": "2",
+    "explanation": "数量积等于对应坐标乘积之和，即 3 × 4 + (−2) × 5 = 2。"
+  },
+  {
+    "id": "binomial-coefficient",
+    "title": "二项展开式的系数",
+    "stem": "求 (1 − 2x)⁴ 的展开式中 x² 项的系数。",
+    "answer": "24",
+    "explanation": "从四个因式中选两个取 −2x，其余取 1。选法有 6 种，每种贡献 4x²，所以系数为 24。"
+  }
+]

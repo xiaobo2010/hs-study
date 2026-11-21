@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
-import { Check, ChevronRight, Flame, NotebookPen, PenLine, Settings2, ShieldCheck, TrendingUp } from 'lucide-vue-next'
+import { Camera, Check, ChevronRight, Flame, NotebookPen, PenLine, Settings2, ShieldCheck, TrendingUp } from 'lucide-vue-next'
 import type { MasteryGroup, StudyStats } from '@/mock/types'
 import { fetchMastery, fetchStats } from '@/api/profile'
 import { uploadMathImage } from '@/api/math'
@@ -69,11 +69,21 @@ async function loadStats() {
   try { stats.value = await fetchStats() } catch (err) { statsError.value = errMsg(err) }
 }
 
+function openAvatarPicker() {
+  if (!avatarBusy.value && !saving.value) avatarFile.value?.click()
+}
+
+function chooseBuiltinAvatar(index: number) {
+  profile.value.avatarUrl = `builtin:avatar-${index + 1}`
+  avatarError.value = ''
+  savedTip.value = false
+}
+
 async function uploadAvatar(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file || avatarBusy.value) return
+  if (!file || avatarBusy.value || saving.value) return
   avatarError.value = ''
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
     avatarError.value = '请选择 PNG、JPEG 或 WebP 图片'
@@ -126,17 +136,11 @@ async function save() {
   }
 }
 
-// 后端 grade/province/textbook 为自由字符串，当前值不在预设列表时保留原值，避免静默改写
-function withCurrent(options: string[], current: string): string[] {
-  if (current && !options.includes(current)) return [...options, current]
-  return options
-}
-
-const gradeOptions = computed(() => withCurrent(['高一', '高二', '高三'], profile.value.grade))
-const provinceOptions = computed(() =>
-  withCurrent(['江苏', '浙江', '广东', '北京', '上海', '山东'], profile.value.province),
-)
-const textbookOptions = computed(() => withCurrent(['人教版', '苏教版', '北师大版', '外研版'], profile.value.textbook))
+const gradeOptions = computed(() => {
+  const options = ['高一', '高二', '高三']
+  const { grade } = profile.value
+  return grade && !options.includes(grade) ? [...options, grade] : options
+})
 
 const statCards = computed(() => {
   if (!stats.value) return []
@@ -211,8 +215,8 @@ const statCards = computed(() => {
         <button class="btn-soft ml-2 h-8 px-3" @click="loadProfile">重试</button>
       </p>
 
-      <div v-if="!useMock && !userStore.profileComplete" class="card border-l-2 border-warn p-4 text-[15px] text-ink-soft">
-        先补全档案：年级、省份、教材版本尚未设置，补全后今日任务与复习计划会更精准。
+      <div v-if="!useMock && !profileError && !userStore.profileComplete" class="card border-l-2 border-warn p-4 text-[15px] text-ink-soft">
+        请在个人配置中设置年级。
       </div>
 
       <section class="card p-5 md:p-6" aria-labelledby="preferences">
@@ -220,49 +224,52 @@ const statCards = computed(() => {
           <Settings2 class="h-4 w-4 text-ink-faint" aria-hidden="true" />
           <h2 id="preferences" ref="preferencesHeading" tabindex="-1" class="scroll-mt-[calc(var(--shell-header-height)+1.25rem)] font-display text-xl font-medium text-ink">个人配置</h2>
         </div>
-        <div class="mt-4 flex flex-wrap items-center gap-4">
-          <span class="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full bg-brand/10 text-xl font-medium text-brand">
-            <img v-if="avatarImage" :src="avatarImage" alt="头像预览" class="h-full w-full object-cover" />
-            <template v-else>{{ avatarLetter }}</template>
-          </span>
+        <div class="mt-4 flex items-center gap-4">
+          <button
+            type="button"
+            class="group relative grid h-16 w-16 shrink-0 place-items-center rounded-full bg-brand/10 text-xl font-medium text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-disabled:cursor-not-allowed"
+            aria-label="上传头像"
+            aria-describedby="profile-avatar-help"
+            :aria-disabled="avatarBusy || saving"
+            @click="openAvatarPicker"
+          >
+            <img v-if="avatarImage" :src="avatarImage" alt="" class="h-full w-full rounded-full object-cover" />
+            <span v-else aria-hidden="true">{{ avatarLetter }}</span>
+            <span
+              aria-hidden="true"
+              class="absolute inset-0 grid place-items-center rounded-full bg-black/[0.65] text-xs font-semibold text-white transition-opacity motion-reduce:transition-none"
+              :class="avatarBusy ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus:opacity-100'"
+            >{{ avatarBusy ? '上传中…' : '点击上传' }}</span>
+            <span v-if="!avatarBusy" class="absolute bottom-0 right-0 grid h-6 w-6 place-items-center rounded-full border-2 border-paper bg-ink text-paper" aria-hidden="true">
+              <Camera class="h-3 w-3" />
+            </span>
+          </button>
           <div class="min-w-0 flex-1">
             <label class="label" for="profile-nickname">昵称</label>
             <input id="profile-nickname" v-model="profile.nickname" class="input" maxlength="40" placeholder="填写你的昵称" />
           </div>
-          <button type="button" class="btn-ghost" :disabled="avatarBusy || saving" @click="avatarFile?.click()">{{ avatarBusy ? '上传中…' : '上传头像' }}</button>
-          <input ref="avatarFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" aria-label="选择头像图片" @change="uploadAvatar" />
+          <input ref="avatarFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" @change="uploadAvatar" />
         </div>
+        <p id="profile-avatar-help" class="mt-2 text-[13px] text-ink-faint">点击头像上传。支持 PNG、JPEG、WebP，最大 2 MB。更换后请保存配置。</p>
+        <span role="status" class="sr-only">{{ avatarBusy ? '头像上传中…' : '' }}</span>
         <div class="mt-3 flex flex-wrap items-center gap-2">
           <span class="text-[13px] text-ink-faint">内置头像</span>
-          <button v-for="(letter, index) in builtinAvatars" :key="letter" type="button" class="grid h-8 w-8 place-items-center rounded-full border text-sm" :class="profile.avatarUrl === `builtin:avatar-${index + 1}` ? 'border-brand bg-brand/10 text-brand' : 'border-line text-ink-soft'" :aria-label="`选择头像${letter}`" :aria-pressed="profile.avatarUrl === `builtin:avatar-${index + 1}`" :disabled="avatarBusy || saving" @click="profile.avatarUrl = `builtin:avatar-${index + 1}`">{{ letter }}</button>
-          <span class="text-[13px] text-ink-faint">PNG / JPEG / WebP，最大 2 MB；选择后保存配置。</span>
+          <button v-for="(letter, index) in builtinAvatars" :key="letter" type="button" class="grid h-8 w-8 place-items-center rounded-full border text-sm" :class="profile.avatarUrl === `builtin:avatar-${index + 1}` ? 'border-brand bg-brand/10 text-brand' : 'border-line text-ink-soft'" :aria-label="`选择头像${letter}`" :aria-pressed="profile.avatarUrl === `builtin:avatar-${index + 1}`" :disabled="avatarBusy || saving" @click="chooseBuiltinAvatar(index)">{{ letter }}</button>
         </div>
-        <p v-if="avatarError" class="mt-2 text-[13px] text-danger" aria-live="polite">头像上传失败：{{ avatarError }}</p>
-        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <p class="text-[13px] text-danger" :class="{ 'mt-2': avatarError }" aria-live="polite">
+          <template v-if="avatarError">头像上传失败：{{ avatarError }}</template>
+        </p>
+        <div class="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
-            <label class="label">年级</label>
-            <select v-model="profile.grade" class="input">
+            <label class="label" for="profile-grade">年级</label>
+            <select id="profile-grade" v-model="profile.grade" class="input">
               <option v-if="!profile.grade" value="" disabled>请选择</option>
               <option v-for="g in gradeOptions" :key="g">{{ g }}</option>
             </select>
           </div>
           <div>
-            <label class="label">省份</label>
-            <select v-model="profile.province" class="input">
-              <option v-if="!profile.province" value="" disabled>请选择</option>
-              <option v-for="p in provinceOptions" :key="p">{{ p }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="label">教材版本</label>
-            <select v-model="profile.textbook" class="input">
-              <option v-if="!profile.textbook" value="" disabled>请选择</option>
-              <option v-for="t in textbookOptions" :key="t">{{ t }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="label">每日学习时长</label>
-            <select v-model.number="profile.dailyMinutes" class="input">
+            <label class="label" for="profile-daily-minutes">每日学习时长</label>
+            <select id="profile-daily-minutes" v-model.number="profile.dailyMinutes" class="input">
               <option v-for="m in [30, 45, 60, 90]" :key="m" :value="m">{{ m }} 分钟</option>
             </select>
           </div>

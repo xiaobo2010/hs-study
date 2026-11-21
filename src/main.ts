@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
+import { installRoutePreload } from './router/route-preload'
 import { ApiError } from './api/client'
 import { markUnwired } from './lib/unwired'
 import { useThemeStore } from './stores/theme'
@@ -21,3 +22,5 @@ app.config.errorHandler = (err, _instance, info) => {
 }
 
 app.use(router).mount('#app')
+const stopRoutePreload = installRoutePreload(router)
+import.meta.hot?.dispose(stopRoutePreload)

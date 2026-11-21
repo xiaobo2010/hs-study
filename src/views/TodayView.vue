@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { Camera, CheckCircle2, ChevronRight, Circle, Library, ScrollText } from 'lucide-vue-next'
+import { CalendarDays, Camera, CheckCircle2, ChevronRight, Circle, Library, ScrollText } from 'lucide-vue-next'
 import type { TodayTask, SubjectKey } from '@/mock/types'
-import { fetchTodayBundle } from '@/api/today'
+import { fetchTodayBundle, peekTodayBundle } from '@/api/today'
 import { useStudyStore } from '@/stores/study'
 import { useMock } from '@/lib/mode'
 import { PageHeader, ProgressRing, subjectSoft, subjectText } from 'xiaobo-ui'
@@ -12,28 +12,31 @@ import StudyCalendar from '@/components/StudyCalendar.vue'
 const router = useRouter()
 const study = useStudyStore()
 
-const tasks = ref<TodayTask[]>([])
+const cachedBundle = peekTodayBundle()
+const tasks = ref<TodayTask[]>(cachedBundle?.tasks ?? [])
 const calendarKey = ref(0)
-const loading = ref(true)
-const now = ref(new Date())
+const loading = ref(!cachedBundle)
+const now = ref(cachedBundle ? new Date(cachedBundle.generatedAt) : new Date())
 const completing = ref(false)
 const completeError = ref('')
 const loadError = ref('')
 
-async function applyBundle() {
-  const bundle = await fetchTodayBundle()
+async function applyBundle(force = false) {
+  const bundle = await fetchTodayBundle({ force })
   tasks.value = bundle.tasks
   study.setStreak(bundle.streak)
   now.value = new Date(bundle.generatedAt)
 }
 
 async function loadToday() {
-  loading.value = true
+  loading.value = !peekTodayBundle()
   loadError.value = ''
   try {
     await applyBundle()
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : '今日任务加载失败'
+    if (!(err instanceof Error && err.name === 'AbortError')) {
+      loadError.value = err instanceof Error ? err.message : '今日任务加载失败'
+    }
   } finally {
     loading.value = false
   }
@@ -70,7 +73,7 @@ async function onToggleTask(t: TodayTask) {
   try {
     await study.toggleTask(t.id)
     // 真实模式由服务端驱动：完成后重拉 bundle 更新任务/连续天数
-    if (!useMock) await applyBundle()
+    if (!useMock) await applyBundle(true)
     calendarKey.value++
   } catch (err) {
     completeError.value = err instanceof Error ? err.message : '任务完成状态同步失败'
@@ -88,6 +91,7 @@ const greeting = computed(() => {
 })
 
 const quickEntries = [
+  { title: '数学每日一题', desc: '从题库抽一题，随时检验答案', icon: CalendarDays, to: '/math/daily', key: 'math' as SubjectKey },
   { title: '拍题诊断', desc: '拍下不会的题，分层讲解', icon: Camera, to: '/math/diagnose', key: 'math' as SubjectKey },
   { title: '背单词', desc: '识别 · 选择 · 拼写三步走', icon: Library, to: '/english/words', key: 'english' as SubjectKey },
   { title: '默写训练', desc: '逐字对比，标出错字漏字', icon: ScrollText, to: '/chinese/dictation', key: 'chinese' as SubjectKey },

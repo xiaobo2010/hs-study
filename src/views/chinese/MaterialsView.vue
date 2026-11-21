@@ -5,24 +5,18 @@ import { ApiError } from '@/api/client'
 import { useMock } from '@/lib/mode'
 import type { WritingMaterial } from '@/mock/types'
 import {
-  createWritingMaterial,
   deleteWritingMaterial,
   fetchWritingMaterials,
   generateWritingMaterial,
   updateWritingMaterial,
   verifyWritingMaterial,
-  type MaterialDraft,
   type MaterialGenerateResult,
 } from '@/api/chinese'
 import { PageHeader } from 'xiaobo-ui'
+import OcrInput from '@/components/OcrInput.vue'
 
-const KIND_OPTIONS = [
-  { key: 'person', label: '人物事例' },
-  { key: 'quote', label: '名言警句' },
-  { key: 'event', label: '时事热点' },
-  { key: 'data', label: '数据事实' },
-  { key: 'expression', label: '金句表达' },
-] as const
+import { materialKinds as KIND_OPTIONS, splitMaterialTags } from './materialForm'
+import { appendRecognizedText, useWritingLeaveGuard } from './writingDraft'
 
 const KIND_LABELS: Record<string, string> = Object.fromEntries(
   KIND_OPTIONS.map((k) => [k.key, k.label]),
@@ -38,15 +32,14 @@ const hasMore = ref(false)
 const listLoading = ref(true)
 const listError = ref('')
 
-const showCreate = ref(false)
-const createForm = ref(blankForm())
-const createSaving = ref(false)
-const createError = ref('')
-
 const editingId = ref<number | null>(null)
 const editForm = ref(blankForm())
 const editSaving = ref(false)
 const editError = ref('')
+const editSnapshot = ref('')
+
+const editDirty = computed(() => editingId.value !== null && JSON.stringify(editForm.value) !== editSnapshot.value)
+useWritingLeaveGuard(() => editDirty.value, '有尚未保存的素材修改，确定离开吗？', () => editSaving.value)
 
 const genTheme = ref('')
 const genAngle = ref('')
@@ -74,25 +67,6 @@ function blankForm(): MaterialForm {
 function errorText(err: unknown): string {
   if (err instanceof ApiError) return `${err.message}（${err.code}）`
   return err instanceof Error ? err.message : String(err)
-}
-
-function splitTags(raw: string): string[] {
-  return raw
-    .split(/[,，;；、\s]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-}
-
-function formToDraft(form: MaterialForm): MaterialDraft {
-  return {
-    kind: form.kind,
-    title: form.title.trim(),
-    content: form.content.trim(),
-    themes: splitTags(form.themes),
-    angles: splitTags(form.angles),
-    source: form.source.trim() || null,
-    note: form.note.trim() || null,
-  }
 }
 
 const originBadge: Record<string, { label: string; cls: string }> = {
@@ -143,26 +117,9 @@ onMounted(() => {
   void loadPage(true)
 })
 
-async function submitCreate() {
-  if (!createForm.value.title.trim() || !createForm.value.content.trim()) {
-    createError.value = '标题与正文必填'
-    return
-  }
-  createSaving.value = true
-  createError.value = ''
-  try {
-    await createWritingMaterial(formToDraft(createForm.value))
-    showCreate.value = false
-    createForm.value = blankForm()
-    await loadPage(true)
-  } catch (err) {
-    createError.value = errorText(err)
-  } finally {
-    createSaving.value = false
-  }
-}
-
 function startEdit(material: WritingMaterial) {
+  if (editSaving.value) return
+  if (editDirty.value && !window.confirm('有尚未保存的素材修改，确定放弃吗？')) return
   editingId.value = material.id
   editForm.value = {
     kind: material.kind,
@@ -173,6 +130,7 @@ function startEdit(material: WritingMaterial) {
     source: material.source ?? '',
     note: material.note ?? '',
   }
+  editSnapshot.value = JSON.stringify(editForm.value)
   editError.value = ''
 }
 
@@ -188,8 +146,8 @@ async function submitEdit() {
     const updated = await updateWritingMaterial(editingId.value, {
       title: editForm.value.title.trim(),
       content: editForm.value.content.trim(),
-      themes: splitTags(editForm.value.themes),
-      angles: splitTags(editForm.value.angles),
+      themes: splitMaterialTags(editForm.value.themes),
+      angles: splitMaterialTags(editForm.value.angles),
       source: editForm.value.source.trim() || null,
       note: editForm.value.note.trim() || null,
     })
@@ -204,7 +162,13 @@ async function submitEdit() {
 }
 
 function cancelEdit() {
+  if (editSaving.value) return
+  if (editDirty.value && !window.confirm('有尚未保存的素材修改，确定放弃吗？')) return
   editingId.value = null
+}
+
+function appendEditOcr(text: string) {
+  if (!editSaving.value) editForm.value.content = appendRecognizedText(editForm.value.content, text)
 }
 
 async function removeMaterial(material: WritingMaterial) {
@@ -276,8 +240,8 @@ async function verifyMaterial(material: WritingMaterial) {
       eyebrow="语文 · 素材库"
       title="写作素材库"
       :desc="useMock
-        ? '一座可生长的素材库：手写录入你的积累，AI 帮你按主题生成新素材。'
-        : '一座可生长的素材库：手写录入你的积累，AI 帮你按主题生成新素材，未核实的 AI 内容绝不伪装成事实。'"
+        ? '一座可生长的素材库：录入你的写作积累，AI 帮你按主题生成新素材。'
+        : '一座可生长的素材库：录入你的写作积累，AI 帮你按主题生成新素材，未核实的 AI 内容绝不伪装成事实。'"
       accent="chinese"
     />
 
@@ -336,58 +300,13 @@ async function verifyMaterial(material: WritingMaterial) {
     <div class="mt-5 card p-5 md:p-6">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="font-display text-xl font-medium text-ink">我的素材</h2>
-        <button class="btn-ghost h-8" @click="showCreate = !showCreate; createError = ''">
-          <Plus class="h-3.5 w-3.5" />{{ showCreate ? '收起表单' : '手写录入' }}
-        </button>
+        <RouterLink to="/chinese/materials/new" class="btn-ink">
+          <Plus class="h-4 w-4" aria-hidden="true" /> 录入素材
+        </RouterLink>
       </div>
       <p v-if="unverifiedCount" class="mt-1 text-xs text-warn">
         {{ unverifiedCount }} 条素材未核实，引用前请先查证或使用「AI 核实」。
       </p>
-
-      <div v-if="showCreate" class="mt-4 rounded-xl border border-line p-4">
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label class="label">类型</label>
-            <select v-model="createForm.kind" class="input">
-              <option v-for="k in KIND_OPTIONS" :key="k.key" :value="k.key">{{ k.label }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="label">标题</label>
-            <input v-model="createForm.title" class="input" placeholder="素材标题" />
-          </div>
-        </div>
-        <div class="mt-3">
-          <label class="label">正文</label>
-          <textarea v-model="createForm.content" rows="3" class="input" placeholder="素材内容，建议凝练成可直接引用的一段" />
-        </div>
-        <div class="mt-3 grid gap-3 sm:grid-cols-2">
-          <div>
-            <label class="label">适用主题（逗号分隔）</label>
-            <input v-model="createForm.themes" class="input" placeholder="如：边界，自律" />
-          </div>
-          <div>
-            <label class="label">适用角度（逗号分隔）</label>
-            <input v-model="createForm.angles" class="input" placeholder="如：心理边界" />
-          </div>
-        </div>
-        <div class="mt-3 grid gap-3 sm:grid-cols-2">
-          <div>
-            <label class="label">来源（人物 / 出处 / 机构）</label>
-            <input v-model="createForm.source" class="input" placeholder="如：陶渊明《饮酒·其五》" />
-          </div>
-          <div>
-            <label class="label">备注</label>
-            <input v-model="createForm.note" class="input" placeholder="个人批注（可选）" />
-          </div>
-        </div>
-        <div class="mt-4 flex items-center gap-3">
-          <button class="btn-ink" :disabled="createSaving" @click="submitCreate">
-            <Plus class="h-4 w-4" />{{ createSaving ? '保存中…' : '保存素材' }}
-          </button>
-          <p v-if="createError" class="text-sm text-danger">{{ createError }}</p>
-        </div>
-      </div>
 
       <div class="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">
         <div>
@@ -407,7 +326,7 @@ async function verifyMaterial(material: WritingMaterial) {
             >{{ k.label }}</button>
           </div>
         </div>
-        <div class="min-w-[12rem] flex-1">
+        <div class="min-w-0 flex-1 basis-48">
           <label class="label">主题</label>
           <input
             v-model="themeFilter"
@@ -428,7 +347,7 @@ async function verifyMaterial(material: WritingMaterial) {
 
       <div v-if="listLoading && !materials.length" class="mt-6 text-center text-sm text-ink-faint">正在加载素材…</div>
       <div v-else-if="!materials.length" class="mt-6 text-center text-[15px] text-ink-faint">
-        还没有素材，试试上方「AI 生成素材」或「手写录入」。
+        还没有素材，试试上方「AI 生成素材」或「录入素材」。
       </div>
 
       <div v-else class="mt-4 space-y-3">
@@ -438,47 +357,53 @@ async function verifyMaterial(material: WritingMaterial) {
           class="rounded-xl border border-line p-4"
         >
           <template v-if="editingId === m.id">
-            <div class="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label class="label">类型（不可改）</label>
-                <input class="input" :value="KIND_LABELS[m.kind] ?? m.kind" disabled />
+            <fieldset :disabled="editSaving" class="min-w-0">
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label class="label">类型（不可改）</label>
+                  <input class="input" :value="KIND_LABELS[m.kind] ?? m.kind" disabled />
+                </div>
+                <div>
+                  <label class="label">标题</label>
+                  <input v-model="editForm.title" class="input" />
+                </div>
               </div>
-              <div>
-                <label class="label">标题</label>
-                <input v-model="editForm.title" class="input" />
+              <div class="mt-3">
+                <label class="label">正文</label>
+                <textarea v-model="editForm.content" rows="3" class="input" />
               </div>
-            </div>
-            <div class="mt-3">
-              <label class="label">正文</label>
-              <textarea v-model="editForm.content" rows="3" class="input" />
-            </div>
-            <div class="mt-3 grid gap-3 sm:grid-cols-2">
-              <div>
-                <label class="label">适用主题（逗号分隔）</label>
-                <input v-model="editForm.themes" class="input" />
+              <div class="mt-3">
+                <OcrInput :disabled="editSaving" @recognized="appendEditOcr" />
+                <p class="mt-2 text-xs leading-5 text-ink-faint">识别文字会追加到正文末尾，保存前可以校对。</p>
               </div>
-              <div>
-                <label class="label">适用角度（逗号分隔）</label>
-                <input v-model="editForm.angles" class="input" />
+              <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label class="label">适用主题（逗号分隔）</label>
+                  <input v-model="editForm.themes" class="input" />
+                </div>
+                <div>
+                  <label class="label">适用角度（逗号分隔）</label>
+                  <input v-model="editForm.angles" class="input" />
+                </div>
               </div>
-            </div>
-            <div class="mt-3 grid gap-3 sm:grid-cols-2">
-              <div>
-                <label class="label">来源</label>
-                <input v-model="editForm.source" class="input" />
+              <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label class="label">来源</label>
+                  <input v-model="editForm.source" class="input" />
+                </div>
+                <div>
+                  <label class="label">备注</label>
+                  <input v-model="editForm.note" class="input" />
+                </div>
               </div>
-              <div>
-                <label class="label">备注</label>
-                <input v-model="editForm.note" class="input" />
+              <div class="mt-3 flex items-center gap-3">
+                <button class="btn-ink" :disabled="editSaving" @click="submitEdit">
+                  {{ editSaving ? '保存中…' : '保存修改' }}
+                </button>
+                <button class="btn-ghost" @click="cancelEdit"><X class="h-4 w-4" />取消</button>
+                <p v-if="editError" class="text-sm text-danger">{{ editError }}</p>
               </div>
-            </div>
-            <div class="mt-3 flex items-center gap-3">
-              <button class="btn-ink" :disabled="editSaving" @click="submitEdit">
-                {{ editSaving ? '保存中…' : '保存修改' }}
-              </button>
-              <button class="btn-ghost" @click="cancelEdit"><X class="h-4 w-4" />取消</button>
-              <p v-if="editError" class="text-sm text-danger">{{ editError }}</p>
-            </div>
+            </fieldset>
           </template>
 
           <template v-else>
@@ -492,7 +417,7 @@ async function verifyMaterial(material: WritingMaterial) {
               </span>
             </div>
             <p class="mt-2.5 font-display text-[17px] font-medium text-ink">{{ m.title }}</p>
-            <p class="mt-1.5 text-[15px] leading-7 text-ink-soft">{{ m.content }}</p>
+            <p class="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-soft">{{ m.content }}</p>
             <p v-if="m.source" class="mt-2 text-xs leading-6 text-ink-faint">来源：{{ m.source }}</p>
             <p v-else-if="m.origin === 'ai'" class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前务必自行查证。</p>
             <p v-if="m.note" class="mt-1.5 text-xs leading-6 text-ink-faint">备注：{{ m.note }}</p>

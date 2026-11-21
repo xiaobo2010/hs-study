@@ -131,7 +131,8 @@ function selectVariant(id: string) {
 
 async function onAttempt() {
   const variant = currentReal.value
-  if (variant === null || submitting.value) return
+  const answer = answerText.value.trim()
+  if (variant === null || !answer || submitting.value || generating.value) return
   const itemId = Number(variant.id)
   if (!Number.isInteger(itemId) || itemId <= 0) {
     attemptError.value = new ApiError('variant_id_invalid', '变式题 ID 无法用于作答判分', 0)
@@ -141,7 +142,7 @@ async function onAttempt() {
   attemptError.value = null
   try {
     const result = await attemptVariant(itemId, {
-      answer: answerText.value,
+      answer,
       hintUsed: realHintOpen.value,
     })
     attemptResult.value = result
@@ -197,8 +198,9 @@ async function onGenerate() {
         <button
           v-for="k in kinds"
           :key="k.key"
-          class="card p-3.5 text-left transition-colors"
-          :class="activeKind === k.key ? 'border-math/40' : 'hover:border-math/25'"
+            class="card p-3.5 text-left transition-colors"
+            :class="activeKind === k.key ? 'border-math/40' : 'hover:border-math/25'"
+            :aria-pressed="activeKind === k.key"
           @click="activeKind = k.key; hintOpen = null"
         >
           <p class="text-sm font-medium" :class="activeKind === k.key ? 'text-math' : 'text-ink'">{{ k.title }}</p>
@@ -222,7 +224,7 @@ async function onGenerate() {
 
           <div class="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
             <button class="btn-ink" @click="$router.push('/math/diagnose')">
-              回看原题讲解<ChevronRight class="h-4 w-4" />
+                回到解题<ChevronRight class="h-4 w-4" />
             </button>
             <button class="btn-ghost" @click="$router.push('/math/mistakes')">
               <NotebookPen class="h-4 w-4" />做对了，去错题本销账
@@ -236,29 +238,34 @@ async function onGenerate() {
       <div
         v-if="loadError"
         class="card mb-4 rounded-xl border-l-2 border-danger bg-danger/[0.04] p-3.5"
+        role="alert"
       >
         <div class="flex items-center gap-1.5">
           <AlertTriangle class="h-4 w-4 text-danger" />
           <p class="text-xs font-medium text-danger">{{ loadError.code }}</p>
         </div>
         <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ loadError.message }}</p>
+        <button type="button" class="btn-ghost mt-3" @click="reloadReal"><RefreshCw class="h-4 w-4" />重新加载</button>
       </div>
 
-      <div class="card mb-4 flex flex-wrap items-center justify-between gap-3 bg-math/[0.03] p-4">
+      <div v-else class="card mb-4 flex flex-wrap items-center justify-between gap-3 bg-math/[0.03] p-4">
         <div class="flex min-w-0 items-center gap-3">
           <Lightbulb class="h-4 w-4 shrink-0 text-math" />
           <p class="text-[15px] leading-7 text-ink-soft">
-          {{ sourceItemId === null ? '全部 AI 变式（未指定源题）' : '源自拍题诊断生成的题目，检验方法迁移。' }}
+            {{ sourceItemId === null ? '全部 AI 变式' : '基于刚才的解题诊断，练习把方法用到新题上。' }}
           </p>
         </div>
+        <RouterLink v-if="sourceItemId === null" to="/math/diagnose" class="btn-ghost h-10">
+          去解题<ChevronRight class="h-4 w-4" />
+        </RouterLink>
         <button
-          class="btn-ink h-9 shrink-0"
-          :disabled="generating || sourceItemId === null"
-          :title="sourceItemId === null ? '需先在拍题诊断页生成题目来源' : ''"
+          v-else
+          class="btn-ink h-10 shrink-0"
+          :disabled="generating || submitting"
           @click="onGenerate"
         >
           <Sparkles class="h-4 w-4" />
-          {{ generating ? '生成中…（约几十秒）' : sourceItemId === null ? '生成新变式（需先拍题诊断）' : '生成新变式' }}
+          {{ generating ? '生成中…（约几十秒）' : '生成新变式' }}
         </button>
       </div>
 
@@ -273,18 +280,20 @@ async function onGenerate() {
         <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ generateError.message }}</p>
       </div>
 
-      <div v-if="realVariants.length === 0" class="card grid place-items-center p-10 text-center">
+      <div v-if="!loadError && realVariants.length === 0" class="card grid place-items-center p-10 text-center">
         <NotebookPen class="h-8 w-8 text-ink-faint/60" />
-        <p class="mt-3 text-sm text-ink-soft">还没有变式题，点击上方「生成新变式」试试。</p>
+        <p class="mt-3 text-sm text-ink-soft">{{ sourceItemId === null ? '还没有变式题。先完成一道解题，再用它的题面生成变式。' : '这道题还没有变式，点击上方「生成新变式」试试。' }}</p>
       </div>
 
-      <template v-else>
+      <template v-else-if="!loadError">
         <div class="flex flex-wrap gap-2">
           <button
             v-for="v in realVariants"
             :key="v.id"
             class="chip border"
             :class="activeVariantId === v.id ? 'border-math/40 bg-math/[0.06] text-math' : 'border-line text-ink-faint hover:text-ink'"
+            :aria-pressed="activeVariantId === v.id"
+            :disabled="submitting || generating"
             @click="selectVariant(v.id)"
           >
             <Check v-if="answeredVariantIds.has(v.id)" class="h-3.5 w-3.5 text-success" />
@@ -316,12 +325,10 @@ async function onGenerate() {
             </button>
 
             <div class="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
-              <button class="btn-ink" @click="$router.push('/math/diagnose')">
-                回看原题讲解<ChevronRight class="h-4 w-4" />
-              </button>
               <button
                 v-if="!answerOpen && !attemptResult"
-                class="btn-ghost"
+                class="btn-ink"
+                :disabled="generating"
                 @click="answerOpen = true"
               >
                 <NotebookPen class="h-4 w-4" />作答判分
@@ -329,34 +336,34 @@ async function onGenerate() {
               <button class="btn-ghost" @click="$router.push('/math/mistakes')">
                 <RefreshCw class="h-4 w-4" />去错题本
               </button>
+              <RouterLink v-if="sourceItemId !== null" to="/math/diagnose" class="btn-ghost">回到解题</RouterLink>
             </div>
 
-            <div v-if="answerOpen" class="mt-4 rounded-xl border border-line p-3.5">
+            <form v-if="answerOpen" class="mt-4 rounded-xl border border-line p-3.5" @submit.prevent="onAttempt">
               <label class="label" for="variant-answer">你的作答</label>
               <input
                 id="variant-answer"
                 v-model="answerText"
                 class="input"
                 placeholder="输入最终答案，如 a ≥ 1 或 [1, +∞)"
-                :disabled="submitting"
-                @keydown.enter="onAttempt"
+                :disabled="submitting || generating"
               />
               <p v-if="realHintOpen" class="mt-1.5 text-xs text-ink-faint">
                 已看过提示，本次提交将标记为「用过提示」。
               </p>
               <div class="mt-2.5 flex flex-wrap gap-2">
                 <button
+                  type="submit"
                   class="btn-ink"
-                  :disabled="submitting || answerText.trim() === ''"
-                  @click="onAttempt"
+                  :disabled="submitting || generating || answerText.trim() === ''"
                 >
                   <NotebookPen class="h-4 w-4" />{{ submitting ? '判分中…' : '提交作答' }}
                 </button>
-                <button class="btn-ghost" :disabled="submitting" @click="answerOpen = false">
+                <button type="button" class="btn-ghost" :disabled="submitting" @click="answerOpen = false">
                   收起
                 </button>
               </div>
-            </div>
+            </form>
 
             <div
               v-if="attemptError"

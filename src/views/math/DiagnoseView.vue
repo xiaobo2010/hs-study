@@ -1,228 +1,295 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { AlertTriangle, Camera, ChevronRight, FileText, Lightbulb, RefreshCw, Sparkles, TrendingUp } from 'lucide-vue-next'
+import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, FileText, Lightbulb, LoaderCircle, PenLine, Sparkles } from 'lucide-vue-next'
 import type { MathProblem } from '@/mock/types'
 import { ApiError } from '@/api/client'
-import { diagnoseProblem, fetchSocraticProblem, recognizeProblem, uploadMathImage } from '@/api/math'
+import { diagnoseProblem, recognizeProblem, uploadMathImage, type DiagnoseOutcome } from '@/api/math'
 import { useMock } from '@/lib/mode'
-import { PageHeader } from 'xiaobo-ui'
+import MathWorkspaceHero from './MathWorkspaceHero.vue'
+
+type Stage = 'capture' | 'confirm' | 'teach'
 
 const router = useRouter()
-
-const stage = ref<'capture' | 'confirm' | 'teach'>('capture')
-const recognizing = ref(false)
-const confirming = ref(false)
-const confirmError = ref('')
+const stage = ref<Stage>('capture')
+const busy = ref<'image' | 'text' | 'confirm' | null>(null)
+const error = ref<ApiError | null>(null)
 const problem = ref<MathProblem | null>(null)
-const editText = ref('')
-const loading = ref(true)
-const captureError = ref<ApiError | null>(null)
 const contentItemId = ref<number | null>(null)
+const draft = ref('')
+const editText = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
+const stageHeading = ref<HTMLElement | null>(null)
+const openedCount = ref(0)
 
+const steps = [
+  { key: 'capture', label: '录入题目' },
+  { key: 'confirm', label: '确认题面' },
+  { key: 'teach', label: '分层讲解' },
+] as const
 const levelIcons = [Lightbulb, Sparkles, FileText]
-const openedLevels = ref<number[]>([])
+const levelActions = ['看解题思路', '看解题提示', '看完整解法']
 
-onMounted(async () => {
-  if (useMock) {
-    problem.value = await fetchSocraticProblem()
+function recordError(cause: unknown, fallback: string) {
+  error.value = cause instanceof ApiError ? cause : new ApiError('diagnose_failed', fallback, 0)
+}
+
+async function showStage(next: Stage) {
+  stage.value = next
+  await nextTick()
+  stageHeading.value?.focus()
+}
+
+function saveOutcome(outcome: DiagnoseOutcome) {
+  problem.value = outcome.problem
+  contentItemId.value = outcome.contentItemId
+  editText.value = outcome.problem.stem
+  openedCount.value = 0
+}
+
+async function startCapture() {
+  if (busy.value) return
+  if (!useMock) {
+    fileInput.value?.click()
+    return
   }
-  loading.value = false
-})
-
-async function simulateCapture() {
-  recognizing.value = true
-  problem.value = await recognizeProblem()
-  editText.value = problem.value.stem
-  recognizing.value = false
-  stage.value = 'confirm'
+  await runCapture()
 }
 
 async function onFileChange(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file) return
-  if (useMock) {
-    await simulateCapture()
-    return
-  }
+  if (!file || busy.value) return
   await runCapture(file)
 }
 
-async function runCapture(file: File) {
-  recognizing.value = true
-  captureError.value = null
+async function runCapture(file?: File) {
+  busy.value = 'image'
+  error.value = null
   try {
-    const imageAssetId = await uploadMathImage(file)
-    const outcome = await diagnoseProblem({ imageAssetId })
-    problem.value = outcome.problem
-    contentItemId.value = outcome.contentItemId
-    editText.value = outcome.problem.stem
-    openedLevels.value = []
-    stage.value = 'confirm'
-  } catch (error) {
-    captureError.value =
-      error instanceof ApiError ? error : new ApiError('capture_failed', '拍题诊断失败', 0)
+    if (useMock) {
+      const example = await recognizeProblem()
+      saveOutcome({ problem: { ...example }, contentItemId: null })
+    } else if (file) {
+      const imageAssetId = await uploadMathImage(file)
+      saveOutcome(await diagnoseProblem({ imageAssetId }))
+    }
+    await showStage('confirm')
+  } catch (cause) {
+    recordError(cause, '图片识别或诊断失败，请重试。')
   } finally {
-    recognizing.value = false
+    busy.value = null
+  }
+}
+
+async function submitText() {
+  const text = draft.value.trim()
+  if (!text || busy.value || useMock) return
+  busy.value = 'text'
+  error.value = null
+  try {
+    saveOutcome(await diagnoseProblem({ text }))
+    await showStage('teach')
+  } catch (cause) {
+    recordError(cause, '题目诊断失败，请重试。')
+  } finally {
+    busy.value = null
   }
 }
 
 async function confirm() {
-  if (!problem.value || confirming.value) return
   const corrected = editText.value.trim()
-  if (!corrected) {
-    confirmError.value = '题目文本不能为空'
-    return
-  }
-  if (useMock || corrected === problem.value.stem) {
+  if (!problem.value || !corrected || busy.value) return
+  error.value = null
+  if (useMock || corrected === problem.value.stem.trim()) {
     problem.value.stem = corrected
-    stage.value = 'teach'
+    await showStage('teach')
     return
   }
-  confirming.value = true
-  confirmError.value = ''
+  busy.value = 'confirm'
   try {
-    const outcome = await diagnoseProblem({ text: corrected })
-    problem.value = outcome.problem
-    contentItemId.value = outcome.contentItemId
-    editText.value = outcome.problem.stem
-    openedLevels.value = []
-    stage.value = 'teach'
-  } catch (error) {
-    confirmError.value = error instanceof Error ? error.message : '按修正后的题目重新诊断失败'
+    saveOutcome(await diagnoseProblem({ text: corrected }))
+    await showStage('teach')
+  } catch (cause) {
+    recordError(cause, '按修正后的题面重新诊断失败，请重试。')
   } finally {
-    confirming.value = false
+    busy.value = null
   }
+}
+
+function reset() {
+  if (busy.value) return
+  if (stage.value === 'teach') draft.value = ''
+  error.value = null
+  problem.value = null
+  editText.value = ''
+  openedCount.value = 0
+  contentItemId.value = null
+  void showStage('capture')
 }
 
 function goVariant() {
-  const query =
-    useMock || contentItemId.value === null ? {} : { source: String(contentItemId.value) }
-  router.push({ path: '/math/variant', query })
+  const query = useMock || contentItemId.value === null ? {} : { source: String(contentItemId.value) }
+  void router.push({ path: '/math/variant', query })
 }
 
-function openLevel(i: number) {
-  if (!openedLevels.value.includes(i)) {
-    openedLevels.value.push(i)
-  }
-}
-
-function isLevelOpen(i: number) {
-  return openedLevels.value.includes(i)
+async function openLevel(index: number) {
+  if (index !== openedCount.value) return
+  openedCount.value = index + 1
+  await nextTick()
+  document.getElementById(`diagnose-level-${index}`)?.focus()
 }
 </script>
 
 <template>
-  <div>
-    <PageHeader
-      eyebrow="数学 · 拍题诊断"
-      title="拍题诊断与分层讲解"
-      desc="AI 只提问、不代笔：先思路，再提示，最后才是完整解法。"
-      accent="math"
+  <div class="mx-auto max-w-[78rem] space-y-4 sm:space-y-5">
+    <MathWorkspaceHero
+      kind="diagnose"
+      eyebrow="数学 · 解题工作区"
+      title="解题"
+      description="输入或拍下卡住的题。先看思路和提示，需要时再展开完整解法。"
     />
 
-    <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint">正在加载…</div>
-
-    <div v-else-if="stage === 'capture'" class="card p-5 md:p-6">
-      <input
-        ref="fileInput"
-        type="file"
-        accept="image/jpeg,image/png,image/webp"
-        class="hidden"
-        @change="onFileChange"
-      />
-      <div
-        class="grid cursor-pointer place-items-center rounded-xl border-2 border-dashed border-line py-12 transition-colors hover:border-math/40 hover:bg-math/[0.02]"
-        @click="fileInput?.click()"
+    <ol class="grid grid-cols-3 gap-1 rounded-xl border border-line bg-surface p-1.5 sm:gap-2" aria-label="解题步骤">
+      <li
+        v-for="step in steps"
+        :key="step.key"
+        class="flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-1 text-center text-xs font-medium sm:min-h-10 sm:gap-2 sm:text-sm"
+        :class="stage === step.key ? 'bg-math/10 text-math' : 'text-ink-faint'"
+        :aria-current="stage === step.key ? 'step' : undefined"
       >
-        <Camera class="h-9 w-9 text-ink-faint" />
-        <p class="mt-3 text-sm text-ink-soft">拍照或上传题目图片，AI 识别题目后进入讲解</p>
-        <p class="mt-1 text-xs text-ink-faint">支持印刷体与手写公式，识别结果可手动修正</p>
-      </div>
-      <div
-        v-if="captureError"
-        class="mt-4 rounded-xl border-l-2 border-danger bg-danger/[0.04] p-3.5"
-      >
-        <div class="flex items-center gap-1.5">
-          <AlertTriangle class="h-4 w-4 text-danger" />
-          <p class="text-xs font-medium text-danger">{{ captureError.code }}</p>
-        </div>
-        <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ captureError.message }}</p>
-      </div>
-      <button class="btn-ink mt-4 w-full" :disabled="recognizing" @click="fileInput?.click()">
-        <Camera class="h-4 w-4" />
-        {{ recognizing ? '上传识别中…（可能需要几十秒）' : useMock ? '模拟拍照识别' : '选择图片开始识别' }}
-      </button>
-      <p class="mt-3 text-center text-xs text-ink-faint">
-        {{ useMock ? '演示模式：直接载入一道导数恒成立真题' : '支持 JPG / PNG / WebP，超出格式或大小限制会提示具体错误' }}
-      </p>
-    </div>
+        {{ step.label }}
+      </li>
+    </ol>
 
-    <div v-else-if="stage === 'confirm'" class="card p-5 md:p-6">
-      <h2 class="font-display text-xl font-medium text-ink">识别结果（可编辑）</h2>
-      <textarea v-model="editText" rows="3" class="input mt-3" />
-      <div class="mt-3 flex flex-wrap gap-2">
-        <span class="chip bg-math/[0.06] text-math">{{ problem?.knowledge }}</span>
-        <span class="chip border border-line text-ink-faint">{{ problem?.source }}</span>
-      </div>
-      <div class="mt-4 flex gap-2">
-        <button class="btn-ghost" :disabled="confirming" @click="stage = 'capture'"><RefreshCw class="h-4 w-4" />重新识别</button>
-        <button class="btn-ink" :disabled="confirming" @click="confirm">
-          {{ confirming ? '按修正题目重新诊断中…' : '确认题目，开始讲解' }}
-        </button>
-      </div>
-      <p class="mt-2 text-xs text-ink-faint">修改题面后会按修正内容重新生成讲解与变式来源。</p>
-      <p v-if="confirmError" class="mt-2 text-[13px] text-danger" role="alert">{{ confirmError }}</p>
-    </div>
-
-    <div v-else class="space-y-4">
-      <div class="card overflow-hidden">
-        <div class="h-1 bg-math" />
-        <div class="p-5 md:p-6">
-          <div class="flex items-center gap-2 text-xs text-ink-faint">
-            <span class="chip bg-math/[0.06] text-math">{{ problem?.knowledge }}</span>
-            <span>{{ problem?.source }}</span>
+    <template v-if="stage === 'capture'">
+      <div class="grid items-stretch gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <section v-if="!useMock" class="card min-w-0 p-4 sm:p-6" aria-labelledby="diagnose-entry-title">
+          <div class="flex items-center gap-3">
+            <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-math/10 text-math" aria-hidden="true"><PenLine class="h-5 w-5" /></span>
+            <h2 id="diagnose-entry-title" ref="stageHeading" tabindex="-1" class="scroll-mt-16 text-xl text-ink">输入题目</h2>
           </div>
-          <p class="mt-3 text-[18px] leading-8 text-ink">{{ problem?.stem }}</p>
-        </div>
-      </div>
+          <form class="mt-3 sm:mt-4" @submit.prevent="submitText">
+            <label for="diagnose-draft" class="sr-only">完整题面</label>
+            <textarea
+              id="diagnose-draft"
+              v-model="draft"
+              rows="3"
+              class="input block resize-y text-base sm:min-h-36"
+              placeholder="输入或粘贴题目，尽量写全已知条件和问题。"
+              :disabled="busy !== null"
+              @input="error = null"
+            />
+            <button type="submit" class="btn-ink mt-3 h-11 w-full sm:mt-4 sm:w-auto" :disabled="busy !== null || !draft.trim()">
+              {{ busy === 'text' ? '正在生成讲解…' : '开始解题' }}
+              <ArrowRight v-if="busy !== 'text'" class="h-4 w-4" aria-hidden="true" />
+            </button>
+          </form>
+        </section>
 
-      <div v-for="(lv, i) in problem?.levels" :key="i" class="card p-5">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2.5">
-            <span class="grid h-8 w-8 place-items-center rounded-lg bg-math/[0.07]">
-              <component :is="levelIcons[i]" class="h-4 w-4 text-math" />
-            </span>
-            <p class="text-[17px] font-medium text-ink">{{ lv.title }}</p>
+        <section class="card min-w-0 p-4 sm:p-6" :class="useMock ? 'lg:col-span-2' : ''" aria-labelledby="diagnose-image-title">
+          <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" @change="onFileChange" />
+          <div class="flex h-full flex-col items-start justify-center rounded-xl sm:border sm:border-dashed sm:border-math/30 sm:bg-math/[0.035] sm:p-5" :class="useMock ? 'sm:items-center sm:text-center' : ''">
+            <div class="flex items-start gap-3 sm:flex-col" :class="useMock ? 'sm:items-center' : ''">
+              <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-math/10 text-math" aria-hidden="true"><Camera class="h-5 w-5" /></span>
+              <div>
+                <h2 v-if="useMock" id="diagnose-image-title" ref="stageHeading" tabindex="-1" class="scroll-mt-16 text-xl text-ink">拍题识别演示</h2>
+                <h2 v-else id="diagnose-image-title" class="text-xl text-ink">拍照或上传</h2>
+                <p class="mt-1 text-sm leading-6 text-ink-soft">{{ useMock ? '体验一道导数恒成立题的题面校对与分层讲解。' : '支持 JPG、PNG、WebP，可校对识别结果。' }}</p>
+              </div>
+            </div>
+            <button type="button" class="btn-ghost mt-3 h-11 w-full sm:mt-4 sm:w-auto" :disabled="busy !== null" @click="startCapture">
+              <Camera class="h-4 w-4" aria-hidden="true" />
+              {{ busy === 'image' ? '正在识别…' : useMock ? '模拟拍照识别' : '选择题目图片' }}
+            </button>
           </div>
-          <button
-            v-if="!isLevelOpen(i)"
-            class="btn-soft h-8 text-math"
-            :disabled="i > 0 && !isLevelOpen(i - 1)"
-            @click="openLevel(i)"
-          >
-            {{ i === 0 ? '先自己想 3 分钟' : i === 1 ? '还是没思路，要提示' : '看完整解法' }}
+        </section>
+      </div>
+    </template>
+
+    <section v-else-if="stage === 'confirm'" class="card p-5 sm:p-6" aria-labelledby="diagnose-confirm-title">
+      <h2 id="diagnose-confirm-title" ref="stageHeading" tabindex="-1" class="scroll-mt-16 text-2xl text-ink">确认识别结果</h2>
+      <p class="mt-2 text-sm leading-6 text-ink-soft">请检查公式与条件。{{ useMock ? '演示题的讲解内容固定。' : '修改题面后，会根据修正内容重新生成讲解与变式来源。' }}</p>
+      <form class="mt-4" @submit.prevent="confirm">
+        <label for="diagnose-corrected-stem" class="label">题面（可编辑）</label>
+        <textarea id="diagnose-corrected-stem" v-model="editText" rows="4" class="input block resize-y text-base" :disabled="busy !== null" @input="error = null" />
+        <div class="mt-4 flex flex-col gap-2.5 sm:flex-row">
+          <button type="submit" class="btn-ink h-11" :disabled="busy !== null || !editText.trim()">
+            {{ busy === 'confirm' ? '正在按修正题面诊断…' : '确认题目，开始讲解' }}
+            <ArrowRight v-if="!busy" class="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button type="button" class="btn-ghost h-11" :disabled="busy !== null" @click="reset">
+            <ArrowLeft class="h-4 w-4" aria-hidden="true" />重新录入
           </button>
         </div>
-        <p v-if="isLevelOpen(i)" class="mt-3 whitespace-pre-line text-[16px] leading-8 text-ink-soft">{{ lv.content }}</p>
-        <p v-else-if="i === 0" class="mt-2 text-xs text-ink-faint">建议先自己推一步，再看思路不迟。</p>
-        <p v-else-if="i === 1" class="mt-2 text-xs text-ink-faint">看完思路并尝试后，再打开提示。</p>
-      </div>
+      </form>
+    </section>
 
-      <div v-if="isLevelOpen((problem?.levels.length ?? 0) - 1)" class="card overflow-hidden">
-        <div class="h-1 bg-math" />
-        <div class="p-5">
-          <div class="flex items-start gap-2.5">
-            <TrendingUp class="mt-0.5 h-4 w-4 shrink-0 text-math" />
-            <p class="text-[16px] leading-8 text-ink-soft">{{ problem?.finalQuestion }}</p>
+    <div v-else-if="problem" class="grid items-start gap-4 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
+      <article class="card min-w-0 overflow-hidden" aria-labelledby="diagnose-problem-title">
+        <div class="border-b border-line bg-math/[0.045] px-5 py-3.5 sm:px-6">
+          <h2 id="diagnose-problem-title" ref="stageHeading" tabindex="-1" class="flex scroll-mt-16 items-center gap-2 text-sm font-medium text-math">
+            <FileText class="h-4 w-4" aria-hidden="true" /> 题面
+          </h2>
+        </div>
+        <div class="p-5 sm:p-6">
+          <p class="whitespace-pre-wrap break-words text-[17px] leading-8 text-ink">{{ problem.stem }}</p>
+          <div v-if="problem.knowledge || problem.source" class="mt-4 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+            <span v-if="problem.knowledge" class="chip h-auto min-h-8 whitespace-normal bg-math/[0.075] py-1 text-math">{{ problem.knowledge }}</span>
+            <span v-if="problem.source" class="break-words">{{ problem.source }}</span>
           </div>
-          <button class="btn-ink mt-4" @click="goVariant">
-            检验掌握：去变式训练<ChevronRight class="h-4 w-4" />
+          <button type="button" class="btn-ghost mt-5 h-11 w-full sm:w-auto" @click="reset">
+            <PenLine class="h-4 w-4" aria-hidden="true" />解下一题
           </button>
         </div>
+      </article>
+
+      <section class="card min-w-0 p-5 sm:p-6" aria-labelledby="diagnose-guide-title">
+        <h2 id="diagnose-guide-title" class="mb-4 text-2xl text-ink">分层讲解</h2>
+        <ol class="space-y-3">
+          <li v-for="(level, index) in problem.levels" :key="level.title" class="rounded-xl border border-line p-3.5 sm:p-4" :class="index === openedCount ? 'border-math/40 bg-math/[0.045]' : ''">
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2.5">
+                <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-math/10 text-math" aria-hidden="true">
+                  <component :is="levelIcons[index] ?? FileText" class="h-4 w-4" />
+                </span>
+                <h3 class="text-[16px] font-medium text-ink">{{ level.title }}</h3>
+              </div>
+              <button
+                v-if="index >= openedCount"
+                type="button"
+                class="btn-ghost h-10 px-3"
+                :disabled="index !== openedCount"
+                :aria-controls="`diagnose-level-${index}`"
+                aria-expanded="false"
+                @click="openLevel(index)"
+              >
+                {{ levelActions[index] ?? '展开' }}
+              </button>
+              <span v-else class="flex items-center gap-1.5 text-xs text-math"><Check class="h-3.5 w-3.5" aria-hidden="true" />已展开</span>
+            </div>
+            <p v-show="index < openedCount" :id="`diagnose-level-${index}`" tabindex="-1" class="mt-3 scroll-mt-16 whitespace-pre-wrap break-words text-[15px] leading-8 text-ink-soft">{{ level.content }}</p>
+          </li>
+        </ol>
+        <div v-if="openedCount >= problem.levels.length" class="mt-5 border-t border-line pt-4">
+          <p v-if="problem.finalQuestion" class="whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-soft">{{ problem.finalQuestion }}</p>
+          <button type="button" class="btn-ink mt-3 h-11 w-full sm:w-auto" @click="goVariant">
+            去变式训练<ArrowRight class="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      </section>
+    </div>
+
+    <p v-if="busy" class="flex items-center gap-2.5 rounded-xl border border-math/25 bg-math/[0.045] px-4 py-3 text-sm text-ink-soft" role="status">
+      <LoaderCircle class="h-4 w-4 shrink-0 animate-spin text-math" aria-hidden="true" />
+      {{ busy === 'image' ? '正在识别题目并生成讲解，可能需要几十秒。' : '正在生成分层讲解，可能需要几十秒。' }}
+    </p>
+    <div v-if="error" class="flex items-start gap-2.5 rounded-xl border border-danger/25 bg-danger/[0.045] px-4 py-3 text-sm" role="alert">
+      <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+      <div class="min-w-0 break-words">
+        <p class="font-medium text-danger">{{ error.message }}</p>
+        <p v-if="error.code !== 'diagnose_failed'" class="mt-0.5 text-xs text-ink-soft">{{ error.code }}</p>
       </div>
     </div>
   </div>
