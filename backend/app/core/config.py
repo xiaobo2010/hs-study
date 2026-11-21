@@ -1,0 +1,38 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_port: int = 8310
+    database_url: str = "sqlite+aiosqlite:///./hs_study.db"
+    schema_auto_create: bool = True
+    redis_url: str = ""
+    trusted_header: bool = True
+    session_ttl_seconds: int = 604800
+    cookie_name: str = "sid"
+    cookie_secure: bool = False
+    session_cookie_path: str = "/"
+    storage_dir: str = "data/uploads"
+    tencent_ocr_secret_id: str = ""
+    tencent_ocr_secret_key: str = ""
+    tencent_ocr_region: str = "ap-guangzhou"
+    storage_mb_free: int = 1024
+    storage_mb_premium: int = 10240
+    storage_mb_owner: int = 51200
+    asset_max_mb_free: int = 10
+    asset_max_mb_premium: int = 25
+    asset_max_mb_owner: int = 100
+    pdf_cjk_font_path: str = "/usr/share/fonts/truetype/arphic/uming.ttc"
+    job_lease_seconds: int = 300
+    job_max_attempts: int = 3
+
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

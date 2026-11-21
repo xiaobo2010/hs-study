@@ -1,0 +1,125 @@
+from datetime import datetime
+
+from pydantic import Field
+
+from app.schemas.common import APIModel
+
+
+class CompositionTopicOut(APIModel):
+    id: str
+    material: str
+    requirements: list[str]
+    angle_hints: list[str]
+    ai_generated: bool = False
+
+
+class DictationItemOut(APIModel):
+    id: str
+    source: str
+    hint: str
+    answer: str
+    common_errors: list[str]
+
+
+class FrameworkReviewIn(APIModel):
+    topic_id: str | None = None
+    thesis: str
+    points: list[str]
+    evidences: list[str]
+    material_ids: list[int] | None = None
+
+
+class OutlineIn(APIModel):
+    topic_id: str | None = None
+    mode: str
+    thesis: str | None = None
+    material_ids: list[int] | None = None
+
+
+class CompositionSubmitIn(APIModel):
+    topic_id: str | None = None
+    work_id: int | None = None
+    title: str | None = None
+    text: str
+    outline_id: int | None = None
+    material_ids: list[int] | None = Field(default=None, max_length=10)
+
+
+class DictationAttemptIn(APIModel):
+    item_id: int
+    kind: str | None = None
+    text: str
+
+
+class DictationAttemptOut(APIModel):
+    item_id: int
+    correct: bool
+    answer: str | None = None
+    source: str = ""
+    diff: list[dict] = []
+    error_type: str | None = None
+    next_review_at: datetime | None = None
+
+
+class MaterialIn(APIModel):
+    kind: str
+    title: str
+    content: str
+    themes: list[str] = []
+    angles: list[str] = []
+    source: str | None = None
+    note: str | None = None
+
+
+class MaterialPatchIn(APIModel):
+    title: str | None = None
+    content: str | None = None
+    themes: list[str] | None = None
+    angles: list[str] | None = None
+    source: str | None = None
+    note: str | None = None
+
+
+class MaterialGenerateIn(APIModel):
+    theme: str
+    angle: str | None = None
+
+
+class MaterialOut(APIModel):
+    id: int
+    kind: str
+    title: str
+    content: str
+    themes: list = []
+    angles: list = []
+    origin: str
+    source: str | None = None
+    verification: str
+    note: str | None = None
+    linked_work_ids: list = []
+    created_at: datetime
+
+
+class WritingFeedbackOut(APIModel):
+    score: dict | None = None
+    dimensions: list = []
+    paragraph_notes: list = []
+    overall: str | None = None
+
+
+class WritingVersionOut(APIModel):
+    id: int
+    version_no: int
+    framework: dict | None = None
+    text: str | None = None
+    feedback: WritingFeedbackOut | None = None
+    created_at: datetime
+
+
+class WritingWorkOut(APIModel):
+    id: int
+    subject: str
+    work_type: str
+    title: str
+    created_at: datetime
+    versions: list[WritingVersionOut] = []

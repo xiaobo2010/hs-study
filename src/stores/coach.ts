@@ -1,0 +1,832 @@
+import { defineStore } from 'pinia'
+import { ApiError } from '@/api/client'
+import {
+  clearCoachSessionMessages,
+  createCoachSession,
+  deleteCoachMessage,
+  deleteCoachSession,
+  fetchCoachSession,
+  fetchCoachSessions,
+  streamCoachChat,
+  streamCoachSessionChat,
+} from '@/api/coach'
+import { useMock } from '@/lib/mode'
+import { isAbortError } from '@/lib/sse'
+import { subjectNames } from 'xiaobo-ui'
+import type {
+  CoachChatMessage,
+  CoachContext,
+  CoachConversation,
+  CoachMessage,
+  CoachMessageStatus,
+  CoachSessionDetail,
+  CoachSessionSummary,
+} from '../types/coach'
+
+export type { CoachContext, CoachConversation, CoachMessage, CoachMessageStatus } from '../types/coach'
+
+const STORAGE_KEY = 'hs-study-coach'
+const IMPORT_DISMISS_KEY = 'hs-study-coach-import-dismissed'
+const MEMORY_PREF_KEY = 'hs-study-coach-memory'
+const DEFAULT_TITLE = '新的对话'
+const MAX_CONVERSATIONS = 30
+const MAX_MESSAGES = 60
+const PERSIST_MESSAGES = 40
+const MAX_API_HISTORY = 12
+const MAX_API_CHARS = 2000
+const MAX_CONTEXT_CONTENT = 2000
+
+const SYSTEM_PROMPT = [
+  '你是一名面向高中生的学习教练，擅长用苏格拉底式提问引导学生自己得出答案。',
+  '要求：',
+  '1. 默认不直接给出完整答案，每次回复只推进一步。',
+  '2. 回复结尾附一个具体、可回答的问题，让学生继续思考。',
+  '3. 学生答错时，先定位错在哪一步，再给更小的提示。',
+  '4. 学生明确要求答案、或连续多步仍无法推进时，才给完整解析并总结方法。',
+  '5. 使用中文，语气简洁、鼓励，不堆砌客套话。',
+].join('\n')
+
+const SUBJECT_KEYS = ['brand', 'chinese', 'math', 'english'] as const
+
+interface StreamHandle {
+  controller: AbortController
+  messageId: string
+  buffer: string
+  rafId: number | null
+}
+
+const activeStreams = new Map<string, StreamHandle>()
+
+function nowISO(): string {
+  return new Date().toISOString()
+}
+
+function uid(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function scheduleFrame(cb: () => void): number {
+  if (typeof requestAnimationFrame === 'function') return requestAnimationFrame(cb)
+  return setTimeout(cb, 16) as unknown as number
+}
+
+function cancelFrame(id: number | null): void {
+  if (id === null) return
+  if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id)
+  else clearTimeout(id)
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function sanitizeMessage(raw: unknown): CoachMessage | null {
+  if (!isRecord(raw)) return null
+  const id = typeof raw.id === 'string' ? raw.id : ''
+  const role = raw.role === 'assistant' ? 'assistant' : raw.role === 'user' ? 'user' : null
+  if (id === '' || role === null) return null
+  const content = typeof raw.content === 'string' ? raw.content : ''
+  let status: CoachMessageStatus
+  if (raw.status === 'pending' || raw.status === 'streaming') {
+    status = 'aborted'
+  } else if (raw.status === 'done' || raw.status === 'error' || raw.status === 'aborted') {
+    status = raw.status
+  } else {
+    status = 'done'
+  }
+  const message: CoachMessage = {
+    id,
+    role,
+    content,
+    status,
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : nowISO(),
+  }
+  if (typeof raw.errorCode === 'string' && raw.errorCode !== '') message.errorCode = raw.errorCode
+  if (typeof raw.requestId === 'string' && raw.requestId !== '') message.requestId = raw.requestId
+  if (status === 'error' && message.errorCode === undefined) message.errorCode = 'unknown'
+  return message
+}
+
+function sanitizeContext(raw: unknown): CoachContext | null {
+  if (!isRecord(raw)) return null
+  const subject = SUBJECT_KEYS.find((key) => key === raw.subject)
+  if (subject === undefined || typeof raw.title !== 'string' || raw.title === '') return null
+  const context: CoachContext = { subject, title: raw.title }
+  if (typeof raw.source === 'string' && raw.source !== '') context.source = raw.source
+  if (typeof raw.content === 'string' && raw.content !== '') context.content = raw.content
+  return context
+}
+
+function sanitizeConversation(raw: unknown): CoachConversation | null {
+  if (!isRecord(raw)) return null
+  const id = typeof raw.id === 'string' ? raw.id : ''
+  if (id === '') return null
+  const messages = Array.isArray(raw.messages)
+    ? raw.messages
+        .map(sanitizeMessage)
+        .filter((m): m is CoachMessage => m !== null)
+        .slice(-MAX_MESSAGES)
+    : []
+  return {
+    id,
+    title: typeof raw.title === 'string' && raw.title !== '' ? raw.title : '新的对话',
+    context: sanitizeContext(raw.context),
+    messages,
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : nowISO(),
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : nowISO(),
+  }
+}
+
+interface PersistShape {
+  conversations: CoachConversation[]
+  activeId: string | null
+}
+
+function loadPersisted(): PersistShape {
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(STORAGE_KEY)
+    if (raw === null) return { conversations: [], activeId: null }
+    const parsed: unknown = JSON.parse(raw)
+    if (!isRecord(parsed)) return { conversations: [], activeId: null }
+    const conversations = Array.isArray(parsed.conversations)
+      ? parsed.conversations
+          .map(sanitizeConversation)
+          .filter((c): c is CoachConversation => c !== null)
+          .slice(0, MAX_CONVERSATIONS)
+      : []
+    const activeId =
+      typeof parsed.activeId === 'string' && conversations.some((c) => c.id === parsed.activeId)
+        ? parsed.activeId
+        : conversations.length > 0
+          ? conversations[0].id
+          : null
+    return { conversations, activeId }
+  } catch {
+    return { conversations: [], activeId: null }
+  }
+}
+
+function detectLocalImport(): number | null {
+  if (useMock) return null
+  try {
+    if (localStorage.getItem(IMPORT_DISMISS_KEY) === '1') return null
+    return loadPersisted().conversations.length || null
+  } catch {
+    return null
+  }
+}
+
+function loadMemoryPreference(): boolean {
+  if (useMock) return true
+  try {
+    return localStorage.getItem(MEMORY_PREF_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+function statusFromMeta(meta: Record<string, unknown> | null): CoachMessageStatus {
+  if (meta?.aborted === true) return 'aborted'
+  if (typeof meta?.errorCode === 'string' && meta.errorCode !== '') return 'error'
+  return 'done'
+}
+
+function mapSummary(summary: CoachSessionSummary, context: CoachContext | null): CoachConversation {
+  const last = summary.lastMessage
+  const messages: CoachMessage[] = last
+    ? [
+        {
+          id: `preview-${summary.id}`,
+          role: last.role === 'assistant' ? 'assistant' : 'user',
+          content: last.content,
+          status: 'done',
+          createdAt: summary.updatedAt,
+        },
+      ]
+    : []
+  return {
+    id: String(summary.id),
+    title: summary.title,
+    context,
+    messages,
+    createdAt: summary.createdAt,
+    updatedAt: summary.updatedAt,
+    loaded: false,
+  }
+}
+
+function mapDetail(detail: CoachSessionDetail, context: CoachContext | null): CoachConversation {
+  const messages: CoachMessage[] = []
+  for (const m of detail.messages) {
+    if (m.role === 'assistant' && m.content === '') continue
+    const message: CoachMessage = {
+      id: String(m.id),
+      role: m.role,
+      content: m.content,
+      status: statusFromMeta(m.meta),
+      createdAt: m.createdAt,
+      serverId: m.id,
+    }
+    const meta = m.meta
+    if (meta !== null && typeof meta.errorCode === 'string' && meta.errorCode !== '') {
+      message.errorCode = meta.errorCode
+    }
+    if (meta !== null && typeof meta.requestId === 'string' && meta.requestId !== '') {
+      message.requestId = meta.requestId
+    }
+    if (meta !== null && meta.memoryUsed === true) {
+      message.memoryCount = typeof meta.memoryCount === 'number' ? meta.memoryCount : 0
+    }
+    if (message.status === 'error' && message.errorCode === undefined) message.errorCode = 'unknown'
+    messages.push(message)
+  }
+  return {
+    id: String(detail.id),
+    title: detail.title,
+    context,
+    messages,
+    createdAt: detail.createdAt,
+    updatedAt: detail.updatedAt,
+    loaded: true,
+  }
+}
+
+function buildSystemMessage(context: CoachContext | null | undefined): CoachChatMessage {
+  if (!context) return { role: 'system', content: SYSTEM_PROMPT }
+  const lines = [SYSTEM_PROMPT, '', '当前学习情境：']
+  lines.push(`学科：${subjectNames[context.subject]}`)
+  lines.push(`主题：${context.title}`)
+  if (context.source) lines.push(`来源：${context.source}`)
+  if (context.content) {
+    lines.push('内容：')
+    lines.push(context.content.slice(0, MAX_CONTEXT_CONTENT))
+  }
+  return { role: 'system', content: lines.join('\n') }
+}
+
+export const useCoachStore = defineStore('coach', {
+  state: () => {
+    if (useMock) {
+      const persisted = loadPersisted()
+      return {
+        conversations: persisted.conversations as CoachConversation[],
+        activeId: persisted.activeId as string | null,
+        drawerOpen: false,
+        sessionsLoaded: true,
+        importOffer: null as number | null,
+        memoryEnabled: true,
+      }
+    }
+    return {
+      conversations: [] as CoachConversation[],
+      activeId: null as string | null,
+      drawerOpen: false,
+      sessionsLoaded: false,
+      importOffer: detectLocalImport(),
+      memoryEnabled: loadMemoryPreference(),
+    }
+  },
+  getters: {
+    activeConversation(state): CoachConversation | null {
+      return state.conversations.find((c) => c.id === state.activeId) ?? null
+    },
+    isActiveBusy(): boolean {
+      const active = this.activeConversation
+      if (active === null) return false
+      return active.messages.some((m) => m.status === 'pending' || m.status === 'streaming')
+    },
+  },
+  actions: {
+    persist(): void {
+      if (!useMock) return
+      try {
+        const payload = {
+          conversations: this.conversations.slice(0, MAX_CONVERSATIONS).map((c) => ({
+            ...c,
+            context: c.context === null ? null : { ...c.context },
+            messages: c.messages.slice(-PERSIST_MESSAGES),
+          })),
+          activeId: this.activeId,
+        }
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+      } catch {
+      }
+    },
+
+    hasLocalBackup(): boolean {
+      try {
+        return localStorage.getItem(STORAGE_KEY) !== null
+      } catch {
+        return false
+      }
+    },
+
+    clearLocalBackup(): void {
+      try {
+        localStorage.removeItem(STORAGE_KEY)
+      } catch {
+      }
+    },
+
+    dismissImportOffer(): void {
+      this.importOffer = null
+      try {
+        localStorage.setItem(IMPORT_DISMISS_KEY, '1')
+      } catch {
+      }
+    },
+
+    setMemoryEnabled(enabled: boolean): void {
+      this.memoryEnabled = enabled
+      if (useMock) return
+      try {
+        localStorage.setItem(MEMORY_PREF_KEY, enabled ? '1' : '0')
+      } catch {
+      }
+    },
+
+    async importLocalConversations(): Promise<number> {
+      if (useMock || this.importOffer === null) return 0
+      const local = loadPersisted()
+      let imported = 0
+      for (const conversation of local.conversations.slice(0, MAX_CONVERSATIONS)) {
+        const messages = conversation.messages
+          .filter((m) => m.content.trim() !== '')
+          .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_API_CHARS) }))
+        try {
+          const detail = await createCoachSession({
+            title: conversation.title,
+            messages,
+          })
+          this.conversations.unshift(mapDetail(detail, conversation.context))
+          imported++
+        } catch (err) {
+          if (err instanceof ApiError && err.status >= 500) break
+          continue
+        }
+      }
+      this.importOffer = null
+      return imported
+    },
+
+    async ensureLoaded(): Promise<void> {
+      if (useMock || this.sessionsLoaded || this.isActiveBusy) return
+      try {
+        const summaries = await fetchCoachSessions()
+        const byId = new Map(this.conversations.map((c) => [c.id, c]))
+        this.conversations = summaries.map((summary) => {
+          const current = byId.get(String(summary.id))
+          if (current !== undefined && current.loaded) {
+            return { ...current, title: summary.title, updatedAt: summary.updatedAt }
+          }
+          return mapSummary(summary, current?.context ?? null)
+        })
+        if (this.activeId === null || !this.conversations.some((c) => c.id === this.activeId)) {
+          this.activeId = this.conversations.length > 0 ? this.conversations[0].id : null
+        }
+      } catch {
+        return
+      }
+      this.sessionsLoaded = true
+    },
+
+    async hydrateConversation(id: string): Promise<void> {
+      if (useMock) return
+      const conversation = this.conversations.find((c) => c.id === id)
+      if (conversation === undefined || conversation.loaded) return
+      try {
+        const detail = await fetchCoachSession(id)
+        const index = this.conversations.findIndex((c) => c.id === id)
+        if (index < 0) return
+        this.conversations[index] = mapDetail(detail, conversation.context)
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          this.conversations = this.conversations.filter((c) => c.id !== id)
+          if (this.activeId === id) {
+            this.activeId = this.conversations.length > 0 ? this.conversations[0].id : null
+          }
+        }
+      }
+    },
+
+    isConversationBusy(id: string): boolean {
+      const conversation = this.conversations.find((c) => c.id === id)
+      if (!conversation) return false
+      return conversation.messages.some((m) => m.status === 'pending' || m.status === 'streaming')
+    },
+
+    async createConversation(context?: CoachContext): Promise<string> {
+      if (useMock) {
+        const conversation: CoachConversation = {
+          id: uid('chat'),
+          title: context ? context.title : '新的对话',
+          context: context ? { ...context } : null,
+          messages: [],
+          createdAt: nowISO(),
+          updatedAt: nowISO(),
+        }
+        this.conversations.unshift(conversation)
+        if (this.conversations.length > MAX_CONVERSATIONS) {
+          const removed = this.conversations.splice(MAX_CONVERSATIONS)
+          for (const item of removed) this.abortStream(item.id)
+        }
+        this.activeId = conversation.id
+        this.persist()
+        return conversation.id
+      }
+      const detail = await createCoachSession({ title: context ? context.title : undefined })
+      const conversation = mapDetail(detail, context ? { ...context } : null)
+      this.conversations.unshift(conversation)
+      this.activeId = conversation.id
+      return conversation.id
+    },
+
+    findConversationByContext(context: CoachContext): CoachConversation | null {
+      const byContext = this.conversations.find(
+        (c) =>
+          c.context !== null &&
+          c.context.subject === context.subject &&
+          c.context.title === context.title &&
+          (c.context.source ?? '') === (context.source ?? ''),
+      )
+      if (byContext !== undefined) return byContext
+      if (!useMock) {
+        return this.conversations.find((c) => c.title === context.title) ?? null
+      }
+      return null
+    },
+
+    selectConversation(id: string): void {
+      if (!this.conversations.some((c) => c.id === id)) return
+      this.activeId = id
+      if (useMock) {
+        this.persist()
+        return
+      }
+      void this.hydrateConversation(id)
+    },
+
+    openDrawer(context?: CoachContext): void {
+      if (useMock) {
+        if (context) {
+          const existing = this.findConversationByContext(context)
+          if (existing) {
+            this.activeId = existing.id
+          } else {
+            this.createConversation(context)
+          }
+        } else if (
+          this.activeId === null ||
+          !this.conversations.some((c) => c.id === this.activeId)
+        ) {
+          if (this.conversations.length > 0) this.activeId = this.conversations[0].id
+          else this.createConversation()
+        }
+        this.drawerOpen = true
+        this.persist()
+        return
+      }
+      this.drawerOpen = true
+      void this.ensureLoaded().then(() => {
+        if (context) {
+          const existing = this.findConversationByContext(context)
+          if (existing) {
+            this.activeId = existing.id
+          } else {
+            void this.createConversation(context)
+          }
+        } else if (this.activeId === null || !this.conversations.some((c) => c.id === this.activeId)) {
+          if (this.conversations.length > 0) this.activeId = this.conversations[0].id
+          else void this.createConversation()
+        }
+        const active = this.activeConversation
+        if (active !== null && !active.loaded) void this.hydrateConversation(active.id)
+      })
+    },
+
+    closeDrawer(): void {
+      this.drawerOpen = false
+      this.persist()
+    },
+
+    stop(): void {
+      const active = this.activeConversation
+      if (active !== null) this.abortStream(active.id)
+    },
+
+    stopConversation(id: string): void {
+      this.abortStream(id)
+    },
+
+    async removeConversation(id: string): Promise<void> {
+      this.abortStream(id)
+      const index = this.conversations.findIndex((c) => c.id === id)
+      if (index < 0) return
+      if (useMock) {
+        this.conversations.splice(index, 1)
+        if (this.activeId === id) {
+          this.activeId = this.conversations.length > 0 ? this.conversations[0].id : null
+        }
+        this.persist()
+        return
+      }
+      try {
+        await deleteCoachSession(id)
+      } catch (err) {
+        if (!(err instanceof ApiError) || err.status !== 404) return
+      }
+      this.conversations.splice(index, 1)
+      if (this.activeId === id) {
+        this.activeId = this.conversations.length > 0 ? this.conversations[0].id : null
+      }
+    },
+
+    async clearConversation(id?: string): Promise<void> {
+      const targetId = id ?? this.activeId
+      if (targetId === null) return
+      const conversation = this.conversations.find((c) => c.id === targetId)
+      if (!conversation) return
+      this.abortStream(targetId)
+      if (useMock) {
+        conversation.messages = []
+        conversation.updatedAt = nowISO()
+        this.persist()
+        return
+      }
+      try {
+        await clearCoachSessionMessages(targetId)
+      } catch {
+        return
+      }
+      conversation.messages = []
+      conversation.updatedAt = nowISO()
+    },
+
+    async send(content: string): Promise<void> {
+      const text = content.trim()
+      if (text === '') return
+      let conversation = this.activeConversation
+      if (conversation === null) return
+      if (this.isConversationBusy(conversation.id)) return
+      if (!useMock && !conversation.loaded) {
+        await this.hydrateConversation(conversation.id)
+        conversation = this.activeConversation
+        if (conversation === null || this.isConversationBusy(conversation.id)) return
+      }
+      const now = nowISO()
+      const userMessage: CoachMessage = {
+        id: uid('msg'),
+        role: 'user',
+        content: text,
+        status: 'done',
+        createdAt: now,
+      }
+      const assistantMessage: CoachMessage = {
+        id: uid('msg'),
+        role: 'assistant',
+        content: '',
+        status: 'pending',
+        createdAt: now,
+      }
+      conversation.messages.push(userMessage, assistantMessage)
+      if (conversation.messages.length > MAX_MESSAGES) {
+        conversation.messages.splice(0, conversation.messages.length - MAX_MESSAGES)
+      }
+      if (conversation.title === DEFAULT_TITLE) {
+        conversation.title = text.slice(0, 20)
+      }
+      conversation.updatedAt = now
+      if (useMock) {
+        this.persist()
+        await this.runStream(conversation.id, assistantMessage.id)
+        return
+      }
+      await this.runServerStream(conversation.id, assistantMessage.id, text)
+    },
+
+    async retry(messageId: string): Promise<void> {
+      const conversation = this.activeConversation
+      if (conversation === null) return
+      const message = conversation.messages.find((m) => m.id === messageId && m.role === 'assistant')
+      if (!message || (message.status !== 'error' && message.status !== 'aborted')) return
+      if (this.isConversationBusy(conversation.id)) return
+      const index = conversation.messages.indexOf(message)
+      if (index >= 0 && index < conversation.messages.length - 1) {
+        conversation.messages.splice(index + 1)
+      }
+      const failedServerId = message.serverId
+      message.content = ''
+      message.status = 'pending'
+      delete message.errorCode
+      delete message.requestId
+      delete message.serverId
+      delete message.memoryCount
+      conversation.updatedAt = nowISO()
+      if (useMock) {
+        this.persist()
+        await this.runStream(conversation.id, messageId)
+        return
+      }
+      if (failedServerId !== undefined) {
+        try {
+          await deleteCoachMessage(failedServerId)
+        } catch {
+        }
+      }
+      await this.runServerStream(conversation.id, messageId, null)
+    },
+
+    abortStream(conversationId: string): void {
+      activeStreams.get(conversationId)?.controller.abort()
+    },
+
+    flushBuffer(conversationId: string, handle: StreamHandle): void {
+      if (handle.buffer === '') return
+      const chunk = handle.buffer
+      handle.buffer = ''
+      const conversation = this.conversations.find((c) => c.id === conversationId)
+      const message = conversation?.messages.find((m) => m.id === handle.messageId)
+      if (!message) return
+      if (message.status === 'pending') message.status = 'streaming'
+      message.content += chunk
+    },
+
+    finishStream(
+      conversationId: string,
+      handle: StreamHandle,
+      patch: { status: CoachMessageStatus; errorCode?: string; requestId?: string },
+    ): void {
+      if (activeStreams.get(conversationId) === handle) activeStreams.delete(conversationId)
+      cancelFrame(handle.rafId)
+      const conversation = this.conversations.find((c) => c.id === conversationId)
+      const message = conversation?.messages.find((m) => m.id === handle.messageId)
+      if (message && conversation) {
+        this.flushBuffer(conversationId, handle)
+        message.status = patch.status
+        if (patch.status === 'error') {
+          message.errorCode = patch.errorCode ?? 'unknown'
+          if (patch.requestId !== undefined) message.requestId = patch.requestId
+          else delete message.requestId
+        } else {
+          delete message.errorCode
+          delete message.requestId
+        }
+        conversation.updatedAt = nowISO()
+      }
+      this.persist()
+    },
+
+    buildHistory(conversation: CoachConversation, upToMessageId?: string): CoachChatMessage[] {
+      let scoped = conversation.messages.filter(
+        (m) =>
+          m.role === 'user' ||
+          (m.role === 'assistant' &&
+            m.content !== '' &&
+            (m.status === 'done' || m.status === 'aborted' || m.status === 'error')),
+      )
+      if (upToMessageId !== undefined) {
+        const index = conversation.messages.findIndex((m) => m.id === upToMessageId)
+        if (index >= 0) {
+          scoped = scoped.filter((m) => conversation.messages.indexOf(m) < index)
+        }
+      }
+      const trimmed = scoped.slice(-MAX_API_HISTORY)
+      return [
+        buildSystemMessage(conversation.context),
+        ...trimmed.map((m) => ({ role: m.role, content: m.content.slice(0, MAX_API_CHARS) })),
+      ]
+    },
+
+    async runStream(conversationId: string, messageId: string): Promise<void> {
+      const conversation = this.conversations.find((c) => c.id === conversationId)
+      if (!conversation) return
+      const handle: StreamHandle = {
+        controller: new AbortController(),
+        messageId,
+        buffer: '',
+        rafId: null,
+      }
+      activeStreams.set(conversationId, handle)
+      try {
+        await streamCoachChat({
+          messages: this.buildHistory(conversation, messageId),
+          context: conversation.context ?? undefined,
+          signal: handle.controller.signal,
+          onDelta: (delta) => {
+            if (delta === '') return
+            handle.buffer += delta
+            if (handle.rafId !== null) return
+            handle.rafId = scheduleFrame(() => {
+              handle.rafId = null
+              this.flushBuffer(conversationId, handle)
+            })
+          },
+        })
+        const current = this.conversations
+          .find((c) => c.id === conversationId)
+          ?.messages.find((m) => m.id === messageId)
+        const hasContent = `${current?.content ?? ''}${handle.buffer}`.trim().length > 0
+        this.finishStream(
+          conversationId,
+          handle,
+          hasContent
+            ? { status: 'done' }
+            : { status: 'error', errorCode: 'empty_response' },
+        )
+      } catch (err) {
+        if (isAbortError(err)) {
+          this.finishStream(conversationId, handle, { status: 'aborted' })
+        } else if (err instanceof ApiError) {
+          this.finishStream(conversationId, handle, {
+            status: 'error',
+            errorCode: err.code,
+            requestId: err.requestId,
+          })
+        } else {
+          this.finishStream(conversationId, handle, { status: 'error', errorCode: 'unknown' })
+        }
+      }
+    },
+
+    async runServerStream(
+      conversationId: string,
+      messageId: string,
+      content: string | null,
+    ): Promise<void> {
+      const conversation = this.conversations.find((c) => c.id === conversationId)
+      if (!conversation) return
+      const handle: StreamHandle = {
+        controller: new AbortController(),
+        messageId,
+        buffer: '',
+        rafId: null,
+      }
+      activeStreams.set(conversationId, handle)
+      const context = conversation.context
+      try {
+        await streamCoachSessionChat({
+          sessionId: conversationId,
+          content,
+          contextRef: context?.ref,
+          pageContext:
+            context !== null
+              ? { subject: context.subject, title: context.title, source: context.source }
+              : undefined,
+          useMemory: this.memoryEnabled ? undefined : false,
+          signal: handle.controller.signal,
+          onDelta: (delta) => {
+            if (delta === '') return
+            handle.buffer += delta
+            if (handle.rafId !== null) return
+            handle.rafId = scheduleFrame(() => {
+              handle.rafId = null
+              this.flushBuffer(conversationId, handle)
+            })
+          },
+          onMeta: (meta) => {
+            const target = this.conversations
+              .find((c) => c.id === conversationId)
+              ?.messages.find((m) => m.id === messageId)
+            if (target !== undefined) target.serverId = meta.assistantMessageId
+            if (meta.memoryUsed === true && target !== undefined) {
+              target.memoryCount = typeof meta.memoryCount === 'number' ? meta.memoryCount : 0
+            }
+            if (meta.userMessageId !== null) {
+              const list = this.conversations.find((c) => c.id === conversationId)?.messages ?? []
+              const idx = list.findIndex((m) => m.id === messageId)
+              for (let i = idx - 1; i >= 0; i--) {
+                if (list[i].role === 'user') {
+                  if (list[i].serverId === undefined) list[i].serverId = meta.userMessageId
+                  break
+                }
+              }
+            }
+          },
+        })
+        const current = this.conversations
+          .find((c) => c.id === conversationId)
+          ?.messages.find((m) => m.id === messageId)
+        const hasContent = `${current?.content ?? ''}${handle.buffer}`.trim().length > 0
+        this.finishStream(
+          conversationId,
+          handle,
+          hasContent
+            ? { status: 'done' }
+            : { status: 'error', errorCode: 'empty_response' },
+        )
+      } catch (err) {
+        if (isAbortError(err)) {
+          this.finishStream(conversationId, handle, { status: 'aborted' })
+        } else if (err instanceof ApiError) {
+          this.finishStream(conversationId, handle, {
+            status: 'error',
+            errorCode: err.code,
+            requestId: err.requestId,
+          })
+        } else {
+          this.finishStream(conversationId, handle, { status: 'error', errorCode: 'unknown' })
+        }
+      }
+    },
+  },
+})

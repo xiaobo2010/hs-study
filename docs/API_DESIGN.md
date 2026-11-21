@@ -1,0 +1,306 @@
+# API 设计 · /api/v1
+
+> 前置：`docs/PLAN.md`（功能基线）、`docs/BACKEND.md`（架构与鉴权）、`docs/AI_GATEWAY.md`（AI 网关，本文不重复其细节）。
+> 本文只做 API 规划与契约设计，不含实现。字段命名与前端 `src/mock/types.ts` 对齐，线上报文统一 camelCase。
+
+## 1. 全局约定
+
+- Base：`/api/v1`；所有响应 JSON；时间字段 ISO 8601 带时区；
+- 鉴权：浏览器 SSO 会话 Cookie，或 `Authorization: Bearer shj_...`（仅 AI 网关端点接受 API key，学习数据端点只接受会话）；
+- 错误包络统一（已实现，`app/core/errors.py` 全局 handler）：
+
+```json
+{"error": {"code": "AI_QUOTA_EXCEEDED", "message": "monthly quota exceeded", "request_id": "..."}}
+```
+
+- 分页：`?cursor=<id>&limit=<n>`（limit 默认 20、上限 100），响应 `{"items": [], "nextCursor": null}`；
+- 幂等（已实现，`app/core/idempotency.py`）：计费/生成类 POST 接受 `Idempotency-Key` 头，24h 去重，重复提交返回首个结果；覆盖 `POST /ai/chat/completions`（非流式；流式与失败响应不缓存）、`POST /math/diagnose`、`POST /assets/{id}/ocr`、各生成类 POST（作文三端点、素材 generate、变式生成）；同 key 不同载荷返回 422 `idempotency_key_conflict`；未配 Redis 时退化为进程内实现；
+- 异步任务：生成/批改/诊断类端点统一 `202 + {"jobId": "..."}`，客户端轮询 `GET /jobs/{jobId}`；同一学生的同类进行中任务去重（复用进行中的 jobId）；
+- 所有学习数据查询强制行级 `user_id` 隔离，owner 的跨用户访问走单独管理端点。
+
+## 2. 通用错误码
+
+| code | HTTP | 场景 |
+|---|---|---|
+| `missing_identity` / `missing_session` | 401 | 未认证 |
+| `forbidden` / `owner_required` | 403 | 越权访问他人数据 / 非 owner |
+| `not_found` | 404 | 资源不存在或不属于当前用户（不区分，防探测） |
+| `invalid_cursor` / `validation_error` | 422 | 参数错误 |
+| `rate_limited` | 429 | 学习接口限流（与 AI 网关 `AI_RATE_LIMITED` 区分） |
+| `job_not_found` | 404 | 任务不存在或不属于当前用户 |
+| `generation_unavailable` | 503 | 模型网关不可用；响应为中性占位，不回退假数据 |
+
+AI 侧错误码（`AI_*`）见 `AI_GATEWAY.md` 第 3 节。
+
+## 3. 状态机
+
+```text
+Job:        pending → running → done | failed        （failed 带中性 reason）
+ReviewTask: pending → completed | skipped            （过期不删，保留 pending 直到被做或跳过）
+Mastery:    unmastered → learning → mastered          （延时复习失败可回退 learning）
+WritingVersion: version_no 单调递增，反馈挂在版本上，作品不可物理删除历史版本
+VocabState: new → learning → review             （间隔状态由调度器维护；现为简单间隔策略，非 FSRS）
+ContentItem.verification: pending → verified | failed （failed 不对学生出队）
+```
+
+## 4. auth 与 profile
+
+| 端点 | 说明 |
+|---|---|
+| `GET /auth/session` | 建/续会话；返回 `{user: {id, username, name, role}, profileComplete: bool}` |
+| `POST /auth/logout` | 销毁会话，204 |
+| `GET /profile` | 返回完整学习档案 |
+| `PUT /profile` | 全量更新档案（字段见下） |
+
+Profile 字段：`grade`、`province`、`textbookVersion`、`dailyMinutes`、`examDate`、`subjectScopes: {chinese: {dictationScopes: string[]}, math: {progress: string[]}, english: {wordBook: string, dailyNewWords: number}}`。
+
+`profileComplete=false` 时前端引导先补档案，再生成今日任务。
+
+## 5. today
+
+| 端点 | 说明 |
+|---|---|
+| `GET /today/tasks` | 返回 `{tasks: TodayTask[], streak: number, generatedAt}`；streak 按 Asia/Shanghai 连续作答日计算；用户级 5 分钟缓存，complete 即失效；任务由到期 `ReviewTask` 驱动 |
+| `POST /today/tasks/{taskId}/complete` | 勾选完成（幂等），返回更新后的任务 |
+
+`TodayTask` 结构同前端：`{id, subject, title, detail, count, doneCount, route}`。任务的"完成"只记录展示层进度，真正的掌握度由各学科作答接口驱动。
+
+## 6. 语文
+
+### 6.1 作文
+
+| 端点 | 类型 | 说明 |
+|---|---|---|
+| `GET /chinese/composition/topics?theme=&difficulty=` | 同步 | 返回 `CompositionTopic[]`（含 `generatedBy: "ai" \| "bank"` 标记） |
+| `POST /chinese/composition/topics` | 异步 | 按条件生成新题，202 |
+| `POST /chinese/composition/framework-review` | 异步 | 提交 `{topicId, thesis, points: string[], evidences: string[]}`，结果为 `FrameworkFeedback` |
+| `POST /chinese/composition/outline` | 异步 | `{topicId, mode: "guided" \| "reference", thesis?}` → `CompositionOutline` |
+| `POST /chinese/composition/submit` | 异步 | `{topicId, workId?, text, outlineId?}` 创建新版本并批改，结果为 `EssayReviewData + versionId` |
+| `GET /chinese/works?cursor=&theme=` | 同步 | 习作库分页，每项含最新分数与版本数 |
+| `GET /chinese/works/{workId}` | 同步 | 完整版本链：`{work, versions: EssayVersion[], changes: string[]}` |
+| `GET /chinese/works/{workId}/export?format=docx\|md\|pdf` | 同步 | 导出文件流；pdf 走内嵌中文字体（系统 Noto/ARPL CJK，`PDF_CJK_FONT_PATH` 可配），字体缺失 400 `pdf_font_unavailable`；其他格式 400 `export_unsupported_format` |
+
+约束：批改结果 `score` 为参考分，响应带 `rubricId` 与 `promptVersion`；同一版本重复提交批改返回首个结果（幂等）。
+
+### 6.1.1 素材库
+
+| 端点 | 类型 | 说明 |
+|---|---|---|
+| `GET /chinese/materials?theme=&kind=&cursor=` | 同步 | 素材分页检索（主题/类型/关键词） |
+| `POST /chinese/materials` | 同步 | 学生自建素材笔记 |
+| `PATCH/DELETE /chinese/materials/{id}` | 同步 | 编辑/删除自己的素材（AI 素材可编辑批注，不删原始出处） |
+| `POST /chinese/materials/generate` | 异步 | 按主题/立意生成素材，202；名言与事实必须带出处 |
+| `POST /chinese/materials/{id}/verify` | 异步 | 出处校验，结果写回 `verification` |
+
+Material 结构：
+
+```json
+{
+  "id": "...", "kind": "person | quote | event | data | expression | note",
+  "title": "...", "content": "...", "themes": ["..."], "angles": ["..."],
+  "origin": "ai | self", "source": "出处文本", "verification": "verified | unverified | failed",
+  "note": "学生自己的批注", "linkedWorkIds": ["..."]
+}
+```
+
+联动规则：`outline` 与 `framework-review` 请求可带 `materialIds`；AI 生成的大纲优先引用库内素材；`unverified` 素材在推荐中降权并显式标注。
+
+### 6.2 古诗文默写与释义
+
+三种题型共用同一组端点，以 `kind` 区分：`context`（情境默写）、`word_meaning`（重点字词释义）、`translation`（课内句子翻译）。
+
+| 端点 | 说明 |
+|---|---|
+| `GET /chinese/dictation/queue?kind=&scope=&phenomenon=&limit=` | 出队（不含答案）；`kind` 对应 `ContentItem.kind`（dictation/context/word_meaning/translation）；`scope` 匹配篇目模块；`phenomenon` 按通假/活用/古今异义/特殊句式筛选字词与翻译题 |
+| `POST /chinese/dictation/attempt` | `{itemId, kind?, text}` → 按题型判分；显式传 `kind` 且与题目不符 400 `kind_mismatch` |
+
+情境默写判题响应：
+
+```json
+{
+  "itemId": "...",
+  "correct": false,
+  "answer": "故不积跬步，无以至千里；不积小流，无以成江海。",
+  "source": "《劝学》荀子",
+  "diff": [{"char": "至", "status": "wrong", "expected": "至"}, {"char": "", "status": "missing", "expected": "..."}],
+  "errorType": "context_misread | source_confused | typo",
+  "nextReviewAt": "..."
+}
+```
+
+`diff` 为逐字 LCS 对比，`status: ok | wrong | missing | extra`；`errorType` 驱动后续出队权重。
+
+字词释义判题响应：`{itemId, correct, expectedMeanings: string[], hitMeanings: string[], missedMeanings: string[], explanation, nextReviewAt}`；多义项需全部命中才算 correct。
+
+句子翻译判题响应：
+
+```json
+{
+  "itemId": "...", "score": 3, "maxScore": 4,
+  "reference": "参考译文",
+  "keyPoints": [{"point": "关键词「跬步」", "hit": true, "comment": "..."}, {"point": "句式：固定句式「无以」", "hit": false, "comment": "..."}],
+  "fluency": "通顺 | 生硬 | 不通",
+  "nextReviewAt": "..."
+}
+```
+
+`errorType` 全集：`context_misread | source_confused | typo | meaning_incomplete | keypoint_missed`。
+
+## 7. 数学
+
+| 端点 | 类型 | 说明 |
+|---|---|---|
+| `POST /math/diagnose` | 异步 | `{text? 或 imageAssetId}`（assetId 来自 `POST /assets`，见第 10 节）→ `MathProblem`（stem/source/knowledge/levels/finalQuestion）+ `misconceptionCandidates`（候选错因只随结果返回，不落表，确证以作答为准）；`imageAssetId` 无存档识别时 worker 现场跑 OCR（按 OCR 通道计费）|
+| `POST /math/assets` → 由通用 `/assets` 承担 | 同步 | 图片上传与 OCR 见第 10 节；识别结果必须可编辑确认后再提交 diagnose |
+| `GET /math/variants?sourceItemId=` | 同步 | 变式链 `VariantItem[]`（isomorphic/condition/reverse）；带 `sourceItemId` 只返回该源的变式（按 `stem.sourceItemId` 过滤，跨页自动补齐，cursor 语义不变）；响应含 `verificationStatus`/`sourceItemId` |
+| `POST /math/variants` | 异步 | `{sourceItemId}` 对指定题生成新变式，202，job kind `math.variant_generate`；429/幂等键同 diagnose |
+| `GET /math/mistakes?knowledge=&errorType=&status=&cursor=` | 同步 | 错题本分页（`MistakeItem`） |
+| `POST /math/mistakes/{id}/attempt` | 同步 | `{answer, hintUsed?, durationS}` → `{attemptId, correct, mastery, nextReviewAt, analysis}`；答错 upsert `misconceptions` 并建次日 `ReviewTask` |
+| `POST /math/mistakes/{id}/mastered` | 同步 | 手动销账仅作辅助信号（Mastery evidence 记 `manualMastered`，关闭对应 ReviewTask），响应注明仍需延时复习验证 |
+
+`levels` 为苏格拉底三层（思路/提示/完整解法），按 `hintUsed` 逐级解锁记录；作答与提示使用都写入 `attempts`，供掌握度判定。
+
+## 8. 英语
+
+### 8.1 单词
+
+| 端点 | 说明 |
+|---|---|
+| `GET /english/words/queue?limit=` | 新词 + 到期复习混编：`WordItem[]`（含 `isNew`） |
+| `POST /english/words/attempt` | `{wordId, stage: "recognize"\|"recall"\|"spell", correct, durationS}` → 更新间隔重复调度（简单间隔策略，非 FSRS），返回 `{dueAt, state}` |
+| `GET /english/words/books` | 可用词书与当前选择 |
+| `PUT /english/words/book` | 切换词书与每日新词量（写回 profile） |
+
+### 8.2 出题训练
+
+| 端点 | 说明 |
+|---|---|
+| `GET /english/practice/sets` | 组卷（`PracticeSet` 结构同前端；含 `grammarCloze` 语篇型语法填空）。按 kind 独立组卷：vocab/grammar 各取 `limit` 条（默认 20），grammarCloze/cloze/reading 各取 id 最新一套，AI 新生成的整套题即时生效 |
+| `POST /english/practice/generate` | 异步：AI 生成新卷，202 入队。`{type: "grammar_cloze"\|"reading_cloze", topic?, difficulty?}`；配额预检 429。Job kind：`english.grammar_cloze_generate` / `english.reading_cloze_generate`，产物落 `ContentItem`（`practice_grammar_cloze` / `practice_cloze`，`sourceType: ai_generated`、`verificationStatus: pending`），结果 `{itemId, promptVersion: english-exercise-v1, units}`。命题规格注入 `data/seeds/english/grammar-cloze.md` 与 `reading-cloze.md`；产物严格校验（空数 / 标记完整性 / 选项纪律），不合格按 `AI_BAD_JSON` 计费失败 |
+| `POST /english/practice/submit` | `{answers: {<题目id>: 所选下标\|填入文本}}` → 逐题判分（整篇章型题目不支持该端点逐空判分，走前端随卷答案自评） |
+
+判分响应：`{score, total, details: [{id, correct, expected, errorType}], recommendedNext: "repractice"\|"words"\|null}`。`errorType` 取内容数据自带错因分类，当前内容库无分类数据时为 `null`（不虚构）。`recommendedNext` 规则：错题数 ≥ 判分题数一半 → `repractice`；否则错题中词汇题过半 → `words`；全对或无明显偏向 → `null`。
+
+### 8.3 续写与应用文
+
+| 端点 | 类型 | 说明 |
+|---|---|---|
+| `GET /english/writing/tasks?type=continuation\|application` | 同步 | 写作任务列表 |
+| `POST /english/writing/framework-review` | 异步 | 情节框架/要点框架评判 |
+| `POST /english/writing/submit` | 异步 | 习作提交批改，结构与语文作文一致（`EssayReviewData`，英语量表） |
+| `GET /english/writing/works`、`GET .../works/{id}` | 同步 | 作品库与版本链（与语文共用底层模型，分开路由） |
+
+框架提交 wire：`{taskType: "continuation"|"application", framework: {…要素}}`；`framework` 为要素 dict（续写含 `characters/conflict/paragraphPlans`，应用文含 `audience/purpose/keyPoints`，可带 `taskId`），worker 亦兼容顶层同名键。
+
+## 9. jobs
+
+| 端点 | 说明 |
+|---|---|
+| `GET /jobs/{jobId}` | `{jobId, kind, status, result?, reason?, createdAt, updatedAt}`；仅本人可查 |
+| `GET /jobs?status=running` | 本人进行中任务（页面刷新后恢复轮询用） |
+
+`kind` 封闭集合：`composition.topic_generate / composition.framework_review / composition.outline / composition.review / composition.material_generate / composition.material_verify / math.diagnose / math.variant_generate / english.writing_review`。
+
+## 10. assets（图片资产与 OCR）
+
+跨学科共用的图片资产域：拍题上传、字节读取、同步 OCR。会话鉴权 + 行级 `user_id` 隔离（跨用户一律 404 防探测）；API key 不适用本域。
+
+| 端点 | 说明 |
+|---|---|
+| `POST /assets` | multipart 上传（jpeg/png/webp，≤10MB），返回 `AssetOut`；同用户同 sha256 内容命中去重（200 返回已有 id） |
+| `GET /assets` | 本人资产分页（cursor） |
+| `GET /assets/{id}` | 字节流（正确 content-type、private 缓存、nosniff） |
+| `GET /assets/{id}/meta` | 元数据 |
+| `DELETE /assets/{id}` | 删行 + 删文件，204 |
+| `POST /assets/{id}/ocr` | **同步**识别：计费走 AI credits，返回 `{status:"done", text, engine, units, requestId}`；失败返回 AI 错误包络且**失败零产出不扣费** |
+| `GET /assets/{id}/ocr` | 最近一次成功识别的存档 `{status, text, engine, ocrAt}` |
+
+OCR 上游双通道（`AI_OCR_MODE=auto|vision|tencent`）：auto 下有 vision（上游已配且 `AI_OCR_VISION_MODEL` 在白名单）走 vision，否则有腾讯云凭证（`TENCENT_OCR_*` env）走腾讯 GeneralBasicOCR，两者皆无回中性 `AI_NO_PROVIDER`（503）。vision 按响应 usage tokens 折 AF；腾讯按 `AI_AF_OCR_FIXED` 固定值扣；频控 `AI_OCR_RATE_LIMIT_PER_MINUTE` 独立于 chat。
+
+本地校验错误码：`ASSET_UNSUPPORTED_MEDIA` / `ASSET_TOO_LARGE` / `ASSET_EMPTY_FILE` / `asset_not_found`（HTTPException detail 形态）；OCR 计费侧错误复用 AI 包络：`AI_NO_PROVIDER` / `AI_QUOTA_EXCEEDED`（带 used/limit）/ `AI_RATE_LIMITED` / `AI_OCR_IMAGE_TOO_LARGE` / `AI_UPSTREAM_*`。
+
+## 11. AI 网关与 AI Fuel（详见 AI_GATEWAY.md 与 ACCOUNT_FUEL.md）
+
+`POST /ai/chat/completions`（流式/非流式，唯一接受 API key 的域；模型档位不足 403 `plan_required`）、`GET /ai/models`（含 `modelGate`）、`GET /ai/pricing`（价目只读）、`/ai/keys` CRUD、`GET /ai/quota`（返回 `{"fuel": {period, used, limit, plan, source, daily}}`，plan 为生效档位：free/premium/owner）、`/ai/quota/{user_id}` owner 管理（deprecated，收口至 `/admin/users/{id}/quota/*`）、`GET /ai/usage/summary`。
+
+计价：LLM 按 `AF = ceil(total_tokens/1000 × model_rate)`，OCR 固定 AF；档位预算 free 500/月 50/日、premium 3000/月 200/日；超额 429 `AI_QUOTA_EXCEEDED`。
+
+## 12. 权限矩阵
+
+| 能力 | student | owner |
+|---|---|---|
+| 本人学习数据读写 | 是 | 是 |
+| 他人学习数据 | 否（404 语义） | 仅管理端点只读 |
+| 作文/题目 AI 生成 | 是（计本人配额） | 是 |
+| 内容库管理、校验流水线 | 否 | 是 |
+| 他人配额调整、用量总览 | 否 | 是 |
+| API key 管理 | 本人 key | 本人 + 可吊销任意 key |
+| 兑换码铸造/停用、用户档位手工覆盖 | 否 | 是 |
+
+## 12.1 赞助与管理域（已实现，owner 管理端详见 PLAN §7.4）
+
+### 赞助（登录用户）
+
+| 端点 | 方法 | 契约 |
+|---|---|---|
+| `/sponsor/redeem` | POST | `{code}` → 原子兑换（占位+流水+授予同事务）→ `{granted: {af?, plan?, planExpiresAt?}}`；幂等键 scope 重放首次结果；失败码 404 `redeem_invalid_code`、422 `redeem_code_disabled`/`redeem_code_expired`/`redeem_code_exhausted`/`redeem_already_used` |
+| `/sponsor/status` | GET | `{effectivePlan, groupPlan, grant: {plan, expiresAt, source}|null, fuel: <同 GET /ai/quota>, redeemHistory: [{codeHint, granted, createdAt}]}` |
+
+机制：生效档位 = 组推导档位与未过期 `user_plan_grants` 取高（owner 只来自 admins 组）；AF 充值为当月加成（月切回落）；码明文仅铸码响应出现一次。
+
+### 管理（owner-only）
+
+| 端点 | 方法 | 契约 |
+|---|---|---|
+| `/admin/users?q=&cursor=&limit=` | GET | `{items: [{id, authentikUid, username, email, groupPlan, effectivePlan, role, lastLoginAt, createdAt, quota: {period, used, limit}}], nextCursor}` |
+| `/admin/users/{id}` | GET | 详情 + fuel snapshot + 当月 usage + apiKeyCount + 活跃 grants + 最近 redemptions；404 `user_not_found` |
+| `/admin/users/{id}/quota/limit` | PUT | `{limit}` 调整当月额度（旧 `/ai/quota/{userId}/limit` deprecated） |
+| `/admin/users/{id}/quota/reset` | POST | 清当月 used（旧 `/ai/quota/{userId}/reset` deprecated） |
+| `/admin/users/{id}/plan` | PUT | `{plan: "free"|"premium", expiresAt?: iso|null}` 手工档位覆盖；`"owner"` 422 `invalid_plan` |
+| `/admin/redeem-codes` | POST | `{grants: {af?, plan?, planDays?}, maxUses?, expiresInDays?, note?}` → 201 含完整明文码（仅此一次）；grants 校验码 `invalid_grants`/`invalid_af`/`invalid_plan`/`invalid_plan_days` |
+| `/admin/redeem-codes?cursor=` | GET | `{items: [{id, codeHint, grants, maxUses, usedCount, enabled, expiresAt, note, createdAt}], nextCursor}`（无明文） |
+| `/admin/redeem-codes/{id}` | PATCH | `{enabled?, note?}`；404 `redeem_code_not_found` |
+| `/admin/usage/summary?period=&topN=` | GET | `{period, totals: {calls, units}, byEndpoint: [{endpoint, calls, units}], topUsers: [{userId, username, calls, units}]}` |
+| `/admin/content/pending?itemType=variant\|material&subject=&kind=&cursor=&limit=` | GET | 审核队列（variant=AI 产出 pending 题，material=AI 素材 unverified），`{items, nextCursor}`；itemType 非法 422 `invalid_item_type` |
+| `/admin/content/variants/{id}/verification` | PATCH | `{status: "verified"\|"failed"}` → `{id, verificationStatus}`；404 `content_not_found`、422 `invalid_status`；failed 后该题从学生 `/math/variants` 隐藏 |
+| `/admin/content/materials/{id}/verification` | PATCH | `{status, note?}` → `{id, verification, note}`（note 覆盖语义） |
+| `/admin/status` | GET | `{version, ai: {upstreamConfigured, defaultModel, ocrMode, ocrEngine}, idempotencyStore, rateLimitStore, jobs: {pending, running, done, failed, lastDoneAt}}` |
+
+码格式 `STAIRS-XXXXXXXX-XXXXXXXX`（DB 只存 sha256 + hint）；列表分页统一 `{items, nextCursor}` 包络。
+
+## 12.2 Premium 特权（个人空间与套餐矩阵，详见 ACCOUNT_FUEL.md §3.8）
+
+| 端点 | 方法/权限 | 契约 |
+|---|---|---|
+| `/me/storage` | GET · 本人 | `{plan, usedBytes, limitBytes, assets: {count, bytes}, texts: {bytes}}`；计量口径=assets 字节 + 笔记/习作文本字节，按需聚合零漂移 |
+| `/account/plans` | GET · 公开 | `{plans: [{key, monthlyAf, dailyAf, storageMb, maxUploadMb, rateMultiplier, models: [...]}]}`，定价页唯一数值源 |
+| `POST /assets`（既有） | 档位化 | 超配额 413 `storage_quota_exceeded`（usedBytes/limitBytes）；单文件超档 413 `ASSET_TOO_LARGE`（free 10MB / premium 25MB / owner 100MB） |
+
+机制：AI 异步任务按 `jobs.priority`（free 0 / premium 1 / owner 2，入队快照）优先认领，同档 FIFO；chat 限流按档倍率（free 1x / premium 3x / owner 不限）；套餐展示定名「拾级 Premium」，前端配色 Claude 色系（terracotta `#D97757` / `#F4F3EE` / `#3D3929`）。
+
+## 12.3 补做批次（详见 ACCOUNT_FUEL.md §3.9/§3.6）
+
+| 端点/机制 | 方法/权限 | 契约 |
+|---|---|---|
+| `POST /chinese/materials`、`PATCH /chinese/materials/{id}` | 超配额 | 413 `storage_quota_exceeded`（`detail: {usedBytes, limitBytes}`，与 assets 同形）；PATCH 按增量判断；AI 产出的 `WritingVersion` 不拦（入队已扣费） |
+| `POST /admin/storage/gc` | POST · owner | `{dryRun: true}` 预览 / `false` 执行 → `{dryRun, scannedFiles, orphanCount, orphanBytes, removedCount, removedBytes, missingBlobCount}`（missingBlobCount=assets 行缺 blob 行的完整性校验，两模式都报）；非法命名文件不动 |
+| chat 并发槽 | 内部机制 | 满槽按档位排序等待（priority DESC 同档 FIFO），总量仍 `AI_MAX_CONCURRENCY`，取消不泄漏 |
+| 限流存储 | 内部机制 | Redis `INCR+EXPIRE` 滑窗，缺省降级内存；`/admin/status` 新增 `rateLimitStore` |
+| PDF 导出 | 依赖 | 新增依赖 reportlab（纯 Python，BSD）；中文字体内嵌系统 AR PL UMing CN（`PDF_CJK_FONT_PATH` 可覆写），字体缺失导出 400 `pdf_font_unavailable` |
+
+## 13. 多学科扩展规范
+
+后续接入物理、化学等学科时，只扩展、不重构：
+
+1. **数据层零新表优先**：知识点进 `knowledge_points`（新 subject）、题目进 `content_items`（新 kind）、作答/错因/掌握度/复习全部复用既有表；学科特有的结构化内容放 `stem/answer/explanation` jsonb，由该学科的 Pydantic schema 把关；
+2. **路由按学科挂载**：`/{subject}/...` 新路由模块，复用 `get_current_user`、行级隔离、jobs、配额，不复制鉴权逻辑；
+3. **训练闭环复用**：新学科默认获得「queue 出队 → attempt 判分 → 掌握度 → 复习调度」主干；差异点只允许落在三处——题目 schema、判分器、错因集合；
+4. **写作类学科扩展**：复用 writing_works/versions/feedbacks 与 `EssayReviewData` 结构，只新增 rubric 与 prompt 模板；
+5. **前端同步**：`xiaobo-ui` 按 DESIGN.md 第 8 节加身份色槽位，导航数据加一组，页面复用既有组件语言；
+6. **注册清单**：每学科一个 `subject.yaml`（学科 key、题型与错因集合、默认配额倍率、启用的引擎），后端启动时加载，作为该学科能力的唯一真实来源。
+
+## 14. 演进规则
+
+- v1 内只做加法：新增可选字段、新增端点均可；改语义/删字段必须升 v2；
+- 前端 `src/api/` 按域一一对应本文路由，mock 与真实响应共用同一份 TS 类型；
+- 每个端点落地时的验收：schema 对齐本文、错误码在总表内、行级隔离有单测、异步端点有幂等键测试。
