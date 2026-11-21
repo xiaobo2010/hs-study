@@ -9,6 +9,7 @@ DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{DB_PATH}"
 os.environ["REDIS_URL"] = ""
 os.environ["TRUSTED_HEADER"] = "true"
+os.environ["COOKIE_SECURE"] = "false"
 os.environ["APP_PORT"] = "8310"
 
 from fastapi.testclient import TestClient

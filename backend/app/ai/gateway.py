@@ -10,7 +10,7 @@ from typing import Any, AsyncGenerator
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import billing, providers, quota, usage
+from app.ai import billing, providers, quota, registry, usage
 from app.ai.config import ai_settings
 from app.ai.providers import UpstreamError
 
@@ -125,7 +125,7 @@ def _looks_like_sse(chunk: bytes) -> bool:
     return head.startswith(("data:", ":", "event:", "id:", "retry:"))
 
 
-def _validate_payload(payload: Any) -> dict[str, Any]:
+async def _validate_payload(db: AsyncSession, payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise GatewayError("AI_BAD_REQUEST", "body must be a JSON object")
     if payload.get("tools") or payload.get("tool_choice"):
@@ -135,7 +135,7 @@ def _validate_payload(payload: Any) -> dict[str, Any]:
         raise GatewayError("AI_BAD_REQUEST", "messages must be a non-empty list")
     settings = ai_settings()
     model = payload.get("model") or settings.default_model
-    if model not in settings.model_allowlist:
+    if not await registry.model_allowed(db, model):
         raise GatewayError("AI_MODEL_NOT_ALLOWED", "model is not in the allowlist")
     clean = dict(payload)
     clean["model"] = model
@@ -170,7 +170,7 @@ async def handle_chat(
 ) -> Response:
     started = time.monotonic()
     try:
-        clean = _validate_payload(payload)
+        clean = await _validate_payload(db, payload)
     except GatewayError as exc:
         return error_response(exc, request_id)
     if not await billing.rate_limited(

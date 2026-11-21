@@ -9,6 +9,7 @@ class AiSettings(BaseSettings):
 
     upstream_base_url: str = "https://api.openai.com/v1"
     upstream_api_key: str = ""
+    master_key: str = ""
     default_model: str = "gpt-4o-mini"
     models: str = "gpt-4o-mini"
     model_rates: str = "{}"

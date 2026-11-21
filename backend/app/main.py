@@ -5,22 +5,24 @@ import logging
 
 from fastapi import FastAPI
 
+from app.ai import providers, registry
 from app.core.config import settings
 from app.core.errors import install_error_handlers
 from app.core.startup_checks import log_startup_warnings
 from app.db.base import Base
-from app.db.engine import engine
+from app.db.engine import SessionLocal, engine
 from app.workers import worker_loop
 from app.models import Attempt, ContentItem, Job, KnowledgePoint, Mastery, Misconception
 from app.models import ReviewTask, Rubric, User, UserProfile, VocabState, Word
 from app.models import WritingFeedback, WritingVersion, WritingWork
 from app.models import CoachMessage, CoachSession
-from app.models.ai import AiApiKey, AiQuota, AiUsageLog
+from app.models.ai import AiApiKey, AiModel, AiProvider, AiQuota, AiUsageLog
 from app.models.asset import Asset
 from app.models.redeem import RedeemCode, Redemption, UserPlanGrant
 from app.routers import (
     account,
     admin,
+    admin_ai,
     ai,
     assets,
     auth,
@@ -44,6 +46,8 @@ if not _app_logger.handlers:
 
 MODELS = (
     AiApiKey,
+    AiModel,
+    AiProvider,
     AiQuota,
     AiUsageLog,
     Attempt,
@@ -80,7 +84,12 @@ async def lifespan(app: FastAPI):
             await conn.run_sync(Base.metadata.create_all)
     else:
         logging.getLogger(__name__).info("schema_auto_create 已关闭，schema 由 Alembic 管理")
+    async with SessionLocal() as db:
+        await registry.seed_models(db)
+    await providers.validate_provider_configuration()
     log_startup_warnings()
+    if not await providers.upstream_configured():
+        logging.getLogger(__name__).warning("startup_check: AI 上游未配置，AI 生成/批改/诊断端点将不可用")
     stop = asyncio.Event()
     task = asyncio.create_task(worker_loop(stop=stop))
     try:
@@ -97,7 +106,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="拾级 (The Stairs)", version="0.1.0", lifespan=lifespan)
 
-for router in (auth.router, profile.router, account.router, today.router, chinese.router, math.router, english.router, jobs.router, assets.router, ai.router, sponsor.router, admin.router, memory.router, coach.router):
+for router in (auth.router, profile.router, account.router, today.router, chinese.router, math.router, english.router, jobs.router, assets.router, ai.router, sponsor.router, admin.router, admin_ai.router, memory.router, coach.router):
     app.include_router(router, prefix="/api/v1")
 
 install_error_handlers(app)
