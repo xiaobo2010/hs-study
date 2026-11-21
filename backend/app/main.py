@@ -1,0 +1,108 @@
+from contextlib import asynccontextmanager, suppress
+
+import asyncio
+import logging
+
+from fastapi import FastAPI
+
+from app.core.config import settings
+from app.core.errors import install_error_handlers
+from app.core.startup_checks import log_startup_warnings
+from app.db.base import Base
+from app.db.engine import engine
+from app.workers import worker_loop
+from app.models import Attempt, ContentItem, Job, KnowledgePoint, Mastery, Misconception
+from app.models import ReviewTask, Rubric, User, UserProfile, VocabState, Word
+from app.models import WritingFeedback, WritingVersion, WritingWork
+from app.models import CoachMessage, CoachSession
+from app.models.ai import AiApiKey, AiQuota, AiUsageLog
+from app.models.asset import Asset
+from app.models.redeem import RedeemCode, Redemption, UserPlanGrant
+from app.routers import (
+    account,
+    admin,
+    ai,
+    assets,
+    auth,
+    chinese,
+    coach,
+    english,
+    jobs,
+    math,
+    memory,
+    profile,
+    sponsor,
+    today,
+)
+
+_app_logger = logging.getLogger("app")
+if not _app_logger.handlers:
+    _app_handler = logging.StreamHandler()
+    _app_handler.setFormatter(logging.Formatter("%(levelname)s [%(name)s] %(message)s"))
+    _app_logger.addHandler(_app_handler)
+    _app_logger.setLevel(logging.INFO)
+
+MODELS = (
+    AiApiKey,
+    AiQuota,
+    AiUsageLog,
+    Attempt,
+    Asset,
+    CoachMessage,
+    CoachSession,
+    ContentItem,
+    Job,
+    KnowledgePoint,
+    Mastery,
+    Misconception,
+    RedeemCode,
+    Redemption,
+    ReviewTask,
+    Rubric,
+    User,
+    UserPlanGrant,
+    UserProfile,
+    VocabState,
+    Word,
+    WritingFeedback,
+    WritingVersion,
+    WritingWork,
+)
+
+
+WORKER_SHUTDOWN_GRACE_S = 5.0
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if settings.schema_auto_create:
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    else:
+        logging.getLogger(__name__).info("schema_auto_create 已关闭，schema 由 Alembic 管理")
+    log_startup_warnings()
+    stop = asyncio.Event()
+    task = asyncio.create_task(worker_loop(stop=stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=WORKER_SHUTDOWN_GRACE_S)
+        except TimeoutError:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+
+app = FastAPI(title="拾级 (The Stairs)", version="0.1.0", lifespan=lifespan)
+
+for router in (auth.router, profile.router, account.router, today.router, chinese.router, math.router, english.router, jobs.router, assets.router, ai.router, sponsor.router, admin.router, memory.router, coach.router):
+    app.include_router(router, prefix="/api/v1")
+
+install_error_handlers(app)
+
+
+@app.get("/healthz")
+async def healthz() -> dict:
+    return {"status": "ok", "port": settings.app_port}

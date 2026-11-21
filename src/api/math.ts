@@ -1,0 +1,285 @@
+import { ApiError, delay, notWiredError, parseApiError, requestJson } from './client'
+import { fetchJob, pollJob, type JobAcceptedWire, type JobWire } from '@/lib/job'
+import { useMock } from '@/lib/mode'
+import { mathProblem, mistakes, variants } from '@/mock/math'
+import type { MathProblem, MistakeItem, MistakeStatus, VariantItem } from '@/mock/types'
+
+interface MistakeWire {
+  id: string
+  stem: string
+  knowledge: string
+  errorType: string
+  status: string
+  date: string
+  analysis: string
+}
+
+const MISTAKES_PATH = '/api/v1/math/mistakes'
+const DIAGNOSE_PATH = '/api/v1/math/diagnose'
+const VARIANTS_PATH = '/api/v1/math/variants'
+const ASSETS_PATH = '/api/v1/assets'
+
+export async function recognizeProblem(): Promise<MathProblem> {
+  if (useMock) {
+    await delay(900)
+    return mathProblem
+  }
+  // 真实模式走 diagnoseProblem（上传图片/文本 → 202 job → 轮询），无同步识别端点
+  throw notWiredError('拍题诊断')
+}
+
+export async function fetchSocraticProblem(): Promise<MathProblem> {
+  if (useMock) {
+    await delay()
+    return mathProblem
+  }
+  // 分层讲解产物由 diagnose job 生成并随 result 返回，无独立同步读取端点
+  throw notWiredError('分层讲解题目')
+}
+
+export async function fetchVariants(): Promise<VariantItem[]> {
+  if (useMock) {
+    await delay()
+    return variants
+  }
+  // 真实模式变式无 kind 枚举，语义 id 无法映射，改用 fetchMathVariants
+  throw notWiredError('错题变式')
+}
+
+interface AssetWire {
+  id: number
+  mime: string
+  sizeBytes: number
+  sha256: string
+  originalName: string | null
+  ocrStatus: string
+  ocrEngine: string | null
+  createdAt: string
+}
+
+export async function uploadMathImage(file: File): Promise<number> {
+  const form = new FormData()
+  form.append('file', file)
+  const response = await fetch(ASSETS_PATH, {
+    method: 'POST',
+    credentials: 'include',
+    body: form,
+  })
+  if (!response.ok) throw await parseApiError(response)
+  const asset = (await response.json()) as AssetWire
+  return asset.id
+}
+
+export interface DiagnoseInput {
+  text?: string
+  imageAssetId?: number
+}
+
+interface DiagnoseProblemWire {
+  stem?: string
+  source?: string
+  knowledge?: string
+  levels?: { approach?: string; hint?: string; solution?: string }
+  finalQuestion?: string
+}
+
+export interface DiagnoseOutcome {
+  problem: MathProblem
+  contentItemId: number | null
+}
+
+async function rethrowJobError(jobId: number, fallback: ApiError): Promise<never> {
+  // job.result 的错误为 {error: {code, message}} 对象，共享 pollJob 只透传泛化 code，
+  // 这里回读 job 详情给出精确错误码
+  let detailed: ApiError | null = null
+  try {
+    const job = await fetchJob(jobId)
+    const err = (job.result ?? {}) as { error?: { code?: unknown; message?: unknown } }
+    if (err.error && typeof err.error === 'object') {
+      const code =
+        typeof err.error.code === 'string' && err.error.code !== '' ? err.error.code : fallback.code
+      const message =
+        typeof err.error.message === 'string' && err.error.message !== ''
+          ? err.error.message
+          : fallback.message
+      detailed = new ApiError(code, message, 0)
+    }
+  } catch {
+    detailed = null
+  }
+  throw detailed ?? fallback
+}
+
+function toProblem(wire: DiagnoseProblemWire): MathProblem {
+  return {
+    stem: wire.stem ?? '',
+    source: wire.source ?? '',
+    knowledge: wire.knowledge ?? '',
+    levels: [
+      { title: '先想思路', content: wire.levels?.approach ?? '' },
+      { title: '再给一点提示', content: wire.levels?.hint ?? '' },
+      { title: '看完整解法', content: wire.levels?.solution ?? '' },
+    ],
+    finalQuestion: wire.finalQuestion ?? '',
+  }
+}
+
+export async function diagnoseProblem(input: DiagnoseInput): Promise<DiagnoseOutcome> {
+  const accepted = await requestJson<JobAcceptedWire>(DIAGNOSE_PATH, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+  let job: JobWire
+  try {
+    job = await pollJob(accepted.jobId)
+  } catch (error) {
+    const fallback = error instanceof ApiError ? error : new ApiError('diagnose_failed', '诊断任务失败', 0)
+    await rethrowJobError(accepted.jobId, fallback)
+    throw fallback
+  }
+  const result = (job.result ?? {}) as { problem?: DiagnoseProblemWire; contentItemId?: unknown }
+  const problemWire = result.problem
+  if (!problemWire || !problemWire.stem || !problemWire.stem.trim()) {
+    throw new ApiError('diagnose_empty_result', '诊断结果缺少可用题目文本', 0)
+  }
+  const contentItemId = typeof result.contentItemId === 'number' ? result.contentItemId : null
+  return { problem: toProblem(problemWire), contentItemId }
+}
+
+export interface MathVariant {
+  id: string
+  label: string
+  stem: string
+  hint: string
+  verificationStatus: string
+  sourceItemId: number | null
+}
+
+interface VariantWire {
+  id: string
+  label: string
+  stem: string
+  hint: string
+  verificationStatus: string
+  sourceItemId: number | null
+}
+
+export async function fetchMathVariants(sourceItemId?: number): Promise<MathVariant[]> {
+  const params = new URLSearchParams()
+  if (sourceItemId !== undefined) params.set('sourceItemId', String(sourceItemId))
+  params.set('limit', '50')
+  const qs = params.toString()
+  return requestJson<VariantWire[]>(`${VARIANTS_PATH}?${qs}`)
+}
+
+export async function generateVariant(sourceItemId: number): Promise<void> {
+  const accepted = await requestJson<JobAcceptedWire>(VARIANTS_PATH, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sourceItemId }),
+  })
+  try {
+    await pollJob(accepted.jobId)
+  } catch (error) {
+    const fallback =
+      error instanceof ApiError ? error : new ApiError('variant_generate_failed', '变式生成失败', 0)
+    await rethrowJobError(accepted.jobId, fallback)
+  }
+}
+
+export interface VariantAttemptInput {
+  answer: string
+  hintUsed?: boolean
+  durationS?: number
+}
+
+export interface VariantAttemptResult {
+  attemptId: number
+  correct: boolean
+  mastery: number | null
+  nextReviewAt: string | null
+  analysis: string
+}
+
+interface VariantAttemptWire {
+  attemptId: number
+  correct: boolean
+  mastery: number | null
+  nextReviewAt: string | null
+  analysis: string
+}
+
+export async function attemptVariant(
+  itemId: number,
+  input: VariantAttemptInput,
+): Promise<VariantAttemptResult> {
+  if (useMock) {
+    // 演示规则：非空作答判对、空作答判错，两条路径均可稳定触发
+    await delay()
+    const correct = input.answer.trim() !== ''
+    return {
+      attemptId: 90001,
+      correct,
+      mastery: correct ? 3 : 1,
+      nextReviewAt: correct ? null : '2026-11-22T08:00:00Z',
+      analysis: correct
+        ? '演示判定：方法迁移到位，分离参数后求导定单调、端点扫尾，结论与标准答案一致。'
+        : '演示判定：答案与标准答案不一致，已安排 1 天后的复习，建议回看分层讲解的完整解法后再试。',
+    }
+  }
+  const body: Record<string, unknown> = {
+    answer: input.answer,
+    hintUsed: input.hintUsed ?? false,
+  }
+  if (input.durationS !== undefined) body.durationS = input.durationS
+  const wire = await requestJson<VariantAttemptWire>(
+    `${VARIANTS_PATH}/${encodeURIComponent(String(itemId))}/attempt`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  )
+  return {
+    attemptId: wire.attemptId,
+    correct: wire.correct,
+    mastery: wire.mastery ?? null,
+    nextReviewAt: wire.nextReviewAt ?? null,
+    analysis: wire.analysis ?? '',
+  }
+}
+
+export interface MistakeFilters {
+  knowledge?: string
+  errorType?: string
+  status?: string
+}
+
+export async function fetchMistakes(filters: MistakeFilters = {}): Promise<MistakeItem[]> {
+  if (useMock) {
+    await delay()
+    return mistakes
+  }
+  const params = new URLSearchParams()
+  if (filters.knowledge) params.set('knowledge', filters.knowledge)
+  if (filters.errorType) params.set('error_type', filters.errorType)
+  if (filters.status) params.set('status', filters.status)
+  params.set('limit', '50')
+  const qs = params.toString()
+  const items = await requestJson<MistakeWire[]>(`${MISTAKES_PATH}?${qs}`)
+  // 后端 status 仅产生 learning/unmastered，均为前端 MistakeStatus 子集
+  return items.map((m) => ({ ...m, status: m.status as MistakeStatus }))
+}
+
+export interface MasteredResult {
+  acknowledged: boolean
+  note: string
+}
+
+export async function masteredMistake(attemptId: string): Promise<MasteredResult> {
+  return requestJson<MasteredResult>(
+    `${MISTAKES_PATH}/${encodeURIComponent(attemptId)}/mastered`,
+    { method: 'POST' },
+  )
+}

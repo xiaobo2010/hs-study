@@ -1,0 +1,5 @@
+@import 'xiaobo-ui/tokens.css';
+@import 'xiaobo-ui/base.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

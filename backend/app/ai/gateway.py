@@ -1,0 +1,370 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from dataclasses import dataclass
+from typing import Any, AsyncGenerator
+
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai import billing, providers, quota, usage
+from app.ai.config import ai_settings
+from app.ai.providers import UpstreamError
+
+_logger = logging.getLogger(__name__)
+
+DONE_FRAME = b"data: [DONE]\n\n"
+_slots: PrioritySlots | None = None
+
+
+@dataclass
+class Principal:
+    user_id: int
+    role: str
+    api_key_id: int | None = None
+    plan: str = "free"
+
+    @property
+    def limiter_key(self) -> str:
+        return f"k:{self.api_key_id}" if self.api_key_id else f"u:{self.user_id}"
+
+
+class PrioritySlots:
+    def __init__(self, limit: int) -> None:
+        self._limit = max(1, int(limit))
+        self._used = 0
+        self._seq = 0
+        self._waiters: list[tuple[int, int, asyncio.Future[None]]] = []
+
+    @property
+    def limit(self) -> int:
+        return self._limit
+
+    @property
+    def in_use(self) -> int:
+        return self._used
+
+    @property
+    def waiting(self) -> int:
+        return len(self._waiters)
+
+    def _enqueue(self, priority: int) -> tuple[int, int, asyncio.Future[None]]:
+        self._seq += 1
+        future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        entry = (int(priority), self._seq, future)
+        self._waiters.append(entry)
+        self._waiters.sort(key=lambda item: (-item[0], item[1]))
+        return entry
+
+    async def acquire(self, priority: int) -> None:
+        if self._used < self._limit and not self._waiters:
+            self._used += 1
+            return
+        entry = self._enqueue(priority)
+        try:
+            await entry[2]
+        except asyncio.CancelledError:
+            if entry in self._waiters:
+                self._waiters.remove(entry)
+            elif not entry[2].cancelled():
+                self.release()
+            raise
+
+    def release(self) -> None:
+        while self._waiters:
+            _, _, future = self._waiters.pop(0)
+            if future.done():
+                continue
+            future.set_result(None)
+            return
+        if self._used > 0:
+            self._used -= 1
+
+
+class GatewayError(Exception):
+    def __init__(self, code: str, message: str, status_code: int = 400, detail: dict | None = None):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status_code = status_code
+        self.detail = detail or {}
+
+
+def _get_slots() -> PrioritySlots:
+    global _slots
+    if _slots is None:
+        _slots = PrioritySlots(ai_settings().max_concurrency)
+    return _slots
+
+
+def error_response(exc: GatewayError | UpstreamError, request_id: str) -> JSONResponse:
+    body: dict[str, Any] = {
+        "error": {"code": exc.code, "message": exc.message, "request_id": request_id}
+    }
+    detail = getattr(exc, "detail", None)
+    if detail:
+        body["error"]["detail"] = detail
+    return JSONResponse(body, status_code=exc.status_code)
+
+
+def sse_data_frame(payload: dict[str, Any]) -> bytes:
+    return b"data: " + json.dumps(payload, ensure_ascii=False).encode("utf-8") + b"\n\n"
+
+
+def sse_error_frame(code: str, message: str) -> bytes:
+    return sse_data_frame({"error": {"code": code, "message": message}})
+
+
+def _looks_like_sse(chunk: bytes) -> bool:
+    head = bytes(chunk or b"")[:16].decode("utf-8", "replace").lstrip().lower()
+    if not head:
+        return True
+    return head.startswith(("data:", ":", "event:", "id:", "retry:"))
+
+
+def _validate_payload(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise GatewayError("AI_BAD_REQUEST", "body must be a JSON object")
+    if payload.get("tools") or payload.get("tool_choice"):
+        raise GatewayError("AI_TOOLS_UNSUPPORTED", "tool calling is not supported yet")
+    messages = payload.get("messages")
+    if not isinstance(messages, list) or not messages:
+        raise GatewayError("AI_BAD_REQUEST", "messages must be a non-empty list")
+    settings = ai_settings()
+    model = payload.get("model") or settings.default_model
+    if model not in settings.model_allowlist:
+        raise GatewayError("AI_MODEL_NOT_ALLOWED", "model is not in the allowlist")
+    clean = dict(payload)
+    clean["model"] = model
+    return clean
+
+
+async def _blocking_with_billing(
+    db: AsyncSession,
+    principal: Principal,
+    payload: dict[str, Any],
+    request_id: str,
+    started: float,
+) -> JSONResponse:
+    body = await providers.chat_completion(payload)
+    tokens = usage.token_fields(body.get("usage"))
+    await billing.settle(
+        db,
+        principal,
+        request_id,
+        model=payload["model"],
+        status="success",
+        started=started,
+        tokens=tokens,
+        prompt_chars=usage.prompt_chars(payload),
+        completion_chars=len(usage.answer_text(body)),
+    )
+    return JSONResponse(body)
+
+
+async def handle_chat(
+    db: AsyncSession, principal: Principal, payload: Any, request_id: str
+) -> Response:
+    started = time.monotonic()
+    try:
+        clean = _validate_payload(payload)
+    except GatewayError as exc:
+        return error_response(exc, request_id)
+    if not await billing.rate_limited(
+        principal.limiter_key, multiplier=ai_settings().rate_multiplier_for(principal.plan)
+    ):
+        return error_response(
+            GatewayError("AI_RATE_LIMITED", "too many requests", 429), request_id
+        )
+    try:
+        allowed, used, limit = await quota.peek(db, principal.user_id, principal.plan)
+    except Exception as exc:
+        _logger.warning("ai quota peek failed: %s", type(exc).__name__)
+        return error_response(
+            GatewayError("AI_QUOTA_UNAVAILABLE", "quota check unavailable", 503), request_id
+        )
+    if not allowed:
+        return error_response(
+            GatewayError(
+                "AI_QUOTA_EXCEEDED",
+                "monthly quota exceeded",
+                429,
+                {"used": used, "limit": limit},
+            ),
+            request_id,
+        )
+
+    model = clean["model"]
+    estimated_prompt_chars = usage.prompt_chars(clean)
+    blocking_payload = {
+        key: value for key, value in clean.items() if key not in ("stream", "stream_options")
+    }
+
+    if not clean.get("stream"):
+        try:
+            return await _blocking_with_billing(db, principal, blocking_payload, request_id, started)
+        except UpstreamError as exc:
+            await billing.settle(
+                db,
+                principal,
+                request_id,
+                model=model,
+                status="error",
+                error_code=exc.code,
+                started=started,
+                prompt_chars=estimated_prompt_chars,
+            )
+            return error_response(exc, request_id)
+
+    slots = _get_slots()
+    await slots.acquire(quota.PLAN_RANK.get(principal.plan, 0))
+    released = False
+
+    def _release() -> None:
+        nonlocal released
+        if not released:
+            released = True
+            slots.release()
+
+    meta: dict[str, Any] = {}
+    stream_iter = providers.chat_completion_stream(clean, meta)
+    first: bytes | None = None
+    try:
+        first = await stream_iter.__anext__()
+    except StopAsyncIteration:
+        first = b""
+        stream_iter = None
+    except UpstreamError as exc:
+        _release()
+        try:
+            response = await _blocking_with_billing(
+                db, principal, blocking_payload, request_id, started
+            )
+        except UpstreamError as fallback_exc:
+            await billing.settle(
+                db,
+                principal,
+                request_id,
+                model=model,
+                status="error",
+                error_code=fallback_exc.code,
+                started=started,
+                prompt_chars=estimated_prompt_chars,
+            )
+            return error_response(fallback_exc, request_id)
+        return _wrap_json_as_sse(response, request_id)
+    except BaseException:
+        _release()
+        raise
+
+    content_type = str(meta.get("content_type") or "").lower()
+    if "text/event-stream" in content_type:
+        json_body = False
+    elif content_type:
+        json_body = "text/event-stream" not in content_type
+    else:
+        json_body = not _looks_like_sse(first)
+
+    tracker = usage.StreamUsageTracker()
+    state: dict[str, Any] = {
+        "status": "success",
+        "error_code": None,
+        "first_token_ms": int((time.monotonic() - started) * 1000) if first else None,
+        "json_result": None,
+    }
+
+    async def _upstream_chunks() -> AsyncGenerator[bytes, None]:
+        if first:
+            yield first
+        if stream_iter is None:
+            return
+        async for piece in stream_iter:
+            yield piece
+
+    async def generate() -> AsyncGenerator[bytes, None]:
+        try:
+            if json_body:
+                raw = bytearray(first or b"")
+                if stream_iter is not None:
+                    async for piece in stream_iter:
+                        raw.extend(piece)
+                parsed = json.loads(bytes(raw).decode("utf-8", "replace"))
+                if not isinstance(parsed, dict):
+                    raise UpstreamError("AI_UPSTREAM_ERROR", 502)
+                state["json_result"] = parsed
+                yield sse_data_frame(parsed)
+                yield DONE_FRAME
+            else:
+                async for chunk in _upstream_chunks():
+                    tracker.feed(chunk)
+                    if state["first_token_ms"] is None and chunk:
+                        state["first_token_ms"] = int((time.monotonic() - started) * 1000)
+                    yield chunk
+                yield DONE_FRAME
+        except Exception as exc:
+            code = exc.code if isinstance(exc, UpstreamError) else "AI_UPSTREAM_ERROR"
+            state["status"] = "error"
+            state["error_code"] = code
+            _logger.warning("ai stream failed: %s (%s)", type(exc).__name__, code)
+            yield sse_error_frame(code, "stream interrupted")
+            yield DONE_FRAME
+        finally:
+            _release()
+            if stream_iter is not None:
+                try:
+                    await stream_iter.aclose()
+                except Exception:
+                    pass
+            tracker.close()
+            if json_body:
+                result = state["json_result"] or {}
+                tokens = usage.token_fields(result.get("usage"))
+                completion_chars = len(usage.answer_text(result))
+            else:
+                tokens = tracker.fields
+                completion_chars = tracker.content_chars
+            await billing.settle(
+                db,
+                principal,
+                request_id,
+                model=model,
+                status=state["status"],
+                error_code=state["error_code"],
+                started=started,
+                first_token_ms=state["first_token_ms"],
+                tokens=tokens,
+                prompt_chars=estimated_prompt_chars,
+                completion_chars=completion_chars,
+            )
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-AI-Request-Id": request_id,
+        },
+    )
+
+
+def _wrap_json_as_sse(response: JSONResponse, request_id: str) -> Response:
+    if response.status_code != 200:
+        return response
+
+    async def _body() -> AsyncGenerator[bytes, None]:
+        yield sse_data_frame(json.loads(response.body))
+        yield DONE_FRAME
+
+    return StreamingResponse(
+        _body(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "X-AI-Request-Id": request_id,
+        },
+    )
