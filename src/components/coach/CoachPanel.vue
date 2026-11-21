@@ -183,10 +183,11 @@ defineExpose({ newConversation })
       </p>
     </div>
 
-    <div class="relative min-h-0 flex-1 overflow-hidden">
+    <div class="relative min-h-0 flex-1 overflow-hidden" :class="{ 'coach-empty-region': isEmpty }">
       <div v-if="isEmpty" class="flex h-full overflow-y-auto">
-        <div class="w-full px-4 py-5 md:m-auto md:px-0 md:py-7">
+        <div class="coach-empty-content w-full px-4 py-5 md:m-auto md:px-0 md:py-7">
           <EmptyState
+            class="coach-empty-state"
             :icon="Sparkles"
             title="今天想练什么？"
             desc="说出具体的一题、一段或一个词，教练先问思路、再给提示，不直接给答案。"
@@ -282,3 +283,27 @@ defineExpose({ newConversation })
     </div>
   </div>
 </template>
+
+<style scoped>
+.coach-empty-region {
+  container: coach-empty / size;
+}
+
+@container coach-empty (max-height: 240px) {
+  .coach-empty-content {
+    @apply px-2 py-1;
+  }
+  .coach-empty-state {
+    @apply px-0 py-2;
+  }
+}
+
+@container coach-empty (max-height: 165px) {
+  .coach-empty-state > :deep(span) {
+    display: none;
+  }
+  .coach-empty-state > :deep(p:first-of-type) {
+    margin-top: 0;
+  }
+}
+</style>

@@ -4,9 +4,13 @@ import App from './App.vue'
 import router from './router'
 import { ApiError } from './api/client'
 import { markUnwired } from './lib/unwired'
+import { useThemeStore } from './stores/theme'
 import './style.css'
 
 const app = createApp(App)
+const pinia = createPinia()
+app.use(pinia)
+useThemeStore(pinia)
 
 app.config.errorHandler = (err, _instance, info) => {
   if (err instanceof ApiError && err.code === 'not_wired') {
@@ -16,4 +20,4 @@ app.config.errorHandler = (err, _instance, info) => {
   console.error(`Unhandled error in ${info}:`, err)
 }
 
-app.use(createPinia()).use(router).mount('#app')
+app.use(router).mount('#app')

@@ -5,6 +5,9 @@ from pydantic import Field
 
 from app.schemas.common import APIModel
 
+DEFAULT_WORD_BOOK = "gaokao-3500"
+WORD_BOOKS = {DEFAULT_WORD_BOOK: "高考考纲 3500 词"}
+
 
 class WordOut(APIModel):
     id: str
@@ -27,7 +30,7 @@ class WordBookOut(APIModel):
 
 class WordBookUpdateIn(APIModel):
     book_id: str
-    daily_new_words: int | None = None
+    daily_new_words: int | None = Field(default=None, ge=0)
 
 
 class WordBookUpdateOut(APIModel):

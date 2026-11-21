@@ -3,7 +3,6 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
 import { ShieldCheck } from 'lucide-vue-next'
 import { AppSidebar, MobileNav } from 'xiaobo-ui'
-import type { SidebarUser } from 'xiaobo-ui'
 import type { PlanKey } from '@/types/admin'
 import { mobileNavItems, navGroups } from '@/lib/nav'
 import { useMock } from '@/lib/mode'
@@ -12,7 +11,9 @@ import { fetchSponsorStatus } from '@/api/sponsor'
 import { useCoachStore } from '@/stores/coach'
 import { useAuthStore } from '@/stores/auth'
 import { useStudyStore } from '@/stores/study'
+import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
+import AccountMenu from '@/components/AccountMenu.vue'
 import DemoBanner from '@/components/DemoBanner.vue'
 import CoachLauncher from '@/components/coach/CoachLauncher.vue'
 import CoachDrawer from '@/components/coach/CoachDrawer.vue'
@@ -22,16 +23,17 @@ const route = useRoute()
 const coach = useCoachStore()
 const auth = useAuthStore()
 const study = useStudyStore()
+const ui = useUiStore()
 const userStore = useUserStore()
 const plan = ref<PlanKey | null>(null)
+const isCoachPage = computed(() => route.name === 'coach')
 
-// 档位徽章：owner 直接来自 session 角色；学生档位来自 GET /sponsor/status 的 effectivePlan，
-// 拉取失败则不展示，不伪造默认值
-const planBadges: Record<PlanKey, { text: string; class: string }> = {
-  owner: { text: 'owner', class: 'bg-ink text-white' },
+const planBadges: Record<Exclude<PlanKey, 'owner'>, { text: string; class: string }> = {
   premium: { text: '赞助档', class: 'bg-brand/10 text-brand' },
   free: { text: '免费档', class: 'bg-ink/[0.06] text-ink-soft' },
 }
+
+const badge = computed(() => plan.value && plan.value !== 'owner' ? planBadges[plan.value] : null)
 
 async function loadPlan() {
   try {
@@ -65,32 +67,10 @@ const groups = computed(() => {
 onMounted(() => {
   void loadPlan()
   if (!useMock) {
-    // 侧栏真实数据：档案摘要来自 GET /profile，连续天数来自 today bundle；失败记录可见错误，不静默吞掉
     void userStore.loadProfile().catch((err) => console.error('[layout] 档案加载失败:', err))
     void fetchTodayBundle()
       .then((bundle) => study.setStreak(bundle.streak))
       .catch((err) => console.error('[layout] 连续天数加载失败:', err))
-  }
-})
-
-const sidebarUser = computed<SidebarUser>(() => {
-  // 用户名来自 auth session；mock 模式为演示会话身份
-  const name = userStore.profile.nickname || auth.user?.name || auth.user?.username
-  const builtinAvatars = ['拾', '学', '思', '恒', '进', '星']
-  const avatarSource = userStore.profile.avatarUrl
-  const builtinIndex = /^builtin:avatar-([1-6])$/.exec(avatarSource)?.[1]
-  const avatar = builtinIndex ? builtinAvatars[Number(builtinIndex) - 1] : name?.charAt(0) || '学'
-  const avatarUrl = avatarSource && !avatarSource.startsWith('builtin:') ? avatarSource : undefined
-  // 档案摘要「年级 · 省份」来自 profile；后端没有的字段不拼接、不伪造
-  const line1 = name || userStore.gradeSummary || '学习档案待完善'
-  const badgeInfo = plan.value !== null && plan.value !== 'owner' ? planBadges[plan.value] : null
-  return {
-    avatar,
-    avatarUrl,
-    line1,
-    line2: `连续学习 ${study.streak} 天`,
-    badge: badgeInfo?.text,
-    badgeClass: badgeInfo?.class,
   }
 })
 
@@ -100,32 +80,44 @@ function openCoach() {
 </script>
 
 <template>
-  <div class="min-h-screen bg-paper">
+  <div class="shell-layout min-h-screen bg-paper" :data-sidebar-collapsed="ui.sidebarCollapsed">
     <AppSidebar
-      class="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col md:flex"
+      class="shell-sidebar fixed inset-y-0 left-0 z-40 hidden flex-col md:flex"
       :groups="groups"
-      :user="sidebarUser"
+      :collapsed="ui.sidebarCollapsed"
       tagline="高中生 AI 学习助手"
+      @toggle="ui.toggleSidebar()"
     />
-    <main class="md:pl-64">
-      <div
-        class="mx-auto max-w-6xl px-5 pt-7 md:px-12 md:pb-16 md:pt-10 lg:px-14"
-        :class="
-          route.name === 'coach'
-            ? 'h-[calc(100dvh_-_env(safe-area-inset-bottom)_-_4.5rem)] overflow-hidden pb-0 md:h-auto md:overflow-visible'
-            : 'pb-24'
-        "
+    <div class="shell-content">
+      <header class="sticky top-0 z-20 border-b border-line bg-paper">
+        <div class="shell-header mx-auto flex max-w-[96rem] items-center justify-between gap-3 px-5 md:px-12 lg:px-14">
+          <RouterLink to="/" class="inline-flex items-center gap-2 font-display text-lg font-medium text-ink md:hidden" aria-label="拾级首页">
+            <span class="flex h-5 items-end gap-0.5 pb-0.5" aria-hidden="true">
+              <span class="h-1.5 w-1 rounded-sm bg-brand" />
+              <span class="h-2.5 w-1 rounded-sm bg-brand" />
+              <span class="h-4 w-1 rounded-sm bg-brand" />
+            </span>
+            拾级
+          </RouterLink>
+          <AccountMenu class="ml-auto" :subtitle="`连续学习 ${study.streak} 天`" :badge="badge?.text" :badge-class="badge?.class" />
+        </div>
+      </header>
+      <main
+        class="mx-auto max-w-[96rem] px-5 md:px-12 lg:px-14"
+        :class="isCoachPage
+          ? 'h-[calc(100dvh_-_env(safe-area-inset-bottom)_-_4.5rem_-_var(--shell-header-height)_-_1px)] overflow-hidden pt-2 md:h-auto md:overflow-visible md:pb-4'
+          : 'pb-24 pt-6 md:pb-16 md:pt-7'"
       >
-        <DemoBanner />
+        <DemoBanner v-if="!isCoachPage || !useMock" />
         <RouterView v-slot="{ Component }">
           <Transition name="fade-slide" mode="out-in">
             <component :is="Component" />
           </Transition>
         </RouterView>
-      </div>
-    </main>
+      </main>
+    </div>
     <MobileNav :items="mobileNavItems" />
-    <CoachLauncher v-if="route.name !== 'coach'" :expanded="coach.drawerOpen" @open="openCoach" />
+    <CoachLauncher v-if="!isCoachPage" :expanded="coach.drawerOpen" @open="openCoach" />
     <CoachDrawer />
   </div>
 </template>

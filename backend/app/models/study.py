@@ -1,9 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base, json_column
+from app.db.base import Base, TimestampMixin, json_column
 
 
 class KnowledgePoint(Base):
@@ -17,8 +17,12 @@ class KnowledgePoint(Base):
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("knowledge_points.id", ondelete="SET NULL"))
 
 
-class ContentItem(Base):
+class ContentItem(TimestampMixin, Base):
     __tablename__ = "content_items"
+    __table_args__ = (
+        Index("uq_content_items_source_key", "subject", "kind", "source_key", unique=True),
+        Index("ix_content_items_verification_id", "verification_status", "id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     subject: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
@@ -31,6 +35,10 @@ class ContentItem(Base):
     source_type: Mapped[str] = mapped_column(String(32), default="bank", nullable=False)
     verification_status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    source_key: Mapped[str | None] = mapped_column(String(255))
+    version: Mapped[int] = mapped_column(Integer, server_default="1", nullable=False)
+
+    __mapper_args__ = {"version_id_col": version}
 
 
 class Rubric(Base):

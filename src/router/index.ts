@@ -40,6 +40,16 @@ const router = createRouter({
           name: 'admin-ai-service',
           component: () => import('@/views/admin/AdminAiServiceView.vue'),
         },
+        {
+          path: 'resources',
+          name: 'admin-resources',
+          component: () => import('@/views/admin/AdminResourcesView.vue'),
+        },
+        {
+          path: 'audit',
+          name: 'admin-audit',
+          component: () => import('@/views/admin/AdminAuditView.vue'),
+        },
       ],
     },
     {

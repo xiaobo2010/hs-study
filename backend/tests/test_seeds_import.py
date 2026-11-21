@@ -231,17 +231,32 @@ def test_composition_topics_and_writing_tasks_parse_and_import(client):
     assert len(items) == 12
     assert all(item["material"] and item["requirements"] and item["angleHints"] for item in items)
 
+
+def test_import_english_repairs_blank_levels_and_serves_varied_first_batch(client):
+    entries = _entries()
+
     async def seed_all():
         async with SessionLocal() as db:
-            first = await import_english(db, _entries())
-            second = await import_english(db, _entries())
-            total = len(list((await db.scalars(select(Word))).all()))
-        return first, second, total
+            db.add_all([
+                Word(headword="achieve", definitions=[{"meaning": "达到"}]),
+                Word(headword="volunteer", level="  "),
+                Word(headword="benefit", level="cet4"),
+                Word(headword="non-seed-word"),
+            ])
+            await db.commit()
+            first = await import_english(db, [*entries, entries[0]])
+            second = await import_english(db, entries)
+            words = {word.headword: word for word in await db.scalars(select(Word))}
+        return first, second, words
 
-    first, second, total = _run(seed_all())
-    assert first == 3874
+    first, second, words = _run(seed_all())
+    assert first == len(entries) - 3
     assert second == 0
-    assert total == 3874
+    assert len(words) == len(entries) + 1
+    assert words["achieve"].level == words["volunteer"].level == "gaokao-3500"
+    assert words["achieve"].definitions == [{"meaning": "达到"}]
+    assert words["benefit"].level == "cet4"
+    assert words["non-seed-word"].level is None
 
     response = client.get("/api/v1/english/words/queue", headers=auth_headers())
     assert response.status_code == 200
@@ -249,6 +264,10 @@ def test_composition_topics_and_writing_tasks_parse_and_import(client):
     assert len(queue) == 20
     assert all(item["word"] and item["meaning"] for item in queue)
     assert all(item["isNew"] for item in queue)
+    assert len({item["word"][0] for item in queue}) > 5
+    original_batch = {entry.word for entry in entries[:20]}
+    assert any(item["word"] not in original_batch for item in queue)
+    assert all(words[item["word"]].level == "gaokao-3500" for item in queue)
 
     again = client.get("/api/v1/english/words/queue", headers=auth_headers())
-    assert len(again.json()) == 20
+    assert again.json() == queue

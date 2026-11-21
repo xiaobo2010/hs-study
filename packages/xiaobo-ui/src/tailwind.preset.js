@@ -22,6 +22,8 @@ export default {
         success: 'rgb(var(--c-success) / <alpha-value>)',
         warn: 'rgb(var(--c-warn) / <alpha-value>)',
         danger: 'rgb(var(--c-danger) / <alpha-value>)',
+        'on-accent': 'rgb(var(--c-on-accent) / <alpha-value>)',
+        white: 'rgb(var(--c-ivory) / <alpha-value>)',
       },
       fontFamily: {
         display: [
@@ -57,8 +59,10 @@ export default {
         '4xl': ['38px', { lineHeight: '50px' }],
       },
       boxShadow: {
-        card: '0 0 0 1px rgb(20 20 19 / 0.025), 0 4px 24px rgb(20 20 19 / 0.035)',
-        pop: '0 0 0 1px rgb(20 20 19 / 0.06), 0 12px 32px rgb(20 20 19 / 0.07)',
+        DEFAULT: 'var(--shadow-card)',
+        sm: 'var(--shadow-card)',
+        card: 'var(--shadow-card)',
+        pop: 'var(--shadow-pop)',
       },
     },
   },

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { Check, CheckCircle2, Eye, RefreshCw, X } from 'lucide-vue-next'
+import { Check, CheckCircle2, Eye, EyeOff, RefreshCw, X } from 'lucide-vue-next'
 import { PageHeader, Skeleton } from 'xiaobo-ui'
 import type { WordItem } from '@/mock/types'
 import { fetchWordSession, submitWordAttempt, type WordAttemptResult, type WordAttemptStage } from '@/api/english'
@@ -17,6 +17,8 @@ const choosePick = ref<number | null>(null)
 const chooseResult = ref<'correct' | 'wrong' | null>(null)
 const spellInput = ref('')
 const spellResult = ref<'correct' | 'wrong' | null>(null)
+const spellAnswerVisible = ref(false)
+const spellAnswerHidden = computed(() => stage.value === 'spell' && !spellAnswerVisible.value)
 
 // 真实模式作答同步：按 wordId 记录服务端返回的调度状态
 const attemptResults = reactive(new Map<string, WordAttemptResult>())
@@ -108,6 +110,7 @@ function nextWord() {
   chooseResult.value = null
   spellInput.value = ''
   spellResult.value = null
+  spellAnswerVisible.value = false
   stageStartedAt.value = Date.now()
   if (idx.value >= words.value.length - 1) {
     stage.value = 'done'
@@ -129,6 +132,7 @@ function nextResetOnly() {
   chooseResult.value = null
   spellInput.value = ''
   spellResult.value = null
+  spellAnswerVisible.value = false
 }
 
 const maskedExample = computed(() => {
@@ -203,6 +207,7 @@ const doneSummary = computed(() => {
           <div class="h-1 bg-english" />
           <div class="relative overflow-hidden border-b border-line bg-ink/[0.02] px-6 py-8 text-center md:py-10">
             <span
+              v-if="!spellAnswerHidden"
               class="pointer-events-none absolute -bottom-3 right-4 select-none font-display text-8xl leading-none text-ink/[0.04]"
               aria-hidden="true"
             >{{ current.word.charAt(0) }}</span>
@@ -219,8 +224,27 @@ const doneSummary = computed(() => {
               label="朗读单词"
               @error="(message: string) => (wordSpeakError = message)"
             />
-            <p class="font-display text-[40px] font-medium tracking-wide text-ink">{{ current.word }}</p>
+            <p class="font-display text-[40px] font-medium tracking-wide text-ink">
+              <span
+                id="word-spelling-answer"
+                lang="en"
+                :class="{ 'inline-block select-none blur-xl': spellAnswerHidden }"
+                :aria-hidden="spellAnswerHidden"
+              >{{ current.word }}</span>
+            </p>
             <p class="mt-2 text-base text-ink-soft">{{ current.phonetic }} <span class="text-ink-faint">· {{ current.pos }}</span></p>
+            <button
+              v-if="stage === 'spell'"
+              type="button"
+              class="btn-ghost mt-3 min-h-11"
+              :aria-pressed="spellAnswerVisible"
+              aria-controls="word-spelling-answer"
+              @click="spellAnswerVisible = !spellAnswerVisible"
+            >
+              <EyeOff v-if="spellAnswerVisible" class="h-4 w-4" aria-hidden="true" />
+              <Eye v-else class="h-4 w-4" aria-hidden="true" />
+              {{ spellAnswerVisible ? '隐藏答案' : '显示答案' }}
+            </button>
             <p
               v-if="wordSpeakError"
               class="mt-2 text-2xs text-danger"
@@ -340,12 +364,12 @@ const doneSummary = computed(() => {
             <div v-if="spellResult" class="mt-3" aria-live="polite">
               <p v-if="spellResult === 'correct'" class="flex items-center gap-1.5 text-[15px] font-medium text-success">
                 <Check class="h-4 w-4" aria-hidden="true" />
-                拼写正确 · {{ current.word }} {{ current.phonetic }} · {{ current.collocation }}
+                <span>拼写正确<template v-if="spellAnswerVisible"> · {{ current.word }} {{ current.phonetic }} · {{ current.collocation }}</template></span>
               </p>
               <div v-else class="rounded-xl border-l-2 border-danger bg-danger/[0.04] p-3">
                 <p class="flex items-center gap-1.5 text-[15px] text-danger">
                   <X class="h-4 w-4 shrink-0" aria-hidden="true" />
-                  拼写有误：{{ spellInput }} → 正确为 {{ current.word }}
+                  <span>拼写有误：{{ spellInput }}<template v-if="spellAnswerVisible"> → 正确为 {{ current.word }}</template></span>
                 </p>
               </div>
               <p v-if="!useMock && currentAttempt" class="mt-1.5 text-[13px] text-ink-faint">

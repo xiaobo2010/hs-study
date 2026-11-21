@@ -146,6 +146,14 @@ Authentik 侧配置（实施清单，不改动现网，待批准后执行）：
 
 ---
 
+### 4.2 管理审计与公共资源库
+
+管理员可通过 `/api/v1/admin/library`、`/api/v1/admin/words` 和 `/api/v1/admin/knowledge-points` 查阅、编辑、预演导入、批量导入及导出 JSON。筛选、字段和错误契约见 [API_DESIGN.md](API_DESIGN.md)。全量导出最大 32 MiB，每次导入最多 500 行。恢复大型导出文件时分批提交，知识点按父级优先或将依赖放在同一批。
+
+Alembic `a8c2e6f4b1d9` 新增 `admin_audit_logs`，并为 `content_items` 增加 `created_at`、`updated_at`、`version` 和 `source_key`。存量时间戳以迁移时间初始化，版本初始化为 1，通过 `(subject, kind, source_key)` 唯一索引保证有来源键的记录幂等。管理端编辑使用版本检查，语文原文与情境题在同事务中验证。知识点按 `code` 更新并校验最终父级图。SQLite 与 PostgreSQL 分别使用数据库写锁和事务级 advisory lock 序列化同类管理写入。
+
+审计索引覆盖操作者、动作、目标和时间。数据库变更及其审计在同一事务提交，导入只为实际变化记录日志。同一请求使用服务端生成的 `requestId`。审计快照过滤凭证字段与常见凭证格式，兑换码和审核备注省略原文，导出只写摘要。文件 GC 在删除前提交 `started` 日志，结束后更新同一行至 `completed` 并写入删除计数。`started` 表示需检查该次清理的执行结果。`admin_ai` 的配置及密钥管理写入审计留待后续批次。
+
 ## 5. 数据库结构（PostgreSQL `hs_study`）
 
 SQLAlchemy 2.0 声明式模型，Alembic 迁移。核心表：

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.base import Base
 from app.db.engine import SessionLocal, engine
 from app.models import ContentItem, KnowledgePoint, Word
+from app.schemas.english import DEFAULT_WORD_BOOK
 
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[1].parent / "data" / "seeds"
 
@@ -452,13 +453,18 @@ async def import_math(db: AsyncSession, modules: list[OutlineModule]) -> int:
 
 
 async def import_english(db: AsyncSession, entries: list[VocabEntry]) -> int:
-    known = set((await db.scalars(select(Word.headword))).all())
+    known = {word.headword: word for word in await db.scalars(select(Word))}
     created = 0
     for entry in entries:
-        if entry.word in known:
+        existing = known.get(entry.word)
+        if existing is not None:
+            if not (existing.level or "").strip():
+                existing.level = DEFAULT_WORD_BOOK
             continue
         definition = {"pos": entry.pos, "meaning": entry.meaning} if entry.pos else {"meaning": entry.meaning}
-        db.add(Word(headword=entry.word, definitions=[definition], level="gaokao-3500"))
+        word = Word(headword=entry.word, definitions=[definition], level=DEFAULT_WORD_BOOK)
+        known[entry.word] = word
+        db.add(word)
         created += 1
     await db.commit()
     return created

@@ -10,7 +10,7 @@ from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +19,7 @@ from app.ai import billing, providers, quota as quota_service
 from app.ai.config import ai_settings
 from app.ai.ocr import OcrError, resolve_engine
 from app.core import idempotency, storage_quota
+from app.core.admin_audit import quota_audit, record_audit
 from app.core.config import settings
 from app.core.deps import require_owner
 from app.core.grants import (
@@ -41,6 +42,7 @@ from app.models.redeem import RedeemCode, Redemption, UserPlanGrant
 from app.models.study import ContentItem
 from app.models.user import User
 from app.models.writing import WritingMaterial
+from app.services.library import lock_library_write
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -113,6 +115,14 @@ def _code_view(row: RedeemCode) -> dict:
         "note": row.note,
         "createdAt": _iso(row.created_at),
     }
+
+
+def _code_audit_view(row: RedeemCode) -> dict:
+    view = _code_view(row)
+    view.pop("codeHint")
+    view.pop("note")
+    view["hasNote"] = bool(row.note)
+    return view
 
 
 def _period_range(period: str | None) -> tuple[str, datetime, datetime]:
@@ -288,6 +298,7 @@ async def _recent_redemptions(db: AsyncSession, user_id: int, limit: int) -> lis
 @router.post("/redeem-codes", status_code=201)
 async def create_redeem_code(
     body: RedeemCodeIn,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
@@ -316,11 +327,13 @@ async def create_redeem_code(
         )
         db.add(row)
         try:
-            await db.commit()
+            await db.flush()
         except IntegrityError:
             await db.rollback()
             continue
         await db.refresh(row)
+        record_audit(db, request, owner, "redeem_code.create", "redeem_code", row.id, after=_code_audit_view(row))
+        await db.commit()
         view = _code_view(row)
         view["code"] = code
         return view
@@ -354,17 +367,20 @@ async def list_redeem_codes(
 async def update_redeem_code(
     code_id: int,
     body: RedeemCodePatch,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
-    row = await db.get(RedeemCode, code_id)
+    row = await db.get(RedeemCode, code_id, with_for_update=True)
     if row is None:
         raise HTTPException(status_code=404, detail="redeem_code_not_found")
     fields = body.model_dump(exclude_unset=True)
+    before = _code_audit_view(row)
     if "enabled" in fields and fields["enabled"] is not None:
         row.enabled = bool(fields["enabled"])
     if "note" in fields:
         row.note = fields["note"]
+    record_audit(db, request, owner, "redeem_code.patch", "redeem_code", row.id, before=before, after=_code_audit_view(row))
     await db.commit()
     return _code_view(row)
 
@@ -465,13 +481,16 @@ async def user_detail(
 async def set_quota_limit(
     user_id: int,
     body: LimitIn,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
     user = await _target(db, user_id)
     merged = await effective_plan(db, user_id, user.plan or "free")
     try:
-        return await quota_service.set_user_limit(db, user_id, body.limit, merged)
+        return await quota_service.set_user_limit(
+            db, user_id, body.limit, merged, audit=quota_audit(db, request, owner, "quota.limit", user_id),
+        )
     except quota_service.QuotaError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.code) from None
 
@@ -479,18 +498,20 @@ async def set_quota_limit(
 @router.post("/users/{user_id}/quota/reset")
 async def reset_quota(
     user_id: int,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
     user = await _target(db, user_id)
     merged = await effective_plan(db, user_id, user.plan or "free")
-    return await quota_service.reset_used(db, user_id, merged)
+    return await quota_service.reset_used(db, user_id, merged, audit=quota_audit(db, request, owner, "quota.reset", user_id))
 
 
 @router.put("/users/{user_id}/plan")
 async def set_user_plan(
     user_id: int,
     body: PlanIn,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
@@ -498,6 +519,10 @@ async def set_user_plan(
     if body.plan not in ("free", "premium"):
         raise HTTPException(status_code=422, detail="invalid_plan")
     expires_at = _parse_expires(body.expires_at)
+    previous = (await db.scalars(select(UserPlanGrant).where(
+        UserPlanGrant.user_id == user_id, UserPlanGrant.source == "manual",
+    ).order_by(UserPlanGrant.id))).all()
+    before = {"manualGrants": [{"plan": row.plan, "expiresAt": _iso(row.expires_at)} for row in previous]}
     await db.execute(
         delete(UserPlanGrant).where(
             UserPlanGrant.user_id == user_id, UserPlanGrant.source == "manual"
@@ -511,14 +536,16 @@ async def set_user_plan(
             source="manual",
         )
     )
-    await db.commit()
     merged = await effective_plan(db, user_id, user.plan or "free")
-    return {
+    after = {
         "plan": body.plan,
         "expiresAt": _iso(expires_at),
         "source": "manual",
         "effectivePlan": merged,
     }
+    record_audit(db, request, owner, "plan.set", "user", user_id, before=before, after=after)
+    await db.commit()
+    return after
 
 
 @router.get("/usage/summary")
@@ -642,15 +669,19 @@ async def list_pending_content(
 async def verify_variant(
     item_id: int,
     body: VariantVerificationIn,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
     if body.status not in _VERIFICATION_VALUES:
         raise HTTPException(status_code=422, detail="invalid_status")
+    await lock_library_write(db)
     row = await db.get(ContentItem, item_id)
     if row is None:
         raise HTTPException(status_code=404, detail="content_not_found")
+    before = {"verificationStatus": row.verification_status}
     row.verification_status = body.status
+    record_audit(db, request, owner, "content.verify", "content_item", row.id, before=before, after={"verificationStatus": body.status})
     await db.commit()
     return {"id": item_id, "verificationStatus": body.status}
 
@@ -659,16 +690,19 @@ async def verify_variant(
 async def verify_material(
     item_id: int,
     body: MaterialVerificationIn,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
     if body.status not in _VERIFICATION_VALUES:
         raise HTTPException(status_code=422, detail="invalid_status")
-    row = await db.get(WritingMaterial, item_id)
+    row = await db.get(WritingMaterial, item_id, with_for_update=True)
     if row is None:
         raise HTTPException(status_code=404, detail="content_not_found")
+    before = {"verification": row.verification, "hasNote": bool(row.note)}
     row.verification = body.status
     row.note = body.note
+    record_audit(db, request, owner, "content.verify", "writing_material", row.id, before=before, after={"verification": body.status, "hasNote": bool(body.note)})
     await db.commit()
     return {"id": item_id, "verification": body.status, "note": body.note}
 
@@ -741,6 +775,7 @@ def _remove_orphans(root: Path, files: dict[str, int]) -> tuple[int, int]:
 
 @router.post("/storage/gc")
 async def storage_gc(
+    request: Request,
     body: StorageGcIn | None = None,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
@@ -756,16 +791,20 @@ async def storage_gc(
     blob_ids = set((await db.execute(select(AssetBlob.asset_id))).scalars().all())
     asset_ids = set((await db.execute(select(Asset.id))).scalars().all())
     missing_blobs = len(asset_ids - blob_ids)
-    removed_count = 0
-    removed_bytes = 0
-    if not dry_run and orphans:
-        removed_count, removed_bytes = await asyncio.to_thread(_remove_orphans, root, orphans)
-    return {
+    result = {
         "dryRun": dry_run,
         "scannedFiles": scanned,
         "orphanCount": len(orphans),
         "orphanBytes": orphan_bytes,
-        "removedCount": removed_count,
-        "removedBytes": removed_bytes,
+        "removedCount": 0,
+        "removedBytes": 0,
         "missingBlobCount": missing_blobs,
     }
+    if not dry_run:
+        log = record_audit(db, request, owner, "storage.gc", "storage", "orphan_files", after={**result, "state": "started"})
+        await db.commit()
+        if orphans:
+            result["removedCount"], result["removedBytes"] = await asyncio.to_thread(_remove_orphans, root, orphans)
+        log.after = {**result, "state": "completed"}
+        await db.commit()
+    return result

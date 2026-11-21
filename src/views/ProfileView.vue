@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { Check, ChevronRight, Flame, NotebookPen, PenLine, Settings2, ShieldCheck, TrendingUp } from 'lucide-vue-next'
 import type { MasteryGroup, StudyStats } from '@/mock/types'
@@ -8,13 +8,24 @@ import { fetchMastery, fetchStats } from '@/api/profile'
 import { uploadMathImage } from '@/api/math'
 import StudyCalendar from '@/components/StudyCalendar.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useThemeStore } from '@/stores/theme'
 import { useUserStore } from '@/stores/user'
 import { useMock } from '@/lib/mode'
+import { themeOptions } from '@/lib/theme'
 import { PageHeader, subjectBg, subjectText } from 'xiaobo-ui'
 
 const userStore = useUserStore()
 const { profile } = storeToRefs(userStore)
 const auth = useAuthStore()
+const theme = useThemeStore()
+const route = useRoute()
+const preferencesHeading = ref<HTMLHeadingElement | null>(null)
+
+watch([() => route.hash, preferencesHeading], ([hash, heading]) => {
+  if (hash !== '#preferences' || !heading) return
+  heading.scrollIntoView({ block: 'start' })
+  heading.focus({ preventScroll: true })
+}, { flush: 'post' })
 
 onMounted(() => {
   void auth.loadSession().catch(() => {})
@@ -204,10 +215,10 @@ const statCards = computed(() => {
         先补全档案：年级、省份、教材版本尚未设置，补全后今日任务与复习计划会更精准。
       </div>
 
-      <div class="card p-5 md:p-6">
+      <section class="card p-5 md:p-6" aria-labelledby="preferences">
         <div class="flex items-center gap-2">
-          <Settings2 class="h-4 w-4 text-ink-faint" />
-          <h2 class="font-display text-xl font-medium text-ink">个人配置</h2>
+          <Settings2 class="h-4 w-4 text-ink-faint" aria-hidden="true" />
+          <h2 id="preferences" ref="preferencesHeading" tabindex="-1" class="scroll-mt-[calc(var(--shell-header-height)+1.25rem)] font-display text-xl font-medium text-ink">个人配置</h2>
         </div>
         <div class="mt-4 flex flex-wrap items-center gap-4">
           <span class="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-full bg-brand/10 text-xl font-medium text-brand">
@@ -265,7 +276,27 @@ const statCards = computed(() => {
           </span>
           <button class="btn-brand" :disabled="saving || avatarBusy || !!profileError" @click="save">{{ saving ? '保存中…' : '保存配置' }}</button>
         </div>
-      </div>
+        <fieldset class="mt-5 min-w-0 border-t border-line pt-4">
+          <legend class="sr-only">外观</legend>
+          <p class="text-sm font-medium text-ink" aria-hidden="true">外观</p>
+          <div class="mt-2 inline-flex max-w-full rounded-xl border border-line bg-paper p-1">
+            <label v-for="option in themeOptions" :key="option.value" class="relative min-w-0 flex-auto cursor-pointer">
+              <input
+                class="peer sr-only"
+                type="radio"
+                name="appearance"
+                :value="option.value"
+                :checked="theme.preference === option.value"
+                @change="theme.setPreference(option.value)"
+              />
+              <span class="flex min-h-10 items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm text-ink-soft transition-colors hover:text-ink peer-checked:bg-brand/10 peer-checked:font-medium peer-checked:text-brand peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-focus">
+                {{ option.label }}
+              </span>
+            </label>
+          </div>
+          <p class="mt-2 text-2xs text-ink-faint">跟随设备时间：07:00–18:00 浅色，其余时间深色。更改后立即生效，保存在此设备。</p>
+        </fieldset>
+      </section>
 
       <div class="grid gap-4 lg:grid-cols-2">
         <div class="card p-5 md:p-6">
