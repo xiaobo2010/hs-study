@@ -131,7 +131,8 @@ def test_today_bundle_shape_and_empty_streak(client: TestClient) -> None:
     response = client.get(f"{API}/today/tasks", headers=headers)
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"tasks", "streak", "generatedAt"}
+    assert set(body) == {"tasks", "streak", "recentDays", "generatedAt"}
+    assert body["recentDays"] == [False] * 7
     assert body["tasks"] == []
     assert body["streak"] == 0
     assert isinstance(body["generatedAt"], str)

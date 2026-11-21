@@ -74,13 +74,24 @@ async def _load_word_activity(db: AsyncSession, user: CurrentUser) -> tuple[set[
     return days, done_today
 
 
-async def _load_streak(db: AsyncSession, user: CurrentUser) -> int:
+async def _load_activity(db: AsyncSession, user: CurrentUser) -> tuple[set[date], int]:
     stmt = apply_user_scope(select(Attempt.created_at), Attempt, user)
     rows = (await db.execute(stmt)).scalars().all()
     days = {_shanghai_date(row) for row in rows if row is not None}
-    word_days, _ = await _load_word_activity(db, user)
-    days |= word_days
-    return _streak(days, datetime.now(TZ).date())
+    word_days, done_today = await _load_word_activity(db, user)
+    return days | word_days, done_today
+
+
+async def _due_word_count(db: AsyncSession, user: CurrentUser, now: datetime) -> int:
+    count = await db.scalar(
+        select(func.count())
+        .select_from(VocabState)
+        .where(
+            VocabState.user_id == user.id,
+            or_(VocabState.due_at.is_(None), VocabState.due_at <= now),
+        )
+    )
+    return int(count or 0)
 
 
 async def _build_bundle(db: AsyncSession, user: CurrentUser) -> TodayBundleOut:
@@ -94,18 +105,10 @@ async def _build_bundle(db: AsyncSession, user: CurrentUser) -> TodayBundleOut:
             if due_at > now:
                 continue
         groups[task.subject] = groups.get(task.subject, 0) + 1
-    word_days, word_done_today = await _load_word_activity(db, user)
-    due_words = await db.scalar(
-        select(func.count())
-        .select_from(VocabState)
-        .where(
-            VocabState.user_id == user.id,
-            or_(VocabState.due_at.is_(None), VocabState.due_at <= now),
-        )
-    )
-    due_words = int(due_words or 0)
+    activity_days, word_done_today = await _load_activity(db, user)
+    due_words = await _due_word_count(db, user, now)
     if due_words or word_done_today:
-        groups["english"] = groups.get("english", 0) + due_words
+        groups["english"] = groups.get("english", 0) + due_words + word_done_today
     done_counts: dict[str, int] = {"english": word_done_today} if "english" in groups else {}
     result: list[TodayTaskOut] = []
     for subject, count in groups.items():
@@ -121,7 +124,14 @@ async def _build_bundle(db: AsyncSession, user: CurrentUser) -> TodayBundleOut:
                 route=route,
             )
         )
-    return TodayBundleOut(tasks=result, streak=await _load_streak(db, user), generated_at=now)
+    today = now.astimezone(TZ).date()
+    recent_days = [today - timedelta(days=offset) in activity_days for offset in range(6, -1, -1)]
+    return TodayBundleOut(
+        tasks=result,
+        streak=_streak(activity_days, today),
+        recent_days=recent_days,
+        generated_at=now,
+    )
 
 
 @router.get("/tasks", response_model=TodayBundleOut)
@@ -148,6 +158,14 @@ async def complete_task(
     subject = task_id.removeprefix("review-")
     if not subject:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="task_not_found")
+    if subject == "english":
+        now = datetime.now(timezone.utc)
+        due_words = await _due_word_count(db, user, now)
+        _, done_today = await _load_word_activity(db, user)
+        if due_words > 0:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="task_requires_learning")
+        if done_today == 0:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="task_not_found")
     stmt = (
         update(ReviewTask)
         .where(ReviewTask.user_id == user.id, ReviewTask.subject == subject, ReviewTask.status == "pending")

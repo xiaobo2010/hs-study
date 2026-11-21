@@ -6,14 +6,14 @@ import type { TodayTask, SubjectKey } from '@/mock/types'
 import { fetchTodayBundle } from '@/api/today'
 import { useStudyStore } from '@/stores/study'
 import { useMock } from '@/lib/mode'
-import { streakRecent } from '@/mock/today'
-import { PageHeader, ProgressRing, subjectBg, subjectSoft, subjectText } from 'xiaobo-ui'
+import { PageHeader, ProgressRing, subjectSoft, subjectText } from 'xiaobo-ui'
 
 const router = useRouter()
 const study = useStudyStore()
 
 const tasks = ref<TodayTask[]>([])
 const streak = ref(0)
+const recentDays = ref<boolean[]>([])
 const loading = ref(true)
 const now = ref(new Date())
 const completing = ref(false)
@@ -23,6 +23,7 @@ async function applyBundle() {
   const bundle = await fetchTodayBundle()
   tasks.value = bundle.tasks
   streak.value = bundle.streak
+  recentDays.value = bundle.recentDays
   study.setStreak(bundle.streak)
   now.value = new Date(bundle.generatedAt)
 }
@@ -40,8 +41,13 @@ const doneGone = computed(() =>
   study.completed.filter((id) => !tasks.value.some((t) => t.id === id)).length,
 )
 
+function isTaskDone(task: TodayTask) {
+  if (task.subject === 'english') return task.count > 0 && task.doneCount >= task.count
+  return study.isDone(task.id)
+}
+
 const doneCount = computed(
-  () => tasks.value.filter((t) => study.isDone(t.id)).length + doneGone.value,
+  () => tasks.value.filter(isTaskDone).length + doneGone.value,
 )
 
 const totalTasks = computed(() => tasks.value.length + doneGone.value)
@@ -50,6 +56,10 @@ const dateLabel = computed(() => `${now.value.getMonth() + 1} 月 ${now.value.ge
 
 async function onToggleTask(t: TodayTask) {
   if (completing.value) return
+  if (!useMock && t.subject === 'english') {
+    if (!isTaskDone(t)) await router.push(t.route)
+    return
+  }
   completing.value = true
   completeError.value = ''
   try {
@@ -104,18 +114,18 @@ const quickEntries = [
             <div class="flex items-center gap-2">
               <p class="truncate text-[17px] font-medium text-ink">{{ t.title }}</p>
               <span v-if="t.count > 1" class="chip shrink-0 bg-ink/[0.04] text-ink-faint">
-                {{ study.isDone(t.id) ? t.count : t.doneCount }}/{{ t.count }}
+                {{ isTaskDone(t) ? t.count : t.doneCount }}/{{ t.count }}
               </span>
             </div>
             <p class="mt-0.5 truncate text-[15px] text-ink-faint">{{ t.detail }}</p>
           </div>
           <button
             class="grid h-7 w-7 shrink-0 place-items-center"
-            :aria-label="useMock && study.isDone(t.id) ? '标记未完成' : '标记完成'"
+            :aria-label="t.subject === 'english' && !useMock ? '去完成单词复习' : useMock && isTaskDone(t) ? '标记未完成' : '标记完成'"
             :disabled="completing"
             @click.stop="onToggleTask(t)"
           >
-            <CheckCircle2 v-if="study.isDone(t.id)" class="h-6 w-6 text-success" />
+            <CheckCircle2 v-if="isTaskDone(t)" class="h-6 w-6 text-success" />
             <Circle v-else class="h-6 w-6 text-ink-faint/50 transition-colors group-hover:text-ink-faint" />
           </button>
           <ChevronRight class="h-4 w-4 shrink-0 text-ink-faint/50" />
@@ -156,7 +166,7 @@ const quickEntries = [
           <div>
             <p class="text-[17px] font-medium text-ink">今日进度</p>
             <p class="mt-1 text-xs leading-5 text-ink-faint">
-              {{ doneCount === totalTasks ? '全部完成，明天的任务已在路上。' : `还剩 ${totalTasks - doneCount} 项，先从最难的下手。` }}
+              {{ totalTasks === 0 ? '今天暂无到期任务。' : doneCount === totalTasks ? '全部完成，明天的任务已在路上。' : `还剩 ${totalTasks - doneCount} 项，先从最难的下手。` }}
             </p>
           </div>
         </div>
@@ -168,7 +178,7 @@ const quickEntries = [
           </div>
           <div class="mt-3.5 flex items-center gap-1.5">
             <span
-              v-for="(d, i) in streakRecent"
+              v-for="(d, i) in recentDays"
               :key="i"
               class="h-2.5 flex-1 rounded-full"
               :class="d ? 'bg-warn/80' : 'bg-ink/[0.07]'"
@@ -177,14 +187,6 @@ const quickEntries = [
           <p class="mt-2 text-[13px] text-ink-faint">近 7 天 · 中断一天就重新计数，别断了</p>
         </div>
 
-        <div class="card overflow-hidden">
-          <div class="h-1" :class="subjectBg.brand" />
-          <div class="p-5">
-            <p class="text-[15px] font-medium text-ink-soft">今日一句</p>
-            <p class="mt-2 font-display text-[17px] leading-8 text-ink">不积跬步，无以至千里；不积小流，无以成江海。</p>
-            <p class="mt-1 text-[13px] text-ink-faint">《劝学》· 恰好是你今天要默写的一句</p>
-          </div>
-        </div>
       </div>
     </div>
   </div>

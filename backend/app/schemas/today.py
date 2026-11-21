@@ -16,6 +16,7 @@ class TodayTaskOut(APIModel):
 class TodayBundleOut(APIModel):
     tasks: list[TodayTaskOut]
     streak: int
+    recent_days: list[bool]
     generated_at: datetime
 
 
