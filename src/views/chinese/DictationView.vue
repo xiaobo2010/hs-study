@@ -4,6 +4,7 @@ import { CheckCircle2, RefreshCw, ScrollText, Sparkles } from 'lucide-vue-next'
 import type { DictationCard } from '@/api/chinese'
 import { fetchDictationItems, submitDictationAttempt, type DictationAttemptResult, type DictationKind } from '@/api/chinese'
 import { countDiffKinds, diffChars, type DiffChar } from '@/lib/diff'
+import { useMock } from '@/lib/mode'
 import { PageHeader } from 'xiaobo-ui'
 
 type KindTab = 'dictation' | 'word_meaning' | 'translation'
@@ -54,6 +55,7 @@ const input = ref('')
 const currentDiff = ref<DiffChar[] | null>(null)
 const attempt = ref<DictationAttemptResult | null>(null)
 const judgeFallback = ref(false)
+const submitError = ref('')
 const submitting = ref(false)
 const wrongIds = ref<string[]>([])
 const finished = ref(false)
@@ -75,6 +77,7 @@ const items = computed(() =>
 )
 
 const current = computed(() => items.value[idx.value])
+const reviewItems = computed(() => allItems.value.filter((item) => wrongIds.value.includes(item.id)))
 
 function phenomenaSupported(tabConf?: { queueKind?: DictationKind }): boolean {
   // 仅词义 / 翻译题型有 phenomenon 维度（后端 PHENOMENON_KINDS）
@@ -130,6 +133,7 @@ function start() {
   currentDiff.value = null
   attempt.value = null
   judgeFallback.value = false
+  submitError.value = ''
   wrongIds.value = []
   finished.value = false
 }
@@ -140,6 +144,7 @@ async function submitOne() {
   if (!text) return
   const tabConf = KIND_TABS.find((t) => t.key === kindTab.value)
   submitting.value = true
+  submitError.value = ''
   try {
     attempt.value = await submitDictationAttempt({
       itemId: current.value.id,
@@ -148,8 +153,11 @@ async function submitOne() {
     })
     judgeFallback.value = false
     currentDiff.value = attempt.value.diff
-  } catch {
-    // 服务端判分不可用时退回本地逐字 diff（双轨：正常以服务端为准）
+  } catch (error) {
+    if (!useMock) {
+      submitError.value = error instanceof Error ? error.message : '判分请求失败，请稍后重试'
+      return
+    }
     attempt.value = null
     judgeFallback.value = true
     currentDiff.value = diffChars(current.value.answer, text)
@@ -288,6 +296,9 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
           <button class="btn-ink mt-3" :disabled="!input.trim() || submitting" @click="submitOne">
             {{ submitting ? '判分中…' : '提交本题' }}
           </button>
+          <p v-if="submitError" class="mt-2 text-[13px] text-danger" role="alert">
+            判分未完成，本次作答未保存：{{ submitError }}
+          </p>
         </div>
 
         <div v-else class="mt-4">
@@ -308,7 +319,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
             </template>
             <span v-else class="font-medium text-success">本题全对</span>
             <span v-if="attempt?.errorType" class="chip bg-danger/10 text-danger">{{ ERROR_TYPE_LABELS[attempt.errorType] ?? attempt.errorType }}</span>
-            <span v-if="attempt?.nextReviewAt" class="text-ink-faint">已安排明天再次复习</span>
+            <span v-if="attempt?.nextReviewAt" class="text-ink-faint">已安排后续复习</span>
             <span v-if="judgeFallback" class="text-ink-faint">判分接口暂不可用，已切换本地对比</span>
           </div>
           <div v-if="current?.commonErrors.length && wrongCountTotal > 0" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5">
@@ -329,12 +340,12 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
     <template v-else>
       <div class="card p-5" :class="new Set(wrongIds).size ? 'border-chinese/30' : ''">
         <p class="text-[15px] font-medium text-ink-soft">
-          {{ new Set(wrongIds).size ? `本轮错过的 ${new Set(wrongIds).size} 题置顶显示` : '本轮没有错题，以下是历史易错题' }}
+          {{ new Set(wrongIds).size ? `本轮错过的 ${new Set(wrongIds).size} 题` : '本轮没有错题' }}
         </p>
       </div>
       <div class="mt-3 space-y-3">
         <div
-          v-for="item in [...allItems].sort((a, b) => Number(wrongIds.includes(b.id)) - Number(wrongIds.includes(a.id)))"
+          v-for="item in reviewItems"
           :key="item.id"
           class="card p-4"
           :class="wrongIds.includes(item.id) ? 'border-danger/30' : ''"

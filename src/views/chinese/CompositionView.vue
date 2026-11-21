@@ -53,12 +53,8 @@ const outlineLoading = ref(false)
 const outlineError = ref('')
 const outlineMode = ref<'guided' | 'reference'>('guided')
 
-const thesis = ref('守住边界，是现代人安顿自我、走向丰盈的前提。')
-const points = ref([
-  '守时间的边界，把有限的日子过成复利。',
-  '守心理的边界，在众声喧哗中站稳自己。',
-  '守界不是封闭，而是以定为基，更好地走向世界。',
-])
+const thesis = ref('')
+const points = ref(['', '', ''])
 const feedback = ref<FrameworkFeedback | null>(null)
 const feedbackLoading = ref(false)
 const feedbackError = ref('')
