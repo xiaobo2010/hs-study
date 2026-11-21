@@ -12,6 +12,8 @@ const router = useRouter()
 
 const stage = ref<'capture' | 'confirm' | 'teach'>('capture')
 const recognizing = ref(false)
+const confirming = ref(false)
+const confirmError = ref('')
 const problem = ref<MathProblem | null>(null)
 const editText = ref('')
 const loading = ref(true)
@@ -68,11 +70,32 @@ async function runCapture(file: File) {
   }
 }
 
-function confirm() {
-  if (problem.value) {
-    problem.value.stem = editText.value
+async function confirm() {
+  if (!problem.value || confirming.value) return
+  const corrected = editText.value.trim()
+  if (!corrected) {
+    confirmError.value = '题目文本不能为空'
+    return
   }
-  stage.value = 'teach'
+  if (useMock || corrected === problem.value.stem) {
+    problem.value.stem = corrected
+    stage.value = 'teach'
+    return
+  }
+  confirming.value = true
+  confirmError.value = ''
+  try {
+    const outcome = await diagnoseProblem({ text: corrected })
+    problem.value = outcome.problem
+    contentItemId.value = outcome.contentItemId
+    editText.value = outcome.problem.stem
+    openedLevels.value = []
+    stage.value = 'teach'
+  } catch (error) {
+    confirmError.value = error instanceof Error ? error.message : '按修正后的题目重新诊断失败'
+  } finally {
+    confirming.value = false
+  }
 }
 
 function goVariant() {
@@ -146,9 +169,13 @@ function isLevelOpen(i: number) {
         <span class="chip border border-line text-ink-faint">{{ problem?.source }}</span>
       </div>
       <div class="mt-4 flex gap-2">
-        <button class="btn-ghost" @click="stage = 'capture'"><RefreshCw class="h-4 w-4" />重新识别</button>
-        <button class="btn-ink" @click="confirm">确认题目，开始讲解</button>
+        <button class="btn-ghost" :disabled="confirming" @click="stage = 'capture'"><RefreshCw class="h-4 w-4" />重新识别</button>
+        <button class="btn-ink" :disabled="confirming" @click="confirm">
+          {{ confirming ? '按修正题目重新诊断中…' : '确认题目，开始讲解' }}
+        </button>
       </div>
+      <p class="mt-2 text-xs text-ink-faint">修改题面后会按修正内容重新生成讲解与变式来源。</p>
+      <p v-if="confirmError" class="mt-2 text-[13px] text-danger" role="alert">{{ confirmError }}</p>
     </div>
 
     <div v-else class="space-y-4">
