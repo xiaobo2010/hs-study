@@ -1,6 +1,7 @@
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
+    background: var(--c-paper);
   }
   body {
     @apply bg-paper font-body text-ink antialiased;
@@ -62,7 +63,7 @@
     @apply bg-ink text-surface shadow-sm hover:bg-ink/90 active:translate-y-px;
   }
   .btn-brand {
-    @apply bg-brand text-surface shadow-sm hover:bg-brand/90 active:translate-y-px;
+    @apply bg-brand text-on-accent shadow-sm hover:bg-brand/90 active:translate-y-px;
   }
   .btn-ghost {
     @apply border border-line bg-surface text-ink-soft shadow-none hover:bg-sand/60 hover:text-ink;
@@ -82,6 +83,32 @@
   .label {
     @apply mb-2 block text-xs font-medium text-ink-soft;
   }
+  .text-white:is(.bg-ink, .bg-brand, .bg-chinese, .bg-math, .bg-english, .bg-success, .bg-danger) {
+    color: rgb(var(--c-on-accent));
+  }
+  [data-theme='dark'] .bg-brand.text-surface {
+    color: rgb(var(--c-on-accent));
+  }
+  .shell-layout {
+    --sidebar-width: 16rem;
+    --shell-header-height: 3rem;
+  }
+  .shell-layout[data-sidebar-collapsed='true'] {
+    --sidebar-width: 4.875rem;
+  }
+  .shell-header {
+    height: var(--shell-header-height);
+  }
+  @screen md {
+    .shell-sidebar {
+      width: var(--sidebar-width);
+      transition: width var(--dur-slow) var(--ease-out);
+    }
+    .shell-content {
+      padding-left: var(--sidebar-width);
+      transition: padding-left var(--dur-slow) var(--ease-out);
+    }
+  }
   .fade-slide-enter-active,
   .fade-slide-leave-active {
     transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
@@ -96,22 +123,8 @@
   }
 
   .skeleton {
-    position: relative;
-    overflow: hidden;
     background: rgb(var(--c-ink) / 0.06);
-  }
-  .skeleton::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    transform: translateX(-100%);
-    background: linear-gradient(
-      90deg,
-      transparent,
-      rgb(var(--c-surface) / 0.7),
-      transparent
-    );
-    animation: xui-shimmer 1.6s var(--ease-out) infinite;
+    animation: xui-skeleton 1.6s ease-in-out infinite;
   }
 
   .stream-caret {
@@ -134,9 +147,9 @@
   }
 }
 
-@keyframes xui-shimmer {
-  100% {
-    transform: translateX(100%);
+@keyframes xui-skeleton {
+  50% {
+    opacity: 0.5;
   }
 }
 

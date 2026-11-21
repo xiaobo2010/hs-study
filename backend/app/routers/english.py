@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+from heapq import nsmallest
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import quota
@@ -10,6 +12,7 @@ from app.core.deps import CurrentUser, apply_cursor, apply_user_scope, get_curre
 from app.db.engine import get_db
 from app.models import (
     ContentItem,
+    User,
     UserProfile,
     VocabState,
     Word,
@@ -17,10 +20,11 @@ from app.models import (
     WritingWork,
 )
 from app.routers.jobs import create_job
-from app.routers.today import clear_today_cache
-from app.schemas.chinese import WritingVersionOut, WritingWorkOut
+from app.routers.today import TZ, clear_today_cache
 from app.schemas.chinese import WritingVersionOut, WritingWorkOut
 from app.schemas.english import (
+    DEFAULT_WORD_BOOK,
+    WORD_BOOKS,
     ChoiceQuestionOut,
     ClozeQuestionOut,
     ClozeSetOut,
@@ -49,8 +53,70 @@ from app.workers.english import EXERCISE_PROMPT_VERSION
 
 router = APIRouter(prefix="/english", tags=["english"])
 
-DEFAULT_WORD_BOOK = "gaokao-3500"
-WORD_BOOKS = ((DEFAULT_WORD_BOOK, "高考考纲 3500 词"),)
+DEFAULT_DAILY_NEW_WORDS = 20
+
+
+def _english_scope(profile: UserProfile | None) -> dict:
+    scopes = (profile.subject_scopes or {}) if profile else {}
+    english = scopes.get("english")
+    return english if isinstance(english, dict) else {}
+
+
+def _current_word_book(english: dict) -> str:
+    book_id = english.get("wordBook")
+    return book_id if isinstance(book_id, str) and book_id in WORD_BOOKS else DEFAULT_WORD_BOOK
+
+
+async def _lock_word_session(db: AsyncSession, user_id: int) -> None:
+    if db.get_bind().dialect.name == "sqlite":
+        await db.execute(
+            update(User).where(User.id == user_id).values(last_login_at=User.last_login_at)
+        )
+    else:
+        await db.execute(select(User.id).where(User.id == user_id).with_for_update())
+
+
+async def _remaining_new_words(db: AsyncSession, user_id: int, english: dict, day: str) -> int:
+    daily = english.get("dailyNewWords")
+    if type(daily) is not int or daily < 0:
+        daily = DEFAULT_DAILY_NEW_WORDS
+    if daily == 0:
+        return 0
+    pending_new = VocabState.due_at.is_(None) & (
+        func.coalesce(VocabState.fsrs_state["reps"].as_integer(), 0) == 0
+    )
+    used = await db.scalar(
+        select(func.count())
+        .select_from(VocabState)
+        .where(
+            VocabState.user_id == user_id,
+            or_(
+                pending_new,
+                VocabState.fsrs_state["introduced_on"].as_string() == day,
+                VocabState.fsrs_state["first_attempt_on"].as_string() == day,
+            ),
+        )
+    )
+    return max(0, daily - (used or 0))
+
+
+async def _unseen_words(db: AsyncSession, user_id: int, book_id: str, limit: int) -> list[Word]:
+    seen = select(VocabState.id).where(
+        VocabState.user_id == user_id, VocabState.word_id == Word.id
+    ).exists()
+    candidates = (
+        await db.execute(select(Word.id, Word.headword).where(Word.level == book_id, ~seen))
+    ).all()
+    selected = nsmallest(
+        limit,
+        candidates,
+        key=lambda row: (sha256(f"{user_id}:{row.headword}".encode()).digest(), row.id),
+    )
+    ids = [row.id for row in selected]
+    if not ids:
+        return []
+    words = {word.id: word for word in await db.scalars(select(Word).where(Word.id.in_(ids)))}
+    return [words[word_id] for word_id in ids if word_id in words]
 
 
 def _word_out(word: Word, state: VocabState) -> WordOut:
@@ -104,19 +170,10 @@ async def words_queue(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[WordOut]:
+    if not cursor:
+        await _lock_word_session(db, user.id)
+    limit = min(max(limit, 1), 100)
     now = datetime.now(timezone.utc)
-    state_count = await db.scalar(
-        select(func.count()).select_from(VocabState).where(VocabState.user_id == user.id)
-    )
-    if not state_count:
-        batch = max(limit, 20)
-        first_words = (await db.scalars(select(Word).order_by(Word.id).limit(batch))).all()
-        if first_words:
-            db.add_all(
-                VocabState(user_id=user.id, word_id=word.id, fsrs_state={}, lapses=0)
-                for word in first_words
-            )
-            await db.commit()
     stmt = apply_user_scope(
         select(VocabState, Word).join(Word, VocabState.word_id == Word.id),
         VocabState,
@@ -124,7 +181,26 @@ async def words_queue(
     ).where((VocabState.due_at.is_(None)) | (VocabState.due_at <= now))
     stmt = apply_cursor(stmt, VocabState, cursor, limit)
     rows = (await db.execute(stmt)).all()
-    return [_word_out(word, state) for state, word in rows]
+    result = [_word_out(word, state) for state, word in rows]
+    if cursor or len(result) == limit:
+        return result
+    english = _english_scope(await db.get(UserProfile, user.id))
+    day = now.astimezone(TZ).date().isoformat()
+    remaining = await _remaining_new_words(db, user.id, english, day)
+    if remaining:
+        words = await _unseen_words(
+            db, user.id, _current_word_book(english), min(remaining, limit - len(result))
+        )
+        if words:
+            states = [
+                VocabState(user_id=user.id, word_id=word.id, fsrs_state={"introduced_on": day}, lapses=0)
+                for word in words
+            ]
+            db.add_all(states)
+            result.extend(_word_out(word, state) for word, state in zip(words, states, strict=True))
+            await db.commit()
+            clear_today_cache(user.id)
+    return result
 
 
 @router.get("/words/books", response_model=list[WordBookOut])
@@ -133,10 +209,9 @@ async def word_books(
     db: AsyncSession = Depends(get_db),
 ) -> list[WordBookOut]:
     profile = await db.get(UserProfile, user.id)
-    scopes = (profile.subject_scopes or {}) if profile else {}
-    current = (scopes.get("english") or {}).get("wordBook") or DEFAULT_WORD_BOOK
+    current = _current_word_book(_english_scope(profile))
     result: list[WordBookOut] = []
-    for book_id, name in WORD_BOOKS:
+    for book_id, name in WORD_BOOKS.items():
         count = await db.scalar(
             select(func.count()).select_from(Word).where(Word.level == book_id)
         )
@@ -157,12 +232,15 @@ async def update_word_book(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> WordBookUpdateOut:
+    if payload.book_id not in WORD_BOOKS:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="invalid_word_book")
+    await _lock_word_session(db, user.id)
     profile = await db.get(UserProfile, user.id)
     if profile is None:
         profile = UserProfile(user_id=user.id)
         db.add(profile)
     scopes = dict(profile.subject_scopes or {})
-    english = dict(scopes.get("english") or {})
+    english = dict(_english_scope(profile))
     english["wordBook"] = payload.book_id
     if payload.daily_new_words is not None:
         english["dailyNewWords"] = payload.daily_new_words
@@ -182,18 +260,25 @@ async def word_attempt(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> WordAttemptOut:
+    await _lock_word_session(db, user.id)
     word = await db.get(Word, payload.word_id)
     if word is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="word_not_found")
     stmt = apply_user_scope(select(VocabState), VocabState, user).where(VocabState.word_id == word.id)
     state = (await db.execute(stmt)).scalar_one_or_none()
     now = datetime.now(timezone.utc)
+    day = now.astimezone(TZ).date().isoformat()
     if state is None:
+        english = _english_scope(await db.get(UserProfile, user.id))
+        if not await _remaining_new_words(db, user.id, english, day):
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="daily_new_word_limit")
         state = VocabState(user_id=user.id, word_id=word.id, fsrs_state={}, lapses=0)
         db.add(state)
     # 简单间隔重复策略（非 FSRS）：答对按 2^reps 天递增（上限 60 天），答错次日重访。
     # 历史字段名 fsrs_state 沿用数据库列名，仅存放调度计数，不代表 FSRS 算法。
     sched = dict(state.fsrs_state or {})
+    if not sched.get("reps"):
+        sched["first_attempt_on"] = day
     sched["reps"] = int(sched.get("reps", 0)) + 1
     if payload.stage is not None:
         sched["stage"] = payload.stage

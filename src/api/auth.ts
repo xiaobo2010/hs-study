@@ -3,6 +3,14 @@ import { ApiError, requestJson } from './client'
 import { useMock } from '@/lib/mode'
 import type { SessionUser } from '@/types/admin'
 
+export const authentikAccountUrl = import.meta.env.VITE_AUTHENTIK_ACCOUNT_URL?.trim() || '/outpost.goauthentik.io/'
+export const authentikLogoutUrl = '/outpost.goauthentik.io/sign_out?next=/'
+
+export async function logoutSession(): Promise<void> {
+  if (useMock) return
+  await requestJson('/api/v1/auth/logout', { method: 'POST' })
+}
+
 interface SessionResponseBody {
   user?: {
     id?: unknown

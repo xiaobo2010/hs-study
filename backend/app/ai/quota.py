@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -202,29 +205,40 @@ async def snapshot(db: AsyncSession, user_id: int, plan: str | None) -> dict:
 
 
 async def set_user_limit(
-    db: AsyncSession, user_id: int, limit_count: object, plan: str = "free"
+    db: AsyncSession, user_id: int, limit_count: object, plan: str = "free", *,
+    audit: Callable[[dict, dict], None] | None = None,
 ) -> dict:
     target = check_limit(limit_count)
     period = period_now()
-    await _ensure_row(db, user_id, period, KIND, default_limit_for(plan))
-    await db.execute(
-        update(AiQuota)
-        .where(AiQuota.user_id == user_id, AiQuota.period == period, AiQuota.kind == KIND)
-        .values(limit_count=target)
-    )
-    await db.commit()
-    row = await _get_row(db, user_id, period)
-    return {"period": period, "kind": KIND, "used": row.used, "limit": row.limit_count}
+    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+    await db.execute(insert(AiQuota).values(
+        user_id=user_id, period=period, kind=KIND, used=0, limit_count=default_limit_for(plan),
+    ).on_conflict_do_nothing(index_elements=["user_id", "period", "kind"]))
+    return await _change_monthly(db, user_id, period, plan, {"limit_count": target}, audit)
 
 
-async def reset_used(db: AsyncSession, user_id: int, plan: str = "free") -> dict:
-    period = period_now()
-    await db.execute(
-        update(AiQuota)
-        .where(AiQuota.user_id == user_id, AiQuota.period == period, AiQuota.kind == KIND)
-        .values(used=0)
+async def _change_monthly(db, user_id, period, plan, values, audit) -> dict:
+    conditions = (AiQuota.user_id == user_id, AiQuota.period == period, AiQuota.kind == KIND)
+    if db.get_bind().dialect.name == "sqlite":
+        await db.execute(update(AiQuota).where(*conditions).where(False).values(used=AiQuota.used))
+    row = await db.scalar(
+        select(AiQuota).where(*conditions).with_for_update().execution_options(populate_existing=True)
     )
-    await db.commit()
-    row = await _get_row(db, user_id, period)
     used, limit, _ = _state(row, plan)
-    return {"period": period, "kind": KIND, "used": used, "limit": limit}
+    before = {"period": period, "kind": KIND, "used": used, "limit": limit}
+    after = before.copy()
+    if row is not None:
+        for key, value in values.items():
+            setattr(row, key, value)
+        after.update(used=row.used, limit=row.limit_count if "limit_count" in values or plan != "owner" else 0)
+    if audit is not None:
+        audit(before, after)
+    await db.commit()
+    return after
+
+
+async def reset_used(
+    db: AsyncSession, user_id: int, plan: str = "free", *,
+    audit: Callable[[dict, dict], None] | None = None,
+) -> dict:
+    return await _change_monthly(db, user_id, period_now(), plan, {"used": 0}, audit)

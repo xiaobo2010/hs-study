@@ -1,3 +1,4 @@
+from app.models.admin_audit import AdminAuditLog
 from app.models.asset import Asset
 from app.models.asset_blob import AssetBlob
 from app.models.coach import CoachMessage, CoachSession
@@ -21,6 +22,7 @@ from app.models.user import User
 from app.models.writing import WritingFeedback, WritingMaterial, WritingVersion, WritingWork
 
 __all__ = [
+    "AdminAuditLog",
     "Attempt",
     "Asset",
     "AssetBlob",

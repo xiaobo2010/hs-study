@@ -1,27 +1,35 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { Bot, ChartColumnBig, ClipboardCheck, Ticket, UsersRound } from 'lucide-vue-next'
-import type { Component } from 'vue'
+import { ArrowLeft, Bot, ChartColumnBig, ClipboardCheck, LibraryBig, ScrollText, Ticket, UsersRound } from 'lucide-vue-next'
+import { AppSidebar, type NavGroup } from 'xiaobo-ui'
+import AccountMenu from '@/components/AccountMenu.vue'
 import AdminToasts from '@/components/admin/AdminToasts.vue'
 import { useMock } from '@/lib/mode'
-
-interface AdminNavItem {
-  to: string
-  title: string
-  icon: Component
-}
+import { useUiStore } from '@/stores/ui'
+import { useUserStore } from '@/stores/user'
 
 const route = useRoute()
+const ui = useUiStore()
+const user = useUserStore()
 
-const demoMode = useMock
-
-const navItems: AdminNavItem[] = [
+const navItems: NavGroup['items'] = [
   { to: '/admin/users', title: '用户', icon: UsersRound },
   { to: '/admin/redeem-codes', title: '兑换码', icon: Ticket },
   { to: '/admin/usage', title: '用量', icon: ChartColumnBig },
   { to: '/admin/content', title: '审核', icon: ClipboardCheck },
   { to: '/admin/ai-service', title: 'AI 服务', icon: Bot },
+  { to: '/admin/resources', title: '公共资源库', icon: LibraryBig },
+  { to: '/admin/audit', title: '审计日志', icon: ScrollText },
 ]
+
+const navGroups: NavGroup[] = [{ label: '管理导航', key: 'brand', items: navItems }]
+
+onMounted(() => {
+  if (!useMock && !user.serverProfile) {
+    void user.loadProfile().catch((err) => console.error('[admin layout] 档案加载失败:', err))
+  }
+})
 
 function isActive(to: string) {
   return route.path === to || route.path.startsWith(`${to}/`)
@@ -29,64 +37,45 @@ function isActive(to: string) {
 </script>
 
 <template>
-  <div class="min-h-screen bg-paper">
-    <aside class="fixed inset-y-0 left-0 z-40 hidden w-60 flex-col border-r border-line bg-paper md:flex">
-      <div class="flex items-center gap-2.5 px-5 pb-3 pt-6">
-        <span class="grid h-9 w-9 place-items-center rounded-xl bg-brand/10 font-display text-lg font-medium text-brand">拾</span>
-        <div>
-          <p class="font-display text-lg font-medium text-ink">拾级</p>
-          <p class="text-2xs text-ink-faint">运营台</p>
-        </div>
-      </div>
-      <div v-if="demoMode" class="px-5 pb-4">
-        <span class="inline-flex items-center gap-1.5 rounded-full border border-warn/30 bg-warn/[0.07] px-2.5 py-1 text-2xs font-medium text-warn">
-          <span class="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden="true" />
-          演示模式 · 数据为模拟
-        </span>
-      </div>
-      <nav class="flex-1 space-y-0.5 overflow-y-auto px-3 pt-2" aria-label="管理导航">
+  <div class="shell-layout min-h-screen bg-paper" :data-sidebar-collapsed="ui.sidebarCollapsed">
+    <AppSidebar
+      class="shell-sidebar fixed inset-y-0 left-0 z-40 hidden flex-col md:flex"
+      :groups="navGroups"
+      :collapsed="ui.sidebarCollapsed"
+      brand-to="/admin"
+      tagline="运营台"
+      nav-label="管理导航"
+      @toggle="ui.toggleSidebar()"
+    >
+      <template #footer>
         <RouterLink
-          v-for="item in navItems"
-          :key="item.to"
-          :to="item.to"
-          :aria-current="isActive(item.to) ? 'page' : undefined"
-          class="flex min-h-10 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors"
-          :class="
-            isActive(item.to)
-              ? 'bg-ink/[0.07] font-medium text-ink'
-              : 'text-ink-soft hover:bg-ink/[0.04] hover:text-ink'
-          "
+          to="/"
+          class="flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm text-ink-soft transition-colors hover:bg-surface hover:text-ink"
+          :class="ui.sidebarCollapsed ? 'justify-center' : ''"
+          :aria-label="ui.sidebarCollapsed ? '返回学生端' : undefined"
+          :title="ui.sidebarCollapsed ? '返回学生端' : undefined"
         >
-          <span
-            class="h-1 w-3 rounded-full"
-            :class="isActive(item.to) ? 'bg-ink' : 'bg-transparent'"
-            aria-hidden="true"
-          />
-          <component :is="item.icon" class="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{{ item.title }}</span>
+          <ArrowLeft class="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+          <span v-if="!ui.sidebarCollapsed" class="truncate">返回学生端</span>
         </RouterLink>
-      </nav>
-      <div class="border-t border-line px-5 py-3.5">
-        <RouterLink to="/" class="btn-ghost min-h-11 w-full">返回学生端</RouterLink>
-      </div>
-    </aside>
+      </template>
+    </AppSidebar>
 
-    <header class="sticky top-0 z-30 border-b border-line bg-paper md:hidden">
-      <div class="flex h-14 items-center gap-2.5 px-4">
-        <span class="grid h-7 w-7 place-items-center rounded-lg bg-brand/10 font-display text-sm font-medium text-brand">拾</span>
-        <p class="font-display text-base font-medium text-ink">拾级 · 运营台</p>
-        <span
-          v-if="demoMode"
-          class="ml-auto inline-flex items-center gap-1.5 rounded-full border border-warn/30 bg-warn/[0.07] px-2 py-0.5 text-2xs font-medium text-warn"
-        >
-          <span class="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden="true" />
-          演示模式
+    <header class="shell-content sticky top-0 z-20 border-b border-line bg-paper">
+      <div class="shell-header mx-auto flex max-w-[96rem] items-center gap-2.5 px-4 md:px-8">
+        <div class="flex min-w-0 items-center gap-2.5">
+          <span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/10 font-display text-sm font-medium text-brand md:hidden" aria-hidden="true">拾</span>
+          <p class="truncate font-display text-base font-medium text-ink"><span class="md:hidden">拾级 · </span>运营台</p>
+        </div>
+        <span v-if="useMock" class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-warn/30 bg-warn/[0.07] px-2 py-0.5 text-2xs font-medium text-warn">
+          <span class="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden="true" />演示模式
         </span>
+        <AccountMenu class="ml-auto" />
       </div>
     </header>
 
-    <main class="md:pl-60">
-      <div class="mx-auto max-w-7xl px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">
+    <main class="shell-content">
+      <div class="mx-auto max-w-[96rem] px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">
         <RouterView v-slot="{ Component }">
           <Transition name="fade-slide" mode="out-in">
             <component :is="Component" />
@@ -96,17 +85,17 @@ function isActive(to: string) {
     </main>
 
     <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface md:hidden" aria-label="管理导航">
-      <div class="grid grid-cols-5 pb-[env(safe-area-inset-bottom)]">
+      <div class="grid grid-cols-7 pb-[env(safe-area-inset-bottom)]">
         <RouterLink
           v-for="item in navItems"
           :key="item.to"
           :to="item.to"
           :aria-current="isActive(item.to) ? 'page' : undefined"
-          class="flex min-h-[56px] flex-col items-center justify-center gap-1 text-2xs transition-colors"
+          class="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-center text-2xs transition-colors"
           :class="isActive(item.to) ? 'font-medium text-ink' : 'text-ink-faint'"
         >
           <component :is="item.icon" class="h-5 w-5" aria-hidden="true" />
-          <span>{{ item.title }}</span>
+          <span class="flex min-h-8 items-center [text-wrap:balance] leading-4">{{ item.title }}</span>
         </RouterLink>
       </div>
     </nav>

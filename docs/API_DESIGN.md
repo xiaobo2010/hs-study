@@ -270,6 +270,30 @@ OCR 上游双通道（`AI_OCR_MODE=auto|vision|tencent`）：auto 下有 vision�
 
 码格式 `STAIRS-XXXXXXXX-XXXXXXXX`（DB 只存 sha256 + hint）；列表分页统一 `{items, nextCursor}` 包络。
 
+#### 管理审计与公共资源库
+
+以下路径均在 `/api/v1` 下，要求 owner。列表按 `id` 倒序，`limit` 默认 20，范围 1–100。下一页传上次的 `nextCursor`，返回 `null` 表示结束。
+
+| 资源路径 | GET 列表及导出筛选 | GET `/{id}` 详情 | PATCH `/{id}` 可编辑字段 |
+|---|---|---|---|
+| `/admin/library` | `subject`、`kind`、`verification`（`pending`、`verified`、`failed`）、`q`（sourceKey 或题干、答案、解析中的文字） | 全学科 `ContentItem`，含 `id`、`subject`、`kind`、`sourceType`、`sourceKey`、`stem`、`answer`、`explanation`、`difficulty`、`knowledgePointIds`、`verificationStatus`、`createdBy`、`createdAt`、`updatedAt`、`version`。列表省略 `answer`、`explanation` | `stem`、`answer`、`explanation`、`difficulty`（整数 1–3）、`knowledgePointIds`、`verificationStatus`，必传 `expectedVersion`。成功版本加一，版本冲突 409 `library_version_conflict` |
+| `/admin/words` | `level`、`q`（词头、音标） | `id`、`headword`、`phonetic`、`definitions`（对象数组）、`example`（对象）、`collocations`（字符串数组）、`confusions`（字符串或对象数组）、`level` | 除 `id` 外的详情字段 |
+| `/admin/knowledge-points` | `subject`、`q`（编码、名称、描述） | `id`、`code`、`subject`、`name`、`description`、`parentId`、`parentCode` | `name`、`description`、`parentCode`。`parentCode: null` 解除父级。父级不存在或成环返回 409 |
+
+PATCH 成功返回详情，字段未提供时保留当前值，无变更返回 422 `library_empty_diff`。学生私有 `WritingMaterial` 由既有 `/admin/content` 审核端点处理。
+
+三类资源均提供 `GET /export` 和 `POST /import`，路径接在表中资源路径后面。
+
+- `GET /export` 支持表中同样的筛选，省略筛选即导出全部。响应为 JSON 附件 `{items: [...]}`，按 `id` 升序返回完整结果，最大 32 MiB，超限返回 413 `resource_export_too_large`。导出审计仅记录行数与是否筛选。
+- `POST /import` 接收 `{items: [...], dryRun?: boolean}`，预演默认开启。每批最多 500 行，返回 `{created, updated, skipped, errors}`。单行字段错误返回 422，批内冲突与关联失配返回 409。错误按 `index` 指向输入数组的零基位置，发生错误时整批无写入。未知字段、类型、长度与 JSON 大小会校验。单个 JSON 字段最多 64 KiB、深度最多 20。
+- `library` 必填 `sourceKey`、`subject`、`kind`、`stem` 和 `answer`，后两项值可为 `null`。按 `(subject, kind, sourceKey)` 更新，兼容源键为空的旧记录，情境题使用 `stem.question_id`，其他类型使用 `stem.title`。导出为旧记录生成可回配的 `sourceKey`。`id`、`version`、`sourceType`、`createdBy` 与时间戳仅为导出信息，导入时由目标数据库管理。跨库导入时 `knowledgePointIds` 使用目标库 ID。
+- `words` 按 `headword` 精确匹配，`knowledge-points` 按 `code` 匹配，知识点导入必填 `code`、`subject`、`name`，已有项的 `subject` 保持不变。父级用 `parentCode` 表达，支持父级先在数据库存在或与子级同批提交，跨批恢复时先导入父级。导出所带 `id`、`parentId` 为只读元数据。
+- 情境题 `stem.title` 指向同学科默写篇目，`stem.hint` 须含篇目和 `________`，`answer.text` 归一化后须出现在对应 `dictation.answer.text`。编辑默写原文或标题会复查受影响的情境题。导入对整批最终状态执行校验。
+
+`GET /admin/audit-logs` 支持 `actorId`、`action`、`targetType`、`targetId`、`from`、`to`、`cursor`、`limit`，时间范围为含边界的 ISO 8601。响应 `{items, nextCursor}`，每项含 `id`、`actorUserId`、`actorUsername`、`actorRole`、`action`、`targetType`、`targetId`（字符串）、`before`、`after`、`requestId`、`createdAt`。同一导入批的日志共享 `requestId`。
+
+审计动作包括 `library.patch/import/export`、`word.patch/import/export`、`knowledge_point.patch/import/export`、`quota.limit`、`quota.reset`、`plan.set`、`redeem_code.create`、`redeem_code.patch`、`content.verify`、`storage.gc`。导入预演、无变更行和审计读取不写日志。`/admin/ai` 的配置写入审计留待后续批次。
+
 ## 12.2 Premium 特权（个人空间与套餐矩阵，详见 ACCOUNT_FUEL.md §3.8）
 
 | 端点 | 方法/权限 | 契约 |

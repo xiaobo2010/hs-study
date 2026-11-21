@@ -8,8 +8,7 @@ defineProps<{ items: MobileNavItem[] }>()
 const route = useRoute()
 
 function isActive(to: string) {
-  if (to === '/') return route.path === '/'
-  return route.path.startsWith(to)
+  return route.path === to || (to !== '/' && route.path.startsWith(`${to}/`))
 }
 </script>
 
@@ -20,6 +19,7 @@ function isActive(to: string) {
         v-for="item in items"
         :key="item.to"
         :to="item.to"
+        :aria-current="isActive(item.to) ? 'page' : undefined"
         class="relative flex min-h-[64px] flex-col items-center justify-center gap-1 text-[13px] transition-colors"
         :class="isActive(item.to) ? [subjectText[item.key], 'font-medium'] : 'text-ink-faint'"
       >
@@ -28,7 +28,7 @@ function isActive(to: string) {
           class="absolute top-0 h-0.5 w-7 rounded-full"
           :class="item.key === 'brand' ? 'bg-brand' : item.key === 'chinese' ? 'bg-chinese' : item.key === 'math' ? 'bg-math' : 'bg-english'"
         />
-        <component :is="item.icon" class="h-5 w-5" :stroke-width="1.7" />
+        <component :is="item.icon" class="h-5 w-5" :stroke-width="1.7" aria-hidden="true" />
         <span>{{ item.title }}</span>
       </RouterLink>
     </div>
