@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { requestJson } from './client'
+import { useMock } from '@/lib/mode'
 import type {
   AdminContentItem,
   AdminContentItemType,
@@ -13,7 +14,6 @@ import type {
   PlanKey,
 } from '@/types/admin'
 
-const useMock = import.meta.env.VITE_USE_MOCK !== 'false'
 const BASE = '/api/v1/admin'
 const JSON_HEADERS = { 'Content-Type': 'application/json' }
 

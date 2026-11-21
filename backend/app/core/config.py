@@ -6,12 +6,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_port: int = 8310
     database_url: str = "sqlite+aiosqlite:///./hs_study.db"
-    schema_auto_create: bool = True
+    schema_auto_create: bool = False
     redis_url: str = ""
-    trusted_header: bool = True
+    trusted_header: bool = False
     session_ttl_seconds: int = 604800
     cookie_name: str = "sid"
-    cookie_secure: bool = False
+    cookie_secure: bool = True
     session_cookie_path: str = "/"
     storage_dir: str = "data/uploads"
     tencent_ocr_secret_id: str = ""
