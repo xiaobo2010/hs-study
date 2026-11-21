@@ -32,6 +32,7 @@ from app.schemas.math import (
     VariantOut,
 )
 from app.schemas.note import MathNoteCreate, MathNoteOut, MathNoteUpdate, to_math_note_out
+from app.services.math_answers import answers_equivalent
 from app.services.memory_chunking import ChunkingError, chunk_memory
 from app.services.memory_sync import (
     delete_source_memory,
@@ -92,6 +93,7 @@ async def generate_variant(
             ContentItem.id == payload.source_item_id,
             ContentItem.subject == "math",
             ContentItem.kind == "exercise",
+            or_(ContentItem.created_by == user.id, ContentItem.created_by.is_(None)),
         )
     )
     if source is None:
@@ -136,6 +138,7 @@ async def list_variants(
         ContentItem.kind == "exercise",
         ContentItem.source_type == "ai_generated",
         ContentItem.verification_status != "failed",
+        or_(ContentItem.created_by == user.id, ContentItem.created_by.is_(None)),
     )
     if source_item_id is None:
         items = (await db.execute(apply_cursor(stmt, ContentItem, cursor, limit))).scalars().all()
@@ -271,10 +274,7 @@ async def attempt_mistake(
         expected = item.answer.get("text")
         if expected is None:
             expected = item.answer.get("index")
-    if isinstance(expected, str):
-        correct = expected.strip() == payload.answer.strip()
-    else:
-        correct = expected == payload.answer
+    correct = answers_equivalent(expected, payload.answer)
     attempt = Attempt(
         user_id=user.id,
         content_item_id=source.content_item_id,
@@ -363,10 +363,7 @@ async def attempt_variant(
         expected = item.answer.get("text")
         if expected is None:
             expected = item.answer.get("index")
-    if isinstance(expected, str):
-        correct = expected.strip() == payload.answer.strip()
-    else:
-        correct = expected == payload.answer
+    correct = answers_equivalent(expected, payload.answer)
     attempt = Attempt(
         user_id=user.id,
         content_item_id=item.id,

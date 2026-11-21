@@ -140,8 +140,6 @@ async def _collect_text(db: AsyncSession, principal: Principal, params: dict) ->
 @register("math.diagnose")
 async def diagnose(db: AsyncSession, job: Job) -> dict[str, Any]:
     ai = ai_settings()
-    if not ai.upstream_api_key:
-        raise WorkerError("AI_NO_PROVIDER", "ai upstream not configured")
     user = await db.scalar(select(User).where(User.id == job.user_id))
     if user is None:
         raise WorkerError("user_missing", "job owner not found")
@@ -273,8 +271,6 @@ class _Variant(BaseModel):
 @register("math.variant_generate")
 async def variant_generate(db: AsyncSession, job: Job) -> dict[str, Any]:
     ai = ai_settings()
-    if not ai.upstream_api_key:
-        raise WorkerError("AI_NO_PROVIDER", "ai upstream not configured")
     user = await db.scalar(select(User).where(User.id == job.user_id))
     if user is None:
         raise WorkerError("user_missing", "job owner not found")
@@ -287,8 +283,15 @@ async def variant_generate(db: AsyncSession, job: Job) -> dict[str, Any]:
         source_id = int(raw_source_id)
     except (TypeError, ValueError):
         raise WorkerError("content_not_found", "source item not found") from None
-    source = await db.scalar(select(ContentItem).where(ContentItem.id == source_id))
-    if source is None or source.subject != "math" or source.kind != "exercise":
+    source = await db.scalar(
+        select(ContentItem).where(
+            ContentItem.id == source_id,
+            ContentItem.subject == "math",
+            ContentItem.kind == "exercise",
+            (ContentItem.created_by == job.user_id) | ContentItem.created_by.is_(None),
+        )
+    )
+    if source is None:
         raise WorkerError("content_not_found", "source item not found")
 
     source_stem = source.stem or {}
