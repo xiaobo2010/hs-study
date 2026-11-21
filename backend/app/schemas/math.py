@@ -1,6 +1,42 @@
+from datetime import date as CalendarDate
 from datetime import datetime
+from typing import Annotated
+
+from pydantic import Field, StringConstraints, field_validator
 
 from app.schemas.common import APIModel
+
+
+class DailyProblemOut(APIModel):
+    id: int
+    title: str
+    stem: str
+
+
+class DailyOut(APIModel):
+    date: CalendarDate
+    problem: DailyProblemOut | None
+
+
+class DailyAttemptIn(APIModel):
+    date: CalendarDate
+    problem_id: int = Field(gt=0, strict=True)
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def parse_calendar_date(cls, value: object) -> CalendarDate:
+        if isinstance(value, str):
+            parsed = CalendarDate.fromisoformat(value)
+            if parsed.isoformat() == value:
+                return parsed
+        raise ValueError("expected YYYY-MM-DD")
+
+
+class DailyAttemptOut(APIModel):
+    correct: bool
+    expected_answer: str
+    explanation: str | None
 
 
 class DiagnoseIn(APIModel):

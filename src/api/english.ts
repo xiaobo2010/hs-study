@@ -1,4 +1,5 @@
 import { ApiError, delay, requestJson } from './client'
+import { invalidateTodayBundle } from './today'
 import { useMock } from '@/lib/mode'
 import { continuationTask, letterTask, practiceSet, words } from '@/mock/english'
 import type { JobAcceptedWire } from '@/lib/job'
@@ -53,7 +54,7 @@ export async function submitWordAttempt(input: WordAttemptInput): Promise<WordAt
   if (!Number.isInteger(wordId)) {
     throw new ApiError('bad_word_id', `单词 id 非法：${input.wordId}`, 0)
   }
-  return requestJson<WordAttemptResult>(WORDS_ATTEMPT_PATH, {
+  const result = await requestJson<WordAttemptResult>(WORDS_ATTEMPT_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -63,6 +64,8 @@ export async function submitWordAttempt(input: WordAttemptInput): Promise<WordAt
       ...(input.durationS !== undefined ? { durationS: input.durationS } : {}),
     }),
   })
+  invalidateTodayBundle()
+  return result
 }
 
 export async function fetchWordSession(): Promise<WordItem[]> {

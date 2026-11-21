@@ -1,6 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from '@/layouts/AppLayout.vue'
 import { useAuthStore } from '@/stores/auth'
+import { preloadableRoute } from './route-preload'
+
+const loadComposition = preloadableRoute(() => import('@/views/chinese/CompositionView.vue'))
+const loadEnglishWriting = preloadableRoute(() => import('@/views/english/WritingView.vue'))
 
 const router = createRouter({
   history: createWebHistory(),
@@ -59,72 +63,106 @@ const router = createRouter({
         {
           path: '',
           name: 'today',
-          component: () => import('@/views/TodayView.vue'),
+          component: preloadableRoute(() => import('@/views/TodayView.vue')),
         },
         {
           path: 'coach',
           name: 'coach',
-          component: () => import('@/views/CoachView.vue'),
+          component: preloadableRoute(() => import('@/views/CoachView.vue')),
         },
         {
           path: 'chinese/composition',
           name: 'chinese-composition',
-          component: () => import('@/views/chinese/CompositionView.vue'),
+          component: loadComposition,
+        },
+        {
+          path: 'chinese/composition/essay',
+          name: 'chinese-composition-essay',
+          component: loadComposition,
+          props: { mode: 'essay' },
+        },
+        {
+          path: 'chinese/composition/outline',
+          name: 'chinese-composition-outline',
+          component: loadComposition,
+          props: { mode: 'outline' },
         },
         {
           path: 'chinese/materials',
           name: 'chinese-materials',
-          component: () => import('@/views/chinese/MaterialsView.vue'),
+          component: preloadableRoute(() => import('@/views/chinese/MaterialsView.vue')),
+        },
+        {
+          path: 'chinese/materials/new',
+          name: 'chinese-material-create',
+          component: preloadableRoute(() => import('@/views/chinese/MaterialCreateView.vue')),
         },
         {
           path: 'chinese/dictation',
           name: 'chinese-dictation',
-          component: () => import('@/views/chinese/DictationView.vue'),
+          component: preloadableRoute(() => import('@/views/chinese/DictationView.vue')),
         },
         {
           path: 'math/diagnose',
           name: 'math-diagnose',
-          component: () => import('@/views/math/DiagnoseView.vue'),
+          component: preloadableRoute(() => import('@/views/math/DiagnoseView.vue')),
+        },
+        {
+          path: 'math/daily',
+          name: 'math-daily',
+          component: preloadableRoute(() => import('@/views/math/DailyMathView.vue')),
         },
         {
           path: 'math/variant',
           name: 'math-variant',
-          component: () => import('@/views/math/VariantView.vue'),
+          component: preloadableRoute(() => import('@/views/math/VariantView.vue')),
         },
         {
           path: 'math/mistakes',
           name: 'math-mistakes',
-          component: () => import('@/views/math/MistakesView.vue'),
+          component: preloadableRoute(() => import('@/views/math/MistakesView.vue')),
         },
         {
           path: 'english/words',
           name: 'english-words',
-          component: () => import('@/views/english/WordsView.vue'),
+          component: preloadableRoute(() => import('@/views/english/WordsView.vue')),
         },
         {
           path: 'english/practice',
           name: 'english-practice',
-          component: () => import('@/views/english/PracticeView.vue'),
+          component: preloadableRoute(() => import('@/views/english/PracticeView.vue')),
         },
         {
           path: 'english/writing',
           name: 'english-writing',
-          component: () => import('@/views/english/WritingView.vue'),
+          component: loadEnglishWriting,
+        },
+        {
+          path: 'english/writing/continuation',
+          name: 'english-writing-continuation',
+          component: loadEnglishWriting,
+          props: { mode: 'continuation' },
+        },
+        {
+          path: 'english/writing/letter',
+          name: 'english-writing-letter',
+          component: loadEnglishWriting,
+          props: { mode: 'letter' },
         },
         {
           path: 'profile',
           name: 'profile',
-          component: () => import('@/views/ProfileView.vue'),
+          component: preloadableRoute(() => import('@/views/ProfileView.vue')),
         },
         {
           path: 'account/redeem',
           name: 'account-redeem',
-          component: () => import('@/views/account/RedeemView.vue'),
+          component: preloadableRoute(() => import('@/views/account/RedeemView.vue')),
         },
         {
           path: 'account/plans',
           name: 'account-plans',
-          component: () => import('@/views/account/PlansView.vue'),
+          component: preloadableRoute(() => import('@/views/account/PlansView.vue')),
         },
         {
           path: ':pathMatch(.*)*',

@@ -1,7 +1,7 @@
 import { ApiError, delay, notWiredError, parseApiError, requestJson } from './client'
 import { fetchJob, pollJob, type JobAcceptedWire, type JobWire } from '@/lib/job'
 import { useMock } from '@/lib/mode'
-import { mathProblem, mistakes, variants } from '@/mock/math'
+import { mathProblem, mistakes, mockDailyProblem, variants } from '@/mock/math'
 import type { MathProblem, MistakeItem, MistakeStatus, VariantItem } from '@/mock/types'
 
 interface MistakeWire {
@@ -16,8 +16,66 @@ interface MistakeWire {
 
 const MISTAKES_PATH = '/api/v1/math/mistakes'
 const DIAGNOSE_PATH = '/api/v1/math/diagnose'
+const DAILY_PATH = '/api/v1/math/daily'
 const VARIANTS_PATH = '/api/v1/math/variants'
 const ASSETS_PATH = '/api/v1/assets'
+
+export interface DailyMathProblem {
+  id: number
+  title: string
+  stem: string
+}
+
+export interface DailyMath {
+  date: string
+  problem: DailyMathProblem | null
+}
+
+export interface DailyMathAttempt {
+  date: string
+  problemId: number
+  answer: string
+}
+
+export interface DailyMathResult {
+  correct: boolean
+  expectedAnswer: string
+  explanation: string | null
+}
+
+const dailyDateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
+
+export function currentDailyDate(): string {
+  return dailyDateFormat.format(new Date())
+}
+
+export async function fetchDailyMath(): Promise<DailyMath> {
+  if (useMock) {
+    await delay()
+    const date = currentDailyDate()
+    const { id, title, stem } = mockDailyProblem(date)
+    return { date, problem: { id, title, stem } }
+  }
+  return requestJson<DailyMath>(DAILY_PATH)
+}
+
+export async function attemptDailyMath(input: DailyMathAttempt): Promise<DailyMathResult> {
+  if (useMock) {
+    await delay()
+    const date = currentDailyDate()
+    const { id, expectedAnswer, explanation } = mockDailyProblem(date)
+    if (date !== input.date) throw new ApiError('math_daily_date_mismatch', '每日挑战已换题', 409)
+    if (id !== input.problemId) throw new ApiError('math_daily_problem_not_found', '题目已更新', 404)
+    const answer = input.answer.normalize('NFKC').trim()
+    const correct = answer !== '' && Number(answer) === Number(expectedAnswer)
+    return { correct, expectedAnswer, explanation }
+  }
+  return requestJson<DailyMathResult>(`${DAILY_PATH}/attempt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
+}
 
 export async function recognizeProblem(): Promise<MathProblem> {
   if (useMock) {

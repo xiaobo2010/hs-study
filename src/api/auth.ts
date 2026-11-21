@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { ApiError, requestJson } from './client'
+import { invalidateTodayBundle } from './today'
 import { useMock } from '@/lib/mode'
 import type { SessionUser } from '@/types/admin'
 
@@ -7,8 +8,8 @@ export const authentikAccountUrl = import.meta.env.VITE_AUTHENTIK_ACCOUNT_URL?.t
 export const authentikLogoutUrl = '/outpost.goauthentik.io/sign_out?next=/'
 
 export async function logoutSession(): Promise<void> {
-  if (useMock) return
-  await requestJson('/api/v1/auth/logout', { method: 'POST' })
+  if (!useMock) await requestJson('/api/v1/auth/logout', { method: 'POST' })
+  invalidateTodayBundle()
 }
 
 interface SessionResponseBody {

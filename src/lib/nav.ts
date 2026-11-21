@@ -2,6 +2,7 @@ import {
   BookMarked,
   BookOpen,
   Camera,
+  CalendarDays,
   FileText,
   GraduationCap,
   Languages,
@@ -33,7 +34,7 @@ export const navGroups: NavGroup[] = [
     key: 'chinese',
     items: [
       { to: '/chinese/composition', title: '作文辅导工作台', icon: PenLine },
-      { to: '/chinese/materials', title: '素材库', icon: BookMarked },
+      { to: '/chinese/materials', title: '我的素材', icon: BookMarked },
       { to: '/chinese/dictation', title: '理解性默写', icon: ScrollText },
     ],
   },
@@ -41,6 +42,7 @@ export const navGroups: NavGroup[] = [
     label: '数学',
     key: 'math',
     items: [
+      { to: '/math/daily', title: '每日一题', icon: CalendarDays },
       { to: '/math/diagnose', title: '拍题诊断与讲解', icon: Camera },
       { to: '/math/variant', title: '变式训练', icon: Repeat },
       { to: '/math/mistakes', title: '错题本', icon: NotebookPen },

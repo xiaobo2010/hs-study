@@ -9,13 +9,20 @@ export const demoMode = useMock
 const pageTitles: Record<string, string> = {
   today: '每日任务',
   'chinese-composition': '作文辅导工作台',
+  'chinese-composition-essay': '作文批改',
+  'chinese-composition-outline': '大纲练习',
+  'chinese-materials': '我的素材',
+  'chinese-material-create': '录入素材',
   'chinese-dictation': '理解性默写',
   'math-diagnose': '拍题诊断与讲解',
+  'math-daily': '每日一题',
   'math-variant': '变式训练',
   'math-mistakes': '错题本',
   'english-words': '背单词',
   'english-practice': '出题训练',
   'english-writing': '读后续写与应用文',
+  'english-writing-continuation': '读后续写',
+  'english-writing-letter': '应用文',
   profile: '学习档案',
 }
 

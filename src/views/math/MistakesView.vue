@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { AlertTriangle, CheckCircle2, CircleDashed, NotebookPen } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, CircleDashed, NotebookPen, RefreshCw } from 'lucide-vue-next'
 import type { MistakeItem, MistakeStatus } from '@/mock/types'
 import { ApiError } from '@/api/client'
 import { fetchMistakes, masteredMistake, type MistakeFilters } from '@/api/math'
@@ -22,6 +22,7 @@ const markingId = ref<string | null>(null)
 
 const knowledgeOptions = ref<string[]>([])
 const errorTypeOptions = ref<string[]>([])
+let loadSequence = 0
 
 function toApiError(error: unknown, code: string, message: string): ApiError {
   return error instanceof ApiError ? error : new ApiError(code, message, 0)
@@ -39,6 +40,8 @@ function absorbOptions(items: MistakeItem[]) {
 }
 
 async function reload() {
+  const sequence = ++loadSequence
+  loading.value = true
   loadError.value = null
   try {
     const filters: MistakeFilters = {}
@@ -48,16 +51,18 @@ async function reload() {
       if (status.value !== 'all') filters.status = status.value
     }
     const items = await fetchMistakes(filters)
+    if (sequence !== loadSequence) return
     list.value = items
     if (!useMock) absorbOptions(items)
   } catch (error) {
-    loadError.value = toApiError(error, 'mistakes_load_failed', '错题加载失败')
+    if (sequence === loadSequence) loadError.value = toApiError(error, 'mistakes_load_failed', '错题加载失败')
+  } finally {
+    if (sequence === loadSequence) loading.value = false
   }
 }
 
-onMounted(async () => {
-  await reload()
-  loading.value = false
+onMounted(() => {
+  void reload()
 })
 
 if (!useMock) {
@@ -137,18 +142,18 @@ async function markMastered(id: string) {
       accent="math"
     />
 
-    <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint">正在加载错题…</div>
-
-    <template v-else>
+    <div>
       <div
         v-if="loadError"
         class="card mb-4 rounded-xl border-l-2 border-danger bg-danger/[0.04] p-3.5"
+        role="alert"
       >
         <div class="flex items-center gap-1.5">
           <AlertTriangle class="h-4 w-4 text-danger" />
           <p class="text-xs font-medium text-danger">{{ loadError.code }}</p>
         </div>
         <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ loadError.message }}</p>
+        <button type="button" class="btn-ghost mt-3" @click="reload"><RefreshCw class="h-4 w-4" />重新加载</button>
       </div>
 
       <div v-if="masteredNote" class="card mb-4 rounded-xl border-l-2 border-success bg-success/[0.04] p-3.5">
@@ -167,6 +172,7 @@ async function markMastered(id: string) {
             :key="k"
             class="chip border"
             :class="knowledge === k ? 'border-math/40 bg-math/[0.06] text-math' : 'border-line text-ink-faint hover:text-ink'"
+            :aria-pressed="knowledge === k"
             @click="knowledge = k"
           >{{ k === 'all' ? '全部' : k }}</button>
         </div>
@@ -177,6 +183,7 @@ async function markMastered(id: string) {
             :key="t"
             class="chip border"
             :class="errorType === t ? 'border-math/40 bg-math/[0.06] text-math' : 'border-line text-ink-faint hover:text-ink'"
+            :aria-pressed="errorType === t"
             @click="errorType = t"
           >{{ t === 'all' ? '全部' : t }}</button>
         </div>
@@ -187,22 +194,24 @@ async function markMastered(id: string) {
             :key="s.key"
             class="chip border"
             :class="status === s.key ? 'border-math/40 bg-math/[0.06] text-math' : 'border-line text-ink-faint hover:text-ink'"
+            :aria-pressed="status === s.key"
             @click="status = s.key"
           >{{ s.label }}</button>
         </div>
       </div>
 
-      <p class="mb-3 text-xs text-ink-faint">共 {{ filtered.length }} 道错题</p>
+      <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint" role="status">正在加载错题…</div>
+      <p v-else-if="!loadError" class="mb-3 text-xs text-ink-faint">共 {{ filtered.length }} 道错题</p>
 
-      <div v-if="filtered.length === 0" class="card grid place-items-center p-10 text-center">
+      <div v-if="!loading && !loadError && filtered.length === 0" class="card grid place-items-center p-8 text-center sm:p-10">
         <NotebookPen class="h-8 w-8 text-ink-faint/60" />
-        <p class="mt-3 text-sm text-ink-soft">这个组合下暂无错题，换个筛选条件看看。</p>
+        <p class="mt-3 text-sm text-ink-soft">{{ knowledge === 'all' && errorType === 'all' && status === 'all' ? '暂时还没有错题。' : '当前筛选条件下没有错题。' }}</p>
       </div>
 
-      <div v-else class="space-y-3">
+      <div v-else-if="!loading && !loadError" class="space-y-3">
         <div v-for="m in filtered" :key="m.id" class="card p-4 md:p-5">
-          <div class="flex items-start justify-between gap-3">
-            <p class="line-clamp-2 text-[17px] leading-8 text-ink">{{ m.stem }}</p>
+          <div class="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
+            <p class="min-w-0 whitespace-pre-wrap break-words text-[17px] leading-8 text-ink">{{ m.stem }}</p>
             <span class="chip shrink-0" :class="statusMeta[m.status].cls">{{ statusMeta[m.status].label }}</span>
           </div>
           <div class="mt-2.5 flex flex-wrap items-center gap-2">
@@ -235,6 +244,6 @@ async function markMastered(id: string) {
           </div>
         </div>
       </div>
-    </template>
+    </div>
   </div>
 </template>

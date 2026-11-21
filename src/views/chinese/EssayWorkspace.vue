@@ -1,0 +1,158 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { BookMarked, FileText, Send } from 'lucide-vue-next'
+import { fetchEssayReview, submitEssayForReview } from '@/api/chinese'
+import EssayReview from '@/components/EssayReview.vue'
+import OcrInput from '@/components/OcrInput.vue'
+import { useMock } from '@/lib/mode'
+import type { CompositionTopic, EssayReviewData } from '@/mock/types'
+import CompositionTopicCard from './CompositionTopicCard.vue'
+import WritingHistory from './WritingHistory.vue'
+import WritingMasthead from './WritingMasthead.vue'
+import WritingMaterialPicker from './WritingMaterialPicker.vue'
+import { appendRecognizedText, useWritingLeaveGuard, writingErrorText } from './writingDraft'
+
+const route = useRoute()
+const history = computed(() => route.query.tab === 'history')
+const topic = ref<CompositionTopic | null>(null)
+const title = ref('')
+const text = ref('')
+const materialIds = ref<number[]>([])
+const review = ref<EssayReviewData | null>(null)
+const reviewing = ref(false)
+const reviewError = ref('')
+const workId = ref<number | null>(null)
+const versionId = ref<number | null>(null)
+
+const snapshot = () => JSON.stringify([title.value, text.value, materialIds.value])
+const saved = ref(snapshot())
+useWritingLeaveGuard(() => snapshot() !== saved.value, '有尚未提交的作文修改，确定离开吗？', () => reviewing.value)
+
+function appendOcr(recognized: string) {
+  if (!reviewing.value) text.value = appendRecognizedText(text.value, recognized)
+}
+
+onMounted(async () => {
+  if (!useMock) return
+  try {
+    const example = await fetchEssayReview()
+    if (reviewing.value || versionId.value !== null) return
+    review.value = example
+    if (snapshot() === saved.value) {
+      text.value = example.paragraphs.map((paragraph) => paragraph.text).join('\n')
+      saved.value = snapshot()
+    }
+  } catch (err) {
+    reviewError.value = writingErrorText(err)
+  }
+})
+
+async function submitEssay() {
+  if (reviewing.value || !text.value.trim()) return
+  reviewing.value = true
+  reviewError.value = ''
+  try {
+    const result = await submitEssayForReview({
+      topicId: topic.value?.id,
+      title: title.value.trim() || undefined,
+      text: text.value,
+      workId: workId.value ?? undefined,
+      materialIds: materialIds.value,
+    })
+    review.value = result.review
+    workId.value = result.workId
+    versionId.value = result.versionId
+    saved.value = snapshot()
+  } catch (err) {
+    reviewError.value = writingErrorText(err)
+  } finally {
+    reviewing.value = false
+  }
+}
+
+function startNewEssay() {
+  if (snapshot() !== saved.value && !window.confirm('有尚未提交的作文修改，确定新写一篇吗？')) return
+  title.value = ''
+  text.value = ''
+  materialIds.value = []
+  review.value = null
+  workId.value = null
+  versionId.value = null
+  reviewError.value = ''
+  saved.value = snapshot()
+}
+</script>
+
+<template>
+  <div class="min-w-0">
+    <WritingMasthead
+      back-to="/chinese/composition"
+      back-label="返回作文辅导"
+      title="作文批改"
+      description="录入全文，查看逐段批注、分项评价与评分参考。"
+      artwork="essay"
+    />
+    <nav class="mb-4 flex flex-wrap gap-2" aria-label="作文批改工作区">
+      <RouterLink
+        to="/chinese/composition/essay"
+        class="chip border"
+        :class="history ? 'border-line text-ink-soft' : 'border-chinese/30 bg-chinese/[0.06] text-chinese'"
+        :aria-current="!history ? 'page' : undefined"
+      ><FileText class="h-3.5 w-3.5" aria-hidden="true" /> 写作与批改</RouterLink>
+      <RouterLink
+        to="/chinese/composition/essay?tab=history"
+        class="chip border"
+        :class="history ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+        :aria-current="history ? 'page' : undefined"
+      ><BookMarked class="h-3.5 w-3.5" aria-hidden="true" /> 习作库</RouterLink>
+    </nav>
+
+    <div v-show="!history" class="space-y-4">
+      <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(15rem,0.38fr)]">
+        <section class="card min-w-0 space-y-4 p-4 sm:p-6" aria-label="编辑习作">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h2 class="font-display text-xl font-medium text-ink">习作草稿</h2>
+            <button v-if="workId" type="button" class="btn-ghost h-8" :disabled="reviewing" @click="startNewEssay">新写一篇</button>
+          </div>
+          <div>
+            <label for="essay-title" class="label">标题（可选）</label>
+            <input id="essay-title" v-model="title" class="input" placeholder="例如：向内寻找答案" :disabled="reviewing" />
+          </div>
+          <div>
+            <label for="essay-text" class="label">作文正文</label>
+            <textarea
+              id="essay-text"
+              v-model="text"
+              rows="8"
+              class="input block resize-y !text-base sm:min-h-[22rem]"
+              placeholder="在这里输入或粘贴作文全文，也可以拍照识别。"
+              aria-describedby="essay-ocr-hint"
+              :disabled="reviewing"
+            />
+          </div>
+          <div class="space-y-2">
+            <OcrInput :disabled="reviewing" @recognized="appendOcr" />
+            <p id="essay-ocr-hint" class="text-xs leading-5 text-ink-faint">识别文字会追加到正文末尾，提交前可以修改。</p>
+          </div>
+          <WritingMaterialPicker v-model="materialIds" :max="10" :disabled="reviewing" />
+          <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+            <p class="text-xs text-ink-faint">{{ text.trim().length }} 字</p>
+            <button type="button" class="btn-ink" :disabled="reviewing || !text.trim()" @click="submitEssay">
+              <Send class="h-4 w-4" aria-hidden="true" />{{ reviewing ? '批改中…' : '提交批改' }}
+            </button>
+          </div>
+          <p v-if="reviewing" class="text-sm text-ink-faint" role="status">正在生成逐段批注和评分，通常需要几十秒。</p>
+          <p v-if="reviewError" class="rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
+            批改失败：{{ reviewError }}
+          </p>
+          <p v-if="versionId && !useMock" class="text-xs text-ink-faint" role="status">已存入习作库。修改后再次提交会生成新版本。</p>
+        </section>
+        <CompositionTopicCard v-model="topic" :disabled="reviewing" />
+      </div>
+      <EssayReview v-if="review" :review="review" accent="chinese" />
+    </div>
+
+    <WritingHistory v-if="history" />
+  </div>
+</template>

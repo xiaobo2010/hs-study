@@ -1,5 +1,27 @@
 import type { MathProblem, MistakeItem, VariantItem } from './types'
 
+const dailyProblems = [
+  {
+    id: 91001,
+    title: '等差数列的前项和',
+    stem: '已知等差数列 {aₙ} 的首项 a₁ = 3，公差 d = 2。求前 8 项的和 S₈。',
+    expectedAnswer: '80',
+    explanation: '先算出末项 a₈ = 3 + 7 × 2 = 17。等差数列求和公式给出 S₈ = 8 × (3 + 17) ÷ 2 = 80。',
+  },
+  {
+    id: 91002,
+    title: '抛物线的最低点',
+    stem: '设 f(x) = x² − 6x + 11。求 f(x) 在实数范围内的最小值。',
+    expectedAnswer: '2',
+    explanation: '配方得 f(x) = (x − 3)² + 2。平方项在 x = 3 时取到最小值 0，所以 f(x) 的最小值为 2。',
+  },
+]
+
+export function mockDailyProblem(date: string) {
+  const day = Math.floor(Date.parse(date) / 86_400_000)
+  return dailyProblems[Math.abs(day) % dailyProblems.length]!
+}
+
 export const mathProblem: MathProblem = {
   stem: '已知函数 f(x) = ln x − ax + 1。若对任意 x > 0，f(x) ≤ 0 恒成立，求实数 a 的取值范围。',
   source: '人教A版 · 选择性必修第二册',

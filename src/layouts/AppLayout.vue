@@ -27,6 +27,14 @@ const ui = useUiStore()
 const userStore = useUserStore()
 const plan = ref<PlanKey | null>(null)
 const isCoachPage = computed(() => route.name === 'coach')
+const mobileNavExpanded = ref(false)
+const isMobileWorkspace = computed(() =>
+  route.path === '/chinese/composition'
+  || route.path.startsWith('/chinese/composition/')
+  || route.path.startsWith('/english/writing/')
+  || ['/chinese/materials/new', '/math/daily', '/math/diagnose', '/english/writing'].includes(route.path),
+)
+const mobileSubjectGroups = navGroups.filter((group) => group.key !== 'brand')
 
 const planBadges: Record<Exclude<PlanKey, 'owner'>, { text: string; class: string }> = {
   premium: { text: '赞助档', class: 'bg-brand/10 text-brand' },
@@ -70,7 +78,10 @@ onMounted(() => {
     void userStore.loadProfile().catch((err) => console.error('[layout] 档案加载失败:', err))
     void fetchTodayBundle()
       .then((bundle) => study.setStreak(bundle.streak))
-      .catch((err) => console.error('[layout] 连续天数加载失败:', err))
+      .catch((err) => {
+        if (err instanceof Error && err.name === 'AbortError') return
+        console.error('[layout] 连续天数加载失败:', err)
+      })
   }
 })
 
@@ -109,15 +120,18 @@ function openCoach() {
           : 'pb-24 pt-6 md:pb-16 md:pt-7'"
       >
         <DemoBanner v-if="!isCoachPage || !useMock" />
-        <RouterView v-slot="{ Component }">
-          <Transition name="fade-slide" mode="out-in">
-            <component :is="Component" />
-          </Transition>
-        </RouterView>
+        <RouterView />
       </main>
     </div>
-    <MobileNav :items="mobileNavItems" />
-    <CoachLauncher v-if="!isCoachPage" :expanded="coach.drawerOpen" @open="openCoach" />
+    <MobileNav
+      :items="mobileNavItems"
+      :groups="mobileSubjectGroups"
+      :suspended="coach.drawerOpen"
+      @expanded-change="mobileNavExpanded = $event"
+    />
+    <div v-if="!isCoachPage" :class="mobileNavExpanded || isMobileWorkspace ? 'hidden md:block' : ''">
+      <CoachLauncher :expanded="coach.drawerOpen" @open="openCoach" />
+    </div>
     <CoachDrawer />
   </div>
 </template>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { BookOpen, FileText, Library, Send } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { ArrowUpRight, BookOpen, FileText, Library, Send } from 'lucide-vue-next'
 import {
   fetchWritingTask,
   fetchWritingWorks,
@@ -11,131 +12,205 @@ import {
   type WritingTaskWire,
   type WritingWorkData,
 } from '@/api/english'
-import { PageHeader } from 'xiaobo-ui'
 import EssayReview from '@/components/EssayReview.vue'
 import SpeakButton from '@/components/audio/SpeakButton.vue'
-import DictateButton from '@/components/audio/DictateButton.vue'
-import { appendTranscript, browserTtsSupported, micSupported } from '@/lib/voice'
+import { browserTtsSupported, micSupported } from '@/lib/voice'
 import { useMock } from '@/lib/mode'
 import { ApiError } from '@/api/client'
+import { useAuthStore } from '@/stores/auth'
+import WritingEditor from './WritingEditor.vue'
 
-const tab = ref<'continuation' | 'letter' | 'library'>('continuation')
-const task = ref<WritingTaskWire | null>(null)
-const loading = ref(true)
-const loadError = ref('')
-const inputs = ref<string[]>([])
-const submitted = ref(false)
-const submitting = ref(false)
-const submitError = ref('')
-const feedback = ref<WritingFrameworkFeedback | null>(null)
-const essayText = ref('')
-const essayResult = ref<WritingEssayResult | null>(null)
-const essaySubmitting = ref(false)
-const essayError = ref('')
+type WritingMode = 'continuation' | 'letter'
+
+const props = defineProps<{ mode?: WritingMode }>()
+const route = useRoute()
+const auth = useAuthStore()
+const base = '/english/writing'
+const modes = ['continuation', 'letter'] as const
+const exercises = {
+  continuation: {
+    title: '读后续写',
+    english: 'Story continuation',
+    desc: '找出人物的动机和故事的伏笔，再为两段续写各定一个走向。',
+    framework: '构思情节',
+    prompt: '先用中文或英文记下每段要发生什么，以及它怎样承接前文。',
+    icon: BookOpen,
+  },
+  letter: {
+    title: '应用文',
+    english: 'Practical writing',
+    desc: '想清楚写给谁、为什么写，再组织要点，写成一篇完整的应用文。',
+    framework: '梳理要点',
+    prompt: '先用中文或英文写下每一部分要传达的信息，想想读者需要知道什么。',
+    icon: FileText,
+  },
+}
+
+function newWorkspace() {
+  return reactive({
+    task: null as WritingTaskWire | null,
+    loading: false,
+    loadError: '',
+    inputs: [] as string[],
+    feedback: null as WritingFrameworkFeedback | null,
+    reviewedPlans: null as string[] | null,
+    submitting: false,
+    submitError: '',
+    essayText: '',
+    submittedEssay: null as string | null,
+    essayResult: null as WritingEssayResult | null,
+    essaySubmitting: false,
+    essayError: '',
+  })
+}
+
+const workspaces = { continuation: newWorkspace(), letter: newWorkspace() }
+const tab = computed(() => props.mode ?? (!useMock && route.query.tab === 'library' ? 'library' : 'continuation'))
+const mode = computed(() => props.mode ?? 'continuation')
+const workspace = computed(() => workspaces[mode.value])
+const exercise = computed(() => exercises[mode.value])
+const ocrTarget = ref<string | null>(null)
 const works = ref<WritingWorkData[]>([])
 const worksLoading = ref(false)
 const worksError = ref('')
+let worksRequest = 0
+let active = true
 
 const materialSpeakRef = ref<InstanceType<typeof SpeakButton> | null>(null)
 const materialSpeakError = ref('')
+const draftScope = computed(() => useMock ? 'demo' : auth.user ? `user-${auth.user.id}` : null)
+const plans = computed(() => workspace.value.inputs.map((text) => text.trim()))
+const planComplete = computed(() => plans.value.length > 0 && plans.value.every(Boolean))
+const planChanged = computed(() => workspace.value.reviewedPlans?.some((text, i) => text !== plans.value[i]) ?? false)
+const hasDraft = computed(() => plans.value.some(Boolean) || workspace.value.essayText.trim() !== '')
 
-// mock 模式保留原两标签演示；真实模式追加「习作库」（GET /english/writing/works）
-const tabs = computed(() => {
-  const base = [
-    { key: 'continuation' as const, title: '读后续写', icon: BookOpen },
-    { key: 'letter' as const, title: '应用文', icon: FileText },
-  ]
-  return useMock ? base : [...base, { key: 'library' as const, title: '习作库', icon: Library }]
-})
+function draftKey(scope: string, kind: WritingMode, id: string) {
+  return `hs-study:english-draft:${scope}:${kind}:${id}`
+}
 
-const wireTaskType = computed<'continuation' | 'application'>(() =>
-  tab.value === 'letter' ? 'application' : 'continuation',
-)
+for (const kind of modes) {
+  const state = workspaces[kind]
+  watch([draftScope, () => state.task], ([scope, task], [previousScope]) => {
+    if (!scope || !task) return
+    if (previousScope && previousScope !== scope) {
+      state.inputs = task.framework.map(() => '')
+      state.essayText = ''
+    }
+    if (state.inputs.some(Boolean) || state.essayText) return
+    try {
+      const raw = sessionStorage.getItem(draftKey(scope, kind, task.id))
+      if (!raw) return
+      const saved = JSON.parse(raw)
+      if (Array.isArray(saved?.inputs)) {
+        state.inputs = task.framework.map((_, i) => typeof saved.inputs[i] === 'string' ? saved.inputs[i] : '')
+      }
+      if (typeof saved?.essayText === 'string') state.essayText = saved.essayText
+    } catch {
+      return
+    }
+  }, { flush: 'sync' })
+  watch([() => state.inputs.slice(), () => state.essayText], ([inputs, essayText]) => {
+    const scope = draftScope.value
+    if (!scope || !state.task) return
+    const key = draftKey(scope, kind, state.task.id)
+    try {
+      if (inputs.some(Boolean) || essayText) sessionStorage.setItem(key, JSON.stringify({ inputs, essayText }))
+      else sessionStorage.removeItem(key)
+    } catch {
+      return
+    }
+  })
+}
 
 function errMessage(err: unknown): string {
   return err instanceof ApiError ? err.message : '请求失败，请稍后重试'
 }
 
 async function loadWorks() {
+  const request = ++worksRequest
   worksLoading.value = true
   worksError.value = ''
   try {
-    works.value = await fetchWritingWorks()
+    const result = await fetchWritingWorks()
+    if (active && request === worksRequest) works.value = result
   } catch (err) {
-    worksError.value = errMessage(err)
+    if (active && request === worksRequest) worksError.value = errMessage(err)
   } finally {
-    worksLoading.value = false
+    if (request === worksRequest) worksLoading.value = false
   }
 }
 
-async function load() {
-  const key = tab.value
-  if (key === 'library') {
-    await loadWorks()
-    return
-  }
-  loading.value = true
-  loadError.value = ''
-  submitted.value = false
-  feedback.value = null
-  essayResult.value = null
-  essayError.value = ''
-  submitError.value = ''
-  essayText.value = ''
+async function loadTask(kind: WritingMode) {
+  const state = workspaces[kind]
+  if (state.loading || state.task) return
+  state.loading = true
+  state.loadError = ''
   try {
-    task.value = await fetchWritingTask(key)
-    inputs.value = task.value.framework.map((f) => (useMock ? f.answer : ''))
+    const task = await fetchWritingTask(kind)
+    if (!active) return
+    state.inputs = task.framework.map(() => '')
+    state.task = task
   } catch (err) {
-    task.value = null
-    loadError.value = errMessage(err)
+    if (active) state.loadError = errMessage(err)
   } finally {
-    loading.value = false
+    state.loading = false
   }
 }
 
-onMounted(load)
-watch(tab, load)
+watch(tab, (kind) => {
+  ocrTarget.value = null
+  materialSpeakError.value = ''
+  if (kind === 'library') void loadWorks()
+  else void loadTask(kind)
+}, { immediate: true })
+
+onBeforeUnmount(() => { active = false })
 
 async function submitFramework() {
-  if (useMock) {
-    submitting.value = true
-    await new Promise((r) => setTimeout(r, 700))
-    submitting.value = false
-    submitted.value = true
-    return
-  }
-  submitting.value = true
-  submitError.value = ''
+  const state = workspace.value
+  const task = state.task
+  if (!task || state.submitting || !planComplete.value || (state.reviewedPlans && !planChanged.value)) return
+  const taskType = mode.value === 'letter' ? 'application' : 'continuation'
+  const paragraphPlans = plans.value.slice()
+  state.submitting = true
+  state.submitError = ''
   try {
-    feedback.value = await submitWritingFrameworkReview({
-      taskType: wireTaskType.value,
-      framework: {
-        taskId: task.value?.id,
-        type: wireTaskType.value,
-        paragraphPlans: inputs.value.map((t) => t.trim()).filter((t) => t !== ''),
-      },
-    })
-    submitted.value = true
+    if (!useMock) {
+      const result = await submitWritingFrameworkReview({
+        taskType,
+        framework: { taskId: task.id, type: taskType, paragraphPlans },
+      })
+      if (!active) return
+      state.feedback = result
+    }
+    state.reviewedPlans = paragraphPlans
   } catch (err) {
-    submitError.value = errMessage(err)
+    if (active) state.submitError = errMessage(err)
   } finally {
-    submitting.value = false
+    state.submitting = false
   }
 }
 
 async function submitEssay() {
-  essaySubmitting.value = true
-  essayError.value = ''
+  const state = workspace.value
+  const task = state.task
+  const text = state.essayText.trim()
+  if (!task || !state.reviewedPlans || !text || state.essaySubmitting || text === state.submittedEssay) return
+  const taskType = mode.value === 'letter' ? 'application' : 'continuation'
+  state.essaySubmitting = true
+  state.essayError = ''
   try {
-    essayResult.value = await submitWritingEssay({
-      taskType: wireTaskType.value,
-      title: task.value?.title,
-      text: essayText.value,
-    })
+    if (!useMock) {
+      const result = await submitWritingEssay({ taskType, title: task.title, text })
+      if (!active) return
+      state.essayResult = result
+      if (tab.value === 'library') void loadWorks()
+    }
+    state.submittedEssay = text
   } catch (err) {
-    essayError.value = errMessage(err)
+    if (active) state.essayError = errMessage(err)
   } finally {
-    essaySubmitting.value = false
+    state.essaySubmitting = false
   }
 }
 
@@ -146,40 +221,68 @@ function verdictCls(verdict: string): string {
   return 'bg-ink/[0.06] text-ink-soft'
 }
 
-function appendFrameworkTranscript(i: number, text: string) {
-  inputs.value[i] = appendTranscript(inputs.value[i] ?? '', text)
+function planLabel(label: string, i: number) {
+  if (useMock && mode.value === 'letter' && i === 1) return '第一条建议'
+  if (useMock && mode.value === 'letter' && i === 2) return '第二条建议'
+  return label
 }
 
-function appendEssayTranscript(text: string) {
-  essayText.value = appendTranscript(essayText.value, text)
+function toggleOcr(target: string) {
+  ocrTarget.value = ocrTarget.value === target ? null : target
 }
 </script>
 
 <template>
-  <div>
-    <PageHeader
-      eyebrow="英语 · 写作"
-      title="读后续写与应用文"
-      desc="先交情节框架，AI 点评走向是否成立，再给逐段批改。"
-      accent="english"
-    />
+  <div class="mx-auto max-w-5xl space-y-5 md:space-y-6">
+    <header class="card grid overflow-hidden bg-gradient-to-br from-english/[0.08] to-surface sm:grid-cols-[1fr_40%]">
+      <div class="flex flex-col justify-center gap-3 p-5 sm:p-7 lg:p-9">
+        <p class="text-xs font-medium uppercase tracking-[0.16em] text-english">
+          英语 · {{ props.mode ? exercise.english : 'Writing' }}
+        </p>
+        <h1 class="font-display text-3xl font-medium leading-tight text-ink md:text-4xl">
+          {{ tab === 'library' ? '英语习作库' : props.mode ? exercise.title : '英语写作' }}
+        </h1>
+        <p class="max-w-[35ch] text-sm leading-6 text-ink-soft md:text-base md:leading-7">
+          {{ tab === 'library' ? '回看提交过的习作与历史版本。' : props.mode ? exercise.desc : '选一道题，从读材料、搭框架到写成全文，一步一步完成。' }}
+        </p>
+      </div>
+      <img
+        src="/workspace-art/english.webp"
+        alt=""
+        class="h-28 w-full border-t border-line bg-english/[0.08] object-cover object-center sm:h-full sm:min-h-48 sm:border-l sm:border-t-0"
+      />
+    </header>
 
-    <div class="mb-5 flex gap-1.5 overflow-x-auto pb-1">
-      <button
-        v-for="t in tabs"
-        :key="t.key"
-        class="chip shrink-0 border transition-colors"
-        :class="tab === t.key ? 'border-english/30 bg-english/[0.06] font-medium text-english' : 'border-line bg-surface text-ink-faint hover:text-ink'"
-        @click="tab = t.key"
+    <nav aria-label="英语写作工作区" class="flex flex-wrap gap-2">
+      <RouterLink
+        v-for="kind in modes"
+        :key="kind"
+        :to="`${base}/${kind}`"
+        class="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors"
+        :class="tab === kind ? 'border-english/30 bg-english/[0.08] text-english' : 'border-line bg-surface text-ink-soft hover:border-english/30 hover:text-english'"
       >
-        <component :is="t.icon" class="h-3.5 w-3.5" />
-        {{ t.title }}
-      </button>
-    </div>
+        <component :is="exercises[kind].icon" class="h-4 w-4" aria-hidden="true" />
+        {{ exercises[kind].title }}
+        <ArrowUpRight v-if="props.mode !== kind" class="h-3.5 w-3.5" aria-hidden="true" />
+      </RouterLink>
+      <RouterLink
+        v-if="!useMock"
+        :to="{ path: base, query: { tab: 'library' } }"
+        :aria-current-value="tab === 'library' ? 'page' : 'false'"
+        class="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-colors"
+        :class="tab === 'library' ? 'border-english/30 bg-english/[0.08] text-english' : 'border-line bg-surface text-ink-soft hover:border-english/30 hover:text-english'"
+      >
+        <Library class="h-4 w-4" aria-hidden="true" />
+        习作库
+      </RouterLink>
+    </nav>
 
     <div v-if="!useMock && tab === 'library'" class="space-y-4">
-      <div v-if="worksLoading" class="card p-8 text-center text-sm text-ink-faint">正在载入习作库…</div>
-      <p v-else-if="worksError" class="card p-8 text-center text-sm text-danger">{{ worksError }}</p>
+      <p v-if="worksLoading" role="status" class="card p-8 text-center text-sm text-ink-faint">正在载入习作库…</p>
+      <div v-else-if="worksError" class="card space-y-3 p-8 text-center text-sm text-danger">
+        <p role="alert">{{ worksError }}</p>
+        <button type="button" class="btn-ghost" @click="loadWorks">重新载入</button>
+      </div>
       <p v-else-if="works.length === 0" class="card p-8 text-center text-sm text-ink-faint">
         还没有英语习作记录，提交第一篇习作后会在这里留档。
       </p>
@@ -197,21 +300,23 @@ function appendEssayTranscript(text: string) {
       </div>
     </div>
 
-    <div v-else-if="loading" class="card p-8 text-center text-sm text-ink-faint">正在载入写作任务…</div>
+    <p v-else-if="workspace.loading" role="status" class="card p-8 text-center text-sm text-ink-faint">正在载入写作任务…</p>
 
-    <div v-else-if="loadError" class="card p-8 text-center text-sm text-danger">{{ loadError }}</div>
+    <div v-else-if="workspace.loadError" class="card space-y-3 p-8 text-center text-sm text-danger">
+      <p role="alert">{{ workspace.loadError }}</p>
+      <button type="button" class="btn-ghost" @click="loadTask(mode)">重新载入</button>
+    </div>
 
-    <div v-else-if="task" class="space-y-4">
+    <div v-else-if="workspace.task" :key="mode" class="space-y-4">
       <div class="card p-5 md:p-6">
-        <div class="flex items-center justify-between gap-2">
-          <h2 class="font-display text-xl font-medium text-ink">{{ task.title }}</h2>
-        </div>
-        <p class="mt-1 text-xs text-english">{{ task.introZh }}</p>
-        <p class="mt-3 whitespace-pre-line text-[16px] leading-8 text-ink-soft">{{ task.material }}</p>
+        <p class="text-xs font-medium text-english">题目与材料</p>
+        <h2 class="mt-2 font-display text-2xl font-medium text-ink">{{ workspace.task.title }}</h2>
+        <p class="mt-2 text-sm leading-6 text-ink-soft">{{ workspace.task.introZh }}</p>
+        <p class="mt-4 whitespace-pre-line break-words border-l-2 border-english/20 pl-3.5 text-[16px] leading-8 text-ink sm:pl-5">{{ workspace.task.material }}</p>
         <div class="mt-3 flex flex-wrap items-center gap-1.5">
           <SpeakButton
             ref="materialSpeakRef"
-            :text="task.material"
+            :text="workspace.task.material"
             label="朗读材料"
             @error="(message: string) => (materialSpeakError = message)"
           />
@@ -232,38 +337,56 @@ function appendEssayTranscript(text: string) {
       </div>
 
       <div class="card p-5 md:p-6">
-        <h3 class="text-[17px] font-medium text-ink">第一步 · 提交情节框架</h3>
-        <p class="mt-1 text-xs text-ink-faint">不用写成文，先用中文或英文把两段情节走向说清楚。</p>
-        <p v-if="micSupported && !useMock" class="mt-1 text-2xs leading-5 text-ink-faint">
-          支持录音转写：录音上传到语音转写服务，转写结果先填入输入框，可修改后再提交。
+        <h2 class="font-display text-xl font-medium text-ink">第一步 · {{ exercise.framework }}</h2>
+        <p class="mt-1 text-sm leading-6 text-ink-soft">{{ exercise.prompt }}</p>
+        <p v-if="hasDraft" class="mt-1 text-xs leading-5 text-ink-faint">
+          {{ draftScope ? '草稿暂存在此浏览器标签页，切换题型后可继续。' : '切换题型后仍可继续编辑本页草稿。' }}
         </p>
-        <div class="mt-4 space-y-4">
-          <div v-for="(f, i) in task.framework" :key="i">
-            <div class="flex items-center justify-between gap-2">
-              <label class="label mb-0">{{ f.label }}</label>
-              <DictateButton @transcript="(text: string) => appendFrameworkTranscript(i, text)" />
-            </div>
-            <textarea v-model="inputs[i]" rows="2" class="input" />
-          </div>
-          <div class="flex justify-end">
-            <button class="btn-ink" :disabled="submitting" @click="submitFramework">
-              <Send class="h-4 w-4" />{{ submitting ? 'AI 点评中…' : submitted ? '已提交，可查看批改' : '提交框架，查看点评' }}
+        <p v-if="micSupported && !useMock" class="mt-1 text-2xs leading-5 text-ink-faint">
+          录音会上传转写，文字填入当前输入框后可修改。
+        </p>
+        <form class="mt-5 space-y-5" @submit.prevent="submitFramework">
+          <WritingEditor
+            v-for="(f, i) in workspace.task.framework"
+            :key="`${mode}:${workspace.task.id}:plan:${i}`"
+            v-model="workspace.inputs[i]"
+            :label="planLabel(f.label, i)"
+            :rows="3"
+            :disabled="workspace.submitting"
+            :ocr-open="ocrTarget === `plan:${i}`"
+            :target-key="`${mode}:${workspace.task.id}:plan:${i}`"
+            placeholder="先记下你的想法…"
+            @toggle-ocr="toggleOcr(`plan:${i}`)"
+          />
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-xs leading-5 text-ink-soft">
+              {{ planChanged ? '下方点评对应上次提交的框架。' : '写完所有部分后可以查看框架点评。' }}
+            </p>
+            <button
+              type="submit"
+              class="btn-ink w-full sm:ml-auto sm:w-auto"
+              :disabled="workspace.submitting || !planComplete || (!!workspace.reviewedPlans && !planChanged)"
+            >
+              <Send class="h-4 w-4" aria-hidden="true" />
+              {{ workspace.submitting ? 'AI 点评中…' : workspace.reviewedPlans ? (planChanged ? '点评修改后的框架' : '框架已提交') : '提交框架，查看点评' }}
             </button>
           </div>
-        </div>
+        </form>
+        <p v-if="workspace.submitError" role="alert" class="mt-3 text-sm text-danger">{{ workspace.submitError }}</p>
 
-        <div v-if="useMock && submitted" class="mt-5 space-y-2.5 border-t border-line pt-5">
-          <p v-for="(f, i) in task.framework" :key="i" class="rounded-xl bg-english/[0.03] p-3.5 text-[15px] leading-7 text-ink-soft">
-            <span class="font-medium text-english">{{ f.label }}</span> · 参考走向：{{ f.answer }}
+        <div v-if="useMock && workspace.reviewedPlans" class="mt-5 space-y-2.5 border-t border-line pt-5">
+          <h3 class="text-sm font-medium text-ink">参考框架</h3>
+          <p v-for="(f, i) in workspace.task.framework" :key="i" class="rounded-xl bg-english/[0.05] p-3.5 text-[15px] leading-7 text-ink-soft">
+            <span class="font-medium text-english">{{ planLabel(f.label, i) }}</span> · {{ f.answer }}
           </p>
         </div>
-        <div v-else-if="feedback" class="mt-5 space-y-3 border-t border-line pt-5">
+        <div v-else-if="workspace.feedback" class="mt-5 space-y-3 border-t border-line pt-5">
           <div class="flex items-center gap-2">
-            <span class="chip" :class="verdictCls(feedback.verdict)">{{ feedback.verdict }}</span>
-            <p class="text-[15px] font-medium text-ink">框架整体结论</p>
+            <span class="chip" :class="verdictCls(workspace.feedback.verdict)">{{ workspace.feedback.verdict }}</span>
+            <h3 class="text-[15px] font-medium text-ink">框架整体结论</h3>
           </div>
-          <div v-for="(s, i) in feedback.slots" :key="i" class="rounded-xl border border-line p-4">
-            <div class="flex items-center gap-2">
+          <div v-for="(s, i) in workspace.feedback.slots" :key="i" class="rounded-xl border border-line p-4">
+            <div class="flex flex-wrap items-center gap-2">
               <span class="chip" :class="verdictCls(s.verdict)">{{ s.verdict }}</span>
               <p class="text-[15px] font-medium text-ink">{{ s.key }}</p>
             </div>
@@ -271,52 +394,50 @@ function appendEssayTranscript(text: string) {
           </div>
           <div class="rounded-xl bg-ink/[0.03] p-4">
             <p class="text-xs font-medium text-ink-soft">整体建议</p>
-            <p class="mt-1.5 text-[15px] leading-7 text-ink-soft">{{ feedback.overall }}</p>
+            <p class="mt-1.5 text-[15px] leading-7 text-ink-soft">{{ workspace.feedback.overall }}</p>
           </div>
         </div>
-        <p v-if="submitError" class="mt-3 text-sm text-danger">{{ submitError }}</p>
       </div>
 
-      <div v-if="submitted">
-        <div class="mb-3 flex items-center gap-2">
-          <span class="h-px flex-1 bg-line" />
-          <span class="text-xs text-ink-faint">第二步 · 习作批改</span>
-          <span class="h-px flex-1 bg-line" />
+      <form class="card space-y-4 p-5 md:p-6" @submit.prevent="submitEssay">
+        <div>
+          <h2 class="font-display text-xl font-medium text-ink">第二步 · 写成全文</h2>
+          <p class="mt-1 text-sm leading-6 text-ink-soft">
+            {{ workspace.reviewedPlans ? (useMock ? '写完后可查看示例批改。' : '提交后可查看逐段批注和四维评分。') : '可以先写正文草稿，提交框架后即可提交全文。' }}
+          </p>
         </div>
-
-        <template v-if="useMock">
-          <EssayReview v-if="task.review" :review="task.review" accent="english" />
-        </template>
-        <template v-else>
-          <div class="card p-5 md:p-6">
-            <h3 class="text-[17px] font-medium text-ink">提交习作全文</h3>
-            <div class="mt-4 grid gap-4">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="label mb-0">习作全文</span>
-                <DictateButton
-                  hint="录音上传到语音转写服务，转写结果先填入输入框，可修改后再提交"
-                  @transcript="appendEssayTranscript"
-                />
-              </div>
-              <textarea v-model="essayText" rows="10" class="input" placeholder="粘贴或口述你的习作全文，AI 将逐段批注并按四个维度评分…" />
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <p class="text-xs leading-5 text-ink-faint">
-                  批改为异步任务：逐段批注 · Content / Organization / Language / Cohesion 四维评分。
-                </p>
-                <button class="btn-ink" :disabled="essaySubmitting || essayText.trim() === ''" @click="submitEssay">
-                  <Send class="h-4 w-4" />{{ essaySubmitting ? 'AI 批改中…' : '提交习作，获取批改' }}
-                </button>
-              </div>
-              <p v-if="essayError" class="text-sm text-danger">{{ essayError }}</p>
-            </div>
-          </div>
-          <div v-if="essayResult" class="space-y-3">
-            <p class="text-xs text-ink-faint">
-              已存入习作库（作品 #{{ essayResult.workId }} · 版本 #{{ essayResult.versionId }}），可在「习作库」标签页查看。
-            </p>
-            <EssayReview :review="essayResult.essay" accent="english" />
-          </div>
-        </template>
+        <WritingEditor
+          v-model="workspace.essayText"
+          label="习作全文"
+          :rows="10"
+          :disabled="workspace.essaySubmitting"
+          :ocr-open="ocrTarget === 'essay'"
+          :target-key="`${mode}:${workspace.task.id}:essay`"
+          placeholder="在此输入或导入你的习作全文…"
+          @toggle-ocr="toggleOcr('essay')"
+        />
+        <div class="flex flex-wrap items-center justify-end gap-3">
+          <button
+            type="submit"
+            class="btn-ink w-full sm:w-auto"
+            :disabled="workspace.essaySubmitting || !workspace.reviewedPlans || !workspace.essayText.trim() || workspace.essayText.trim() === workspace.submittedEssay"
+          >
+            <Send class="h-4 w-4" aria-hidden="true" />
+            {{ workspace.essaySubmitting ? 'AI 批改中…' : useMock ? '查看示例批改' : workspace.essayText.trim() === workspace.submittedEssay ? '习作已提交' : '提交习作，获取批改' }}
+          </button>
+        </div>
+        <p v-if="workspace.essayError" role="alert" class="text-sm text-danger">{{ workspace.essayError }}</p>
+      </form>
+      <div v-if="workspace.essayResult" class="space-y-3">
+        <p class="text-xs leading-5 text-ink-soft">
+          {{ workspace.essayText.trim() !== workspace.submittedEssay ? '下方批改对应上次提交的习作。' : '' }} 已存入习作库。
+          <RouterLink :to="{ path: base, query: { tab: 'library' } }" class="font-medium text-english underline underline-offset-2">查看习作库</RouterLink>
+        </p>
+        <EssayReview :review="workspace.essayResult.essay" accent="english" />
+      </div>
+      <div v-else-if="useMock && workspace.submittedEssay && workspace.task.review" class="space-y-3">
+        <p class="text-xs text-ink-soft">示例批改来自演示习作，供你对照自己的稿子。</p>
+        <EssayReview :review="workspace.task.review" accent="english" />
       </div>
     </div>
   </div>

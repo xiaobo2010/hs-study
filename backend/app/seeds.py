@@ -14,6 +14,7 @@ from app.db.base import Base
 from app.db.engine import SessionLocal, engine
 from app.models import ContentItem, KnowledgePoint, Word
 from app.schemas.english import DEFAULT_WORD_BOOK
+from app.services.math_daily import DAILY_QUESTION_FORMAT
 
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[1].parent / "data" / "seeds"
 
@@ -452,6 +453,39 @@ async def import_math(db: AsyncSession, modules: list[OutlineModule]) -> int:
     return created
 
 
+async def import_math_daily(db: AsyncSession, problems: list[dict]) -> int:
+    known = set(
+        await db.scalars(select(ContentItem.source_key).where(
+            ContentItem.subject == "math", ContentItem.kind == "exercise"
+        ))
+    )
+    created = 0
+    for problem in problems:
+        source_key = f"math-daily:{problem['id']}"
+        if source_key in known:
+            continue
+        db.add(
+            ContentItem(
+                subject="math",
+                kind="exercise",
+                source_type="bank",
+                source_key=source_key,
+                verification_status="verified",
+                stem={
+                    "question_format": DAILY_QUESTION_FORMAT,
+                    "title": problem["title"],
+                    "text": problem["stem"],
+                },
+                answer={"text": problem["answer"]},
+                explanation={"text": problem["explanation"]},
+            )
+        )
+        known.add(source_key)
+        created += 1
+    await db.commit()
+    return created
+
+
 async def import_english(db: AsyncSession, entries: list[VocabEntry]) -> int:
     known = {word.headword: word for word in await db.scalars(select(Word))}
     created = 0
@@ -493,6 +527,10 @@ async def run_import(data_dir: Path, subjects: set[str]) -> dict[str, int]:
             summary["math_chapters"] = sum(len(m.chapters) for m in modules)
             summary["math_points"] = sum(len(c.points) for m in modules for c in m.chapters)
             summary["math_created"] = await import_math(db, modules)
+            daily_path = data_dir / "math" / "daily-problems.json"
+            if daily_path.is_file():
+                daily_problems = json.loads(daily_path.read_text(encoding="utf-8"))
+                summary["math_daily_created"] = await import_math_daily(db, daily_problems)
         if "english" in subjects:
             entries = parse_vocab(data_dir / "english" / "vocab-3500.txt")
             summary["english_entries"] = len(entries)

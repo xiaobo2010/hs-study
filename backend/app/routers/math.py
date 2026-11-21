@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,6 +22,10 @@ from app.models.asset import Asset
 from app.routers.jobs import create_job
 from app.schemas.jobs import JobAccepted
 from app.schemas.math import (
+    DailyAttemptIn,
+    DailyAttemptOut,
+    DailyOut,
+    DailyProblemOut,
     DiagnoseIn,
     MasteredOut,
     MistakeAttemptIn,
@@ -33,6 +37,7 @@ from app.schemas.math import (
 )
 from app.schemas.note import MathNoteCreate, MathNoteOut, MathNoteUpdate, to_math_note_out
 from app.services.math_answers import answers_equivalent
+from app.services.math_daily import select_daily_problem, shanghai_day
 from app.services.memory_chunking import ChunkingError, chunk_memory
 from app.services.memory_sync import (
     delete_source_memory,
@@ -42,6 +47,44 @@ from app.services.memory_sync import (
 from app.workers.math import PROMPT_VERSION, VARIANT_KINDS, VARIANT_PROMPT_VERSION, variant_kind
 
 router = APIRouter(prefix="/math", tags=["math"])
+
+
+@router.get("/daily", response_model=DailyOut)
+async def get_daily(
+    response: Response,
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DailyOut:
+    response.headers["Cache-Control"] = "private, no-store"
+    day = shanghai_day()
+    problem = await select_daily_problem(db, day)
+    if problem is None:
+        return DailyOut(date=day, problem=None)
+    return DailyOut(
+        date=day,
+        problem=DailyProblemOut(id=problem.id, title=problem.title, stem=problem.stem),
+    )
+
+
+@router.post("/daily/attempt", response_model=DailyAttemptOut)
+async def attempt_daily(
+    payload: DailyAttemptIn,
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DailyAttemptOut:
+    day = shanghai_day()
+    if payload.date != day:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="math_daily_date_mismatch")
+    problem = await select_daily_problem(db, day)
+    if problem is None or problem.id != payload.problem_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="math_daily_problem_not_found"
+        )
+    return DailyAttemptOut(
+        correct=answers_equivalent(problem.expected_answer, payload.answer),
+        expected_answer=problem.expected_answer,
+        explanation=problem.explanation,
+    )
 
 
 @router.post("/diagnose", response_model=JobAccepted, status_code=status.HTTP_202_ACCEPTED)

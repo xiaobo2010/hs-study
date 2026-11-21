@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { authentikLogoutUrl, fetchSession, logoutSession } from '@/api/auth'
+import { invalidateTodayBundle } from '@/api/today'
 import { useThemeStore } from '@/stores/theme'
 import type { SessionUser } from '@/types/admin'
 
@@ -21,6 +22,7 @@ export const useAuthStore = defineStore('auth', {
       try {
         await logoutSession()
         await this.pending?.catch(() => {})
+        invalidateTodayBundle()
         this.user = null
         this.loaded = false
         useThemeStore().setAccountPreference(null)
@@ -39,7 +41,9 @@ export const useAuthStore = defineStore('auth', {
     async loadOnce(): Promise<void> {
       this.loading = true
       try {
-        this.user = await fetchSession()
+        const user = await fetchSession()
+        if (user === null || (this.loaded && this.user?.id !== user.id)) invalidateTodayBundle()
+        this.user = user
         this.loaded = true
       } finally {
         this.loading = false

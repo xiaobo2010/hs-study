@@ -140,7 +140,11 @@ async def list_tasks(
     db: AsyncSession = Depends(get_db),
 ) -> TodayBundleOut:
     cached = _cache.get(user.id)
-    if cached is not None and cached[1] > time.monotonic():
+    if (
+        cached is not None
+        and cached[1] > time.monotonic()
+        and _shanghai_date(cached[0].generated_at) == datetime.now(TZ).date()
+    ):
         return cached[0]
     bundle = await _build_bundle(db, user)
     _cache[user.id] = (bundle, time.monotonic() + CACHE_TTL_SECONDS)

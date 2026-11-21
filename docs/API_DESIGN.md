@@ -153,6 +153,8 @@ Material 结构：
 | 端点 | 类型 | 说明 |
 |---|---|---|
 | `POST /math/diagnose` | 异步 | `{text? 或 imageAssetId}`（assetId 来自 `POST /assets`，见第 10 节）→ `MathProblem`（stem/source/knowledge/levels/finalQuestion）+ `misconceptionCandidates`（候选错因只随结果返回，不落表，确证以作答为准）；`imageAssetId` 无存档识别时 worker 现场跑 OCR（按 OCR 通道计费）|
+| `GET /math/daily` | 同步 | 返回上海日期及当日题目 `{date, problem: {id, title, stem} 或 null}`。从已验证的公开短答题抽取，题面不包含答案。 |
+| `POST /math/daily/attempt` | 同步 | `{date, problemId, answer}` → `{correct, expectedAnswer, explanation}`。可重复自查。日期已过期返回 409，题目不再匹配返回 404。 |
 | `POST /math/assets` → 由通用 `/assets` 承担 | 同步 | 图片上传与 OCR 见第 10 节；识别结果必须可编辑确认后再提交 diagnose |
 | `GET /math/variants?sourceItemId=` | 同步 | 变式链 `VariantItem[]`（isomorphic/condition/reverse）；带 `sourceItemId` 只返回该源的变式（按 `stem.sourceItemId` 过滤，跨页自动补齐，cursor 语义不变）；响应含 `verificationStatus`/`sourceItemId` |
 | `POST /math/variants` | 异步 | `{sourceItemId}` 对指定题生成新变式，202，job kind `math.variant_generate`；429/幂等键同 diagnose |
