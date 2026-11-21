@@ -117,7 +117,7 @@ function shift(delta: number) {
 const successRate = computed(() => {
   const o = overview.value
   if (!o || o.totals.calls <= 0) return null
-  const ok = o.byStatus.find((s) => s.status === 'ok')?.calls ?? 0
+  const ok = o.byStatus.find((s) => s.status === 'success')?.calls ?? 0
   return `${((ok / o.totals.calls) * 100).toFixed(1)}%`
 })
 

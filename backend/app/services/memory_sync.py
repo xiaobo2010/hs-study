@@ -70,7 +70,7 @@ async def load_source_memory(
     )
 
 
-async def _enqueue_memory_index(db: AsyncSession, user: CurrentUser, item: MemoryItem) -> None:
+async def _enqueue_memory_index(db: AsyncSession, user: SyncUser, item: MemoryItem) -> None:
     await _enqueue_job(
         db,
         user,

@@ -3,6 +3,7 @@ import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { Bot, ChartColumnBig, ClipboardCheck, Ticket, UsersRound } from 'lucide-vue-next'
 import type { Component } from 'vue'
 import AdminToasts from '@/components/admin/AdminToasts.vue'
+import { useMock } from '@/lib/mode'
 
 interface AdminNavItem {
   to: string
@@ -12,8 +13,7 @@ interface AdminNavItem {
 
 const route = useRoute()
 
-const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-const demoMode = (env?.VITE_USE_MOCK ?? 'mock') !== 'false'
+const demoMode = useMock
 
 const navItems: AdminNavItem[] = [
   { to: '/admin/users', title: '用户', icon: UsersRound },
