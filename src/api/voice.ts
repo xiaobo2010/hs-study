@@ -1,6 +1,6 @@
 import { ApiError, parseApiError } from './client'
 
-export type TtsVoice = 'zh-CN-XiaoxiaoNeural' | 'en-US-AriaNeural' | 'en-US-GuyNeural'
+export type TtsVoice = 'zh-CN-XiaoxiaoNeural' | 'zh-CN-YunxiNeural' | 'en-US-AriaNeural' | 'en-US-GuyNeural'
 export type TtsRate = '-20%' | '+0%' | '+20%'
 
 const TTS_PATH = '/api/v1/voice/tts'

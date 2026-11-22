@@ -10,7 +10,7 @@ const store = useCoachStore()
 const route = useRoute()
 const panelRef = ref<HTMLElement | null>(null)
 const closeBtnRef = ref<HTMLButtonElement | null>(null)
-const panelInstance = ref<{ newConversation: () => void } | null>(null)
+const panelInstance = ref<{ newConversation: () => Promise<void> } | null>(null)
 
 let restoreEl: HTMLElement | null = null
 let viewportHandler: (() => void) | null = null
@@ -19,7 +19,7 @@ let bodyLocked = false
 let prevBodyOverflow = ''
 
 const FOCUSABLE =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'
 
 function close() {
   store.closeDrawer()
@@ -87,6 +87,7 @@ function unbindViewport() {
 }
 
 function onDocKeydown(e: KeyboardEvent) {
+  if (e.defaultPrevented) return
   if (e.key === 'Escape') {
     e.preventDefault()
     close()
@@ -95,7 +96,7 @@ function onDocKeydown(e: KeyboardEvent) {
   if (e.key !== 'Tab') return
   const panel = panelRef.value
   if (!panel) return
-  const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE))
+  const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => el.getClientRects().length > 0)
   if (!focusables.length) return
   const first = focusables[0]
   const last = focusables[focusables.length - 1]
@@ -119,9 +120,11 @@ watch(
       restoreEl = (document.activeElement as HTMLElement | null) ?? null
       bindDocKeydown()
       lockBody()
-      bindViewport()
       await nextTick()
-      closeBtnRef.value?.focus()
+      if (store.drawerOpen) {
+        bindViewport()
+        if (!panelRef.value?.contains(document.activeElement)) closeBtnRef.value?.focus()
+      }
     } else {
       unbindDocKeydown()
       unbindViewport()
@@ -130,6 +133,7 @@ watch(
       restoreEl = null
     }
   },
+  { immediate: true },
 )
 
 watch(
@@ -163,14 +167,13 @@ onBeforeUnmount(() => {
           aria-label="AI 学习教练"
           class="absolute inset-y-0 right-0 flex w-full flex-col overflow-hidden border-l border-line bg-paper shadow-pop md:w-[400px]"
         >
-          <header class="flex items-center gap-2.5 border-b border-line px-4 py-3">
-            <span class="grid h-8 w-8 place-items-center rounded-lg bg-brand/10 font-display text-sm font-medium text-brand" aria-hidden="true">拾</span>
+          <header class="flex items-center gap-2.5 border-b border-line px-4 py-2">
             <div class="min-w-0 flex-1">
-              <p class="font-display text-[15px] font-medium text-ink">拾级 · AI 学习教练</p>
+              <h2 class="font-display text-lg font-medium leading-[1.4] text-ink">AI 学习教练</h2>
               <p v-if="demoMode" class="text-2xs text-ink-faint">演示模式 · 回复为本地模拟</p>
             </div>
             <button
-              class="grid h-10 w-10 place-items-center rounded-lg text-ink-faint transition-colors hover:bg-ink/[0.04] hover:text-ink"
+              class="grid h-11 w-11 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-ink/[0.04] hover:text-ink"
               aria-label="新建会话"
               @click="panelInstance?.newConversation()"
             >
@@ -178,7 +181,7 @@ onBeforeUnmount(() => {
             </button>
             <button
               ref="closeBtnRef"
-              class="grid h-10 w-10 place-items-center rounded-lg text-ink-faint transition-colors hover:bg-ink/[0.04] hover:text-ink"
+              class="grid h-11 w-11 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-ink/[0.04] hover:text-ink"
               aria-label="关闭教练面板"
               @click="close"
             >
@@ -186,8 +189,8 @@ onBeforeUnmount(() => {
             </button>
           </header>
 
-          <div class="min-h-0 flex-1 px-4 py-4">
-            <CoachPanel ref="panelInstance" variant="drawer" />
+          <div class="min-h-0 flex-1 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 md:px-4">
+            <CoachPanel v-if="store.drawerOpen" ref="panelInstance" variant="drawer" />
           </div>
         </section>
       </div>

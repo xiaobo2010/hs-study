@@ -44,6 +44,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { to: '/math/daily', title: '每日一题', icon: CalendarDays },
       { to: '/math/diagnose', title: '拍题诊断与讲解', icon: Camera },
+      { to: '/math/solve', title: '手写解答评分', icon: PenLine },
       { to: '/math/variant', title: '变式训练', icon: Repeat },
       { to: '/math/mistakes', title: '错题本', icon: NotebookPen },
     ],

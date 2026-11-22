@@ -12,8 +12,8 @@ import {
   verifyWritingMaterial,
   type MaterialGenerateResult,
 } from '@/api/chinese'
-import { PageHeader } from 'xiaobo-ui'
 import OcrInput from '@/components/OcrInput.vue'
+import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 
 import { materialKinds as KIND_OPTIONS, splitMaterialTags } from './materialForm'
 import { appendRecognizedText, useWritingLeaveGuard } from './writingDraft'
@@ -236,13 +236,14 @@ async function verifyMaterial(material: WritingMaterial) {
 
 <template>
   <div>
-    <PageHeader
+    <StudyWorkspaceHeader
+      class="mb-5"
       eyebrow="语文 · 素材库"
       title="写作素材库"
-      :desc="useMock
+      :description="useMock
         ? '一座可生长的素材库：录入你的写作积累，AI 帮你按主题生成新素材。'
         : '一座可生长的素材库：录入你的写作积累，AI 帮你按主题生成新素材，未核实的 AI 内容绝不伪装成事实。'"
-      accent="chinese"
+      subject="chinese"
     />
 
     <div class="card p-5 md:p-6">

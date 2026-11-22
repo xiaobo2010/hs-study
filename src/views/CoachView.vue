@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Eraser, History, Plus, Trash2, X } from 'lucide-vue-next'
-import { PageHeader } from 'xiaobo-ui'
 import { useCoachStore } from '@/stores/coach'
 import CoachPanel from '@/components/coach/CoachPanel.vue'
 import { convPreview, convTime, convTitle, demoMode } from '@/components/coach/context'
 import type { ConversationLike } from '@/components/coach/context'
 
 const store = useCoachStore()
+const panelRef = ref<{ newConversation: () => Promise<void> } | null>(null)
 
 const historyOpen = ref(false)
 const armedDelete = ref<string | null>(null)
@@ -37,10 +37,8 @@ onBeforeUnmount(() => {
 })
 
 function newConversation() {
-  void store.createConversation(undefined).then((id) => {
-    store.selectConversation(id)
-  })
   historyOpen.value = false
+  void panelRef.value?.newConversation()
 }
 
 function selectConversation(id: string) {
@@ -85,37 +83,26 @@ function clearActive() {
 
 <template>
   <div class="flex h-full min-h-0 flex-col md:block md:h-auto">
-    <PageHeader
-      eyebrow="今日学习 · AI 教练"
-      title="AI 学习教练"
-      desc="针对具体的一题、一段、一个词给出引导：先问思路，再给提示，不替你完成作业。"
-      accent="brand"
-      compact
-    />
-
-    <div
-      v-if="demoMode"
-      class="mb-2 shrink-0 md:mb-4 [@media(max-width:767px)_and_(max-height:640px)]:mb-0"
-    >
-      <span class="chip border border-line bg-surface text-ink-faint">演示模式 · AI 回复为本地模拟</span>
-    </div>
-
-    <div
-      class="mb-3 flex shrink-0 items-center gap-2 md:hidden [@media(max-width:767px)_and_(max-height:640px)]:mb-2"
-    >
-      <button
-        class="btn-ghost min-w-0 flex-1 justify-start"
-        :aria-expanded="historyOpen"
-        aria-controls="coach-history"
-        @click="historyOpen = !historyOpen"
-      >
-        <History class="h-4 w-4 shrink-0" />
-        <span class="truncate">历史会话<span v-if="conversations.length" class="ml-1 tabular-nums text-ink-faint">{{ conversations.length }}</span></span>
-      </button>
-      <button class="btn-ghost shrink-0" aria-label="新建会话" @click="newConversation">
-        <Plus class="h-4 w-4" />
-      </button>
-    </div>
+    <header class="mb-2 flex shrink-0 items-center justify-between gap-2 md:mb-4 md:pt-1">
+      <div class="min-w-0">
+        <h1 class="font-display text-xl font-medium leading-[1.4] text-ink md:text-[28px]">AI 学习教练</h1>
+        <p v-if="demoMode" class="text-2xs leading-5 text-ink-soft">演示模式 · 本地模拟回复</p>
+      </div>
+      <div class="flex items-center gap-1.5 md:hidden">
+        <button
+          class="btn-ghost h-11 w-11 shrink-0 p-0"
+          aria-label="历史会话"
+          :aria-expanded="historyOpen"
+          aria-controls="coach-history"
+          @click="historyOpen = !historyOpen"
+        >
+          <History class="h-4 w-4" aria-hidden="true" />
+        </button>
+        <button class="btn-ghost h-11 w-11 shrink-0 p-0" aria-label="新建会话" @click="newConversation">
+          <Plus class="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+    </header>
 
     <div class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] md:grid-cols-[264px_minmax(0,1fr)] md:grid-rows-none md:gap-4">
       <aside
@@ -187,8 +174,8 @@ function clearActive() {
         </div>
       </aside>
 
-      <div class="min-w-0">
-        <CoachPanel variant="page" />
+      <div class="min-h-0 min-w-0">
+        <CoachPanel ref="panelRef" variant="page" />
       </div>
     </div>
   </div>

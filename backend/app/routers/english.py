@@ -325,7 +325,11 @@ async def practice_sets(
     async def list_items(kind: str) -> list[ContentItem]:
         stmt = (
             select(ContentItem)
-            .where(ContentItem.subject == "english", ContentItem.kind == kind)
+            .where(
+                ContentItem.subject == "english", ContentItem.kind == kind,
+                ContentItem.verification_status != "failed",
+                or_(ContentItem.created_by.is_(None), ContentItem.created_by == user.id),
+            )
             .order_by(ContentItem.id)
             .limit(min(max(limit, 1), 100))
         )
@@ -334,7 +338,11 @@ async def practice_sets(
     async def latest_item(kind: str) -> list[ContentItem]:
         stmt = (
             select(ContentItem)
-            .where(ContentItem.subject == "english", ContentItem.kind == kind)
+            .where(
+                ContentItem.subject == "english", ContentItem.kind == kind,
+                ContentItem.verification_status != "failed",
+                or_(ContentItem.created_by.is_(None), ContentItem.created_by == user.id),
+            )
             .order_by(ContentItem.id.desc())
             .limit(1)
         )
@@ -432,6 +440,8 @@ async def practice_submit(
     stmt = select(ContentItem).where(
         ContentItem.subject == "english",
         ContentItem.id.in_([int(key) for key in answers if str(key).isdigit()]),
+        ContentItem.verification_status != "failed",
+        or_(ContentItem.created_by.is_(None), ContentItem.created_by == user.id),
     )
     items = (await db.execute(stmt)).scalars().all()
     details: list[PracticeSubmitDetail] = []
@@ -478,7 +488,9 @@ async def writing_tasks(
     db: AsyncSession = Depends(get_db),
 ) -> list[WritingTaskOut]:
     stmt = select(ContentItem).where(
-        ContentItem.subject == "english", ContentItem.kind == "writing_prompt"
+        ContentItem.subject == "english", ContentItem.kind == "writing_prompt",
+        ContentItem.verification_status != "failed",
+        or_(ContentItem.created_by.is_(None), ContentItem.created_by == user.id),
     )
     stmt = apply_cursor(stmt, ContentItem, cursor, limit)
     items = (await db.execute(stmt)).scalars().all()

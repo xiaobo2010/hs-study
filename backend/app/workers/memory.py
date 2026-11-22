@@ -10,9 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.memory_config import MemorySettings, memory_settings
 from app.ai.memory_providers import MemoryProviderClient, MemoryProviderError
-from app.models import MemoryChunk, MemoryItem
+from app.models import MemoryChunk, MemoryItem, WritingMaterial
 from app.models.jobs import Job
 from app.services.memory_chunking import ChunkingError, chunk_memory
+from app.services.library import lock_resource_write
 from app.workers import WorkerError, register
 
 _logger = logging.getLogger(__name__)
@@ -45,6 +46,9 @@ async def index_memory(db: AsyncSession, job: Job) -> dict:
     item = await db.get(MemoryItem, memory_id)
     if item is None:
         raise WorkerError("memory_not_found", f"memory {memory_id} missing")
+    if item.user_id != job.user_id:
+        raise WorkerError("memory_not_found", f"memory {memory_id} missing")
+    source = (item.user_id, item.source_type, item.source_id)
     # 幂等：过期 Job（条目已更新到新版本）安全结束，不覆盖新版本
     if item.latest_revision != revision or item.content_hash != content_hash:
         return {"skipped": True, "reason": "stale_revision"}
@@ -69,8 +73,17 @@ async def index_memory(db: AsyncSession, job: Job) -> dict:
     try:
         vectors = await _provider_client().embed_texts([chunk.embed_input for chunk in chunks])
     except MemoryProviderError as exc:
+        item = await _current_item(db, memory_id, revision, content_hash, source)
+        if item is None:
+            return {"skipped": True, "reason": "stale_revision"}
         await _fail(db, item, revision, exc.code)
         raise WorkerError(exc.code, exc.message) from None
+
+    item = await _current_item(db, memory_id, revision, content_hash, source)
+    if item is None:
+        return {"skipped": True, "reason": "stale_revision"}
+    if item.active_revision == revision:
+        return {"skipped": True, "reason": "already_indexed"}
 
     invalid = _validate_vectors(vectors, len(chunks), settings.embedding_dim)
     if invalid is not None:
@@ -114,6 +127,22 @@ async def index_memory(db: AsyncSession, job: Job) -> dict:
         elapsed,
     )
     return {"indexed": True, "memoryId": item.id, "revision": revision, "chunks": len(chunks)}
+
+
+async def _current_item(db, memory_id, revision, content_hash, source):
+    if source[1] == "writing_material":
+        await lock_resource_write(db, WritingMaterial, 2)
+        material = await db.scalar(select(WritingMaterial).where(
+            WritingMaterial.id == int(source[2]), WritingMaterial.user_id == source[0],
+        ).with_for_update().execution_options(populate_existing=True))
+        if material is None or material.verification == "failed":
+            return None
+    item = await db.get(MemoryItem, memory_id, with_for_update=True, populate_existing=True)
+    if item is None or (item.user_id, item.source_type, item.source_id) != source:
+        return None
+    if item.latest_revision != revision or item.content_hash != content_hash:
+        return None
+    return item
 
 
 async def _fail(db: AsyncSession, item: MemoryItem, revision: int, code: str) -> None:

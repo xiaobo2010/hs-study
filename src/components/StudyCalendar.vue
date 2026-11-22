@@ -13,18 +13,26 @@ function monthString(d: Date): string {
 
 const month = ref(monthString(now))
 const days = ref<CalendarDay[]>([])
-const summary = ref('')
+const summary = computed(() => {
+  const count = days.value.reduce((total, day) => total + day.count, 0)
+  const active = days.value.filter(day => day.count > 0).length
+  return `本月积累 ${count} 条学习记录，学习 ${active} 天（作答与写作）。`
+})
 const loading = ref(true)
 const error = ref('')
 let requestId = 0
 
 const WEEK_LABELS = ['一', '二', '三', '四', '五', '六', '日']
 
-const cellStyle: Record<CalendarDay['state'], string> = {
-  done: 'bg-success/[0.08] text-success',
-  partial: 'bg-warn/[0.08] text-warn',
+const cellStyle = {
+  active: 'bg-success/[0.08] text-success',
   none: 'bg-ink/[0.03] text-ink-faint/70',
   future: 'text-ink-faint/40',
+}
+
+function activityStyle(day: CalendarDay): string {
+  if (day.count > 0) return cellStyle.active
+  return day.state === 'future' ? cellStyle.future : cellStyle.none
 }
 
 const monthParts = computed(() => month.value.split('-').map(Number))
@@ -53,7 +61,6 @@ async function load() {
     const c = await fetchCalendar(month.value)
     if (id !== requestId) return
     days.value = c.days
-    summary.value = c.summary
   } catch (err) {
     if (id !== requestId) return
     error.value = err instanceof Error ? err.message : String(err)
@@ -108,25 +115,21 @@ onMounted(() => void load())
         <div
           v-for="d in days"
           :key="d.date"
-          :title="`${month}-${String(d.date).padStart(2, '0')}：已完成 ${d.count} 项，计划 ${d.plannedCount ?? 0} 项`"
+          :title="`${month}-${String(d.date).padStart(2, '0')}：${d.count > 0 ? `积累 ${d.count} 条学习记录` : '暂无学习记录'}`"
           class="relative grid aspect-square place-items-center rounded-lg text-[14px] tabular-nums"
-          :class="[cellStyle[d.state], isCurrentMonth && d.date === todayDate ? 'ring-2 ring-brand/40' : '']"
+          :class="[activityStyle(d), isCurrentMonth && d.date === todayDate ? 'ring-2 ring-brand/40' : '']"
         >
-          <span>{{ d.date }}</span>
-          <span
-            v-if="d.state === 'future' && d.plannedCount"
-            class="absolute bottom-1 h-1 w-1 rounded-full bg-brand/70"
-            aria-hidden="true"
-          />
+          <div class="flex flex-col items-center leading-tight">
+            <span>{{ d.date }}</span>
+            <span v-if="d.count > 0" class="text-[10px] leading-tight">{{ d.count }} 条</span>
+          </div>
         </div>
       </div>
       <div class="mt-4 flex flex-wrap items-center gap-3 text-[13px] text-ink-faint">
-        <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-success/60" />当日计划全部完成</span>
-        <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-warn/60" />部分完成</span>
-        <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-ink/15" />未学习</span>
-        <span class="flex items-center gap-1"><span class="h-1 w-1 rounded-full bg-brand/70" />当天有计划</span>
+        <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-success/60" />有学习记录</span>
+        <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-ink/15" />暂无学习记录</span>
       </div>
-      <p v-if="summary" class="mt-3 rounded-xl bg-ink/[0.03] p-3 text-[15px] leading-7 text-ink-soft">{{ summary }}</p>
+      <p class="mt-3 rounded-xl bg-ink/[0.03] p-3 text-[15px] leading-7 text-ink-soft">{{ summary }}</p>
     </template>
   </div>
 </template>

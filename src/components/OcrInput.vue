@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onDeactivated, ref, useId, watch } from 'vue'
 import { routeLocationKey } from 'vue-router'
-import { ImagePlus, Loader2 } from 'lucide-vue-next'
+import { Camera, ImagePlus, Loader2 } from 'lucide-vue-next'
 import { ApiError } from '@/api/client'
 import { readStoredOcr, recognizeOcrImage, uploadOcrImage, type OcrAsset } from '@/api/ocr'
 import { useMock } from '@/lib/mode'
@@ -22,6 +22,7 @@ const maxImageBytes = 8 * 1024 * 1024
 const hintId = useId()
 const route = inject(routeLocationKey, null)
 const picker = ref<HTMLInputElement | null>(null)
+const camera = ref<HTMLInputElement | null>(null)
 const queue = ref<QueuedImage[]>([])
 const activeFile = ref('')
 const notice = ref('')
@@ -30,12 +31,21 @@ const failure = ref<{ id: number; text: string }>()
 const busy = computed(() => activeFile.value !== '')
 let nextId = 0
 let activeRun: AbortController | undefined
+let selectionVersion = 0
+const pickerVersions = new WeakMap<HTMLInputElement, number>()
+
+function openPicker(input: HTMLInputElement | null) {
+  if (!input || props.disabled || activeRun) return
+  pickerVersions.set(input, selectionVersion)
+  input.click()
+}
 
 function addImages(event: Event) {
   const input = event.target as HTMLInputElement
   const files = Array.from(input.files ?? [])
   input.value = ''
-  if (props.disabled || activeRun || !files.length) return
+  if (props.disabled || activeRun || pickerVersions.get(input) !== selectionVersion) return
+  if (!files.length) return
 
   notice.value = ''
   let rejected = 0
@@ -64,6 +74,7 @@ function cancelRun() {
 }
 
 function reset() {
+  selectionVersion++
   cancelRun()
   queue.value = []
   failure.value = undefined
@@ -74,7 +85,10 @@ function reset() {
 watch(
   () => props.disabled,
   (disabled) => {
-    if (disabled) cancelRun()
+    if (disabled) {
+      selectionVersion++
+      cancelRun()
+    }
   },
   { flush: 'sync' },
 )
@@ -118,8 +132,11 @@ async function recognize() {
       activeFile.value = item.file.name || '图片'
       let text: string
       try {
-        item.asset ??= await uploadOcrImage(item.file, run.signal)
-        if (activeRun !== run) return
+        if (!item.asset) {
+          const asset = await uploadOcrImage(item.file, run.signal)
+          if (activeRun !== run) return
+          item.asset = asset
+        }
 
         text = ''
         if (item.idempotencyKey || (item.asset.ocrStatus === 'done' && !item.checkedStored)) {
@@ -170,6 +187,15 @@ async function recognize() {
   <div class="min-w-0 space-y-2 rounded-xl border border-line bg-sand/30 p-3">
     <div class="flex flex-wrap items-center gap-2">
       <input
+        ref="camera"
+        type="file"
+        :accept="allowedTypes.join(',')"
+        capture="environment"
+        hidden
+        :disabled="disabled || busy"
+        @change="addImages"
+      />
+      <input
         ref="picker"
         type="file"
         :accept="allowedTypes.join(',')"
@@ -183,10 +209,20 @@ async function recognize() {
         class="btn-ghost"
         :disabled="disabled || busy"
         :aria-describedby="hintId"
-        @click="picker?.click()"
+        @click="openPicker(picker)"
       >
         <ImagePlus class="h-4 w-4" aria-hidden="true" />
         添加图片<span class="text-xs">（可选）</span>
+      </button>
+      <button
+        type="button"
+        class="btn-ghost"
+        :disabled="disabled || busy"
+        :aria-describedby="hintId"
+        @click="openPicker(camera)"
+      >
+        <Camera class="h-4 w-4" aria-hidden="true" />
+        拍照
       </button>
       <button
         v-if="queue.length || busy"

@@ -1,4 +1,5 @@
 import { ApiError, delay, notWiredError, parseApiError, requestJson } from './client'
+import { invalidateTodayBundle } from './today'
 import { fetchJob, pollJob, type JobAcceptedWire, type JobWire } from '@/lib/job'
 import { useMock } from '@/lib/mode'
 import { mathProblem, mistakes, mockDailyProblem, variants } from '@/mock/math'
@@ -115,17 +116,91 @@ interface AssetWire {
   createdAt: string
 }
 
-export async function uploadMathImage(file: File): Promise<number> {
+export async function uploadMathImage(file: File, options: { signal?: AbortSignal } = {}): Promise<number> {
+  if (useMock) {
+    await delay(350)
+    if (options.signal?.aborted) throw new ApiError('aborted', '已中止', 0)
+    return 90001
+  }
   const form = new FormData()
   form.append('file', file)
   const response = await fetch(ASSETS_PATH, {
     method: 'POST',
     credentials: 'include',
+    signal: options.signal,
     body: form,
   })
   if (!response.ok) throw await parseApiError(response)
   const asset = (await response.json()) as AssetWire
   return asset.id
+}
+
+export interface MathSolutionStep {
+  title: string
+  feedback: string
+  status: 'correct' | 'partial' | 'incorrect' | 'unknown'
+}
+
+export interface MathSolutionGrade {
+  status: 'graded' | 'needs_clearer_image' | 'insufficient_context'
+  score: number | null
+  maxScore: number
+  transcription: string
+  steps: MathSolutionStep[]
+  feedback: string
+  model?: string
+  requestId?: string
+}
+
+export interface GradeMathSolutionInput {
+  problemText?: string
+  answerAssetId: number
+  idempotencyKey: string
+}
+
+export class MathSolutionJobFailed extends ApiError {}
+
+export async function gradeMathSolution(
+  input: GradeMathSolutionInput,
+  options: { signal?: AbortSignal } = {},
+): Promise<MathSolutionGrade> {
+  if (useMock) {
+    await delay(800)
+    if (options.signal?.aborted) throw new ApiError('aborted', '已中止', 0)
+    return {
+      status: 'graded',
+      score: 8,
+      maxScore: 10,
+      transcription: '演示识别：设 x² − 5x + 6 = 0，因式分解得 (x − 2)(x − 3) = 0，所以 x = 2 或 x = 3。',
+      steps: [
+        { title: '因式分解', status: 'correct', feedback: '演示反馈：两个因式展开后与原式一致。' },
+        { title: '写出结论并检验', status: 'partial', feedback: '演示反馈：结论正确，可以补写代入原方程的检验。' },
+      ],
+      feedback: '这是固定演示结果，不是对所上传答案的真实评分。真实批改会逐步读取你的解答并给出反馈。',
+    }
+  }
+  const accepted = await requestJson<JobAcceptedWire>('/api/v1/math/solutions/grade', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: options.signal,
+    body: JSON.stringify({ ...input, answerAssetId: String(input.answerAssetId) }),
+  })
+  if (options.signal?.aborted) throw new ApiError('aborted', '已中止', 0)
+  let job: JobWire
+  try {
+    job = await pollJob(accepted.jobId, { signal: options.signal })
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 0 && !['aborted', 'job_timeout'].includes(cause.code)) {
+      throw new MathSolutionJobFailed(cause.code, cause.message, cause.status, cause.requestId)
+    }
+    throw cause
+  }
+  if (options.signal?.aborted) throw new ApiError('aborted', '已中止', 0)
+  const result = job.result as unknown as MathSolutionGrade | null
+  if (!result || !['graded', 'needs_clearer_image', 'insufficient_context'].includes(result.status) || !Array.isArray(result.steps)) {
+    throw new ApiError('math_solution_invalid_result', '批改结果不完整，请重试。', 0)
+  }
+  return { ...result, score: result.status === 'graded' ? result.score ?? null : null }
 }
 
 export interface DiagnoseInput {
@@ -299,6 +374,7 @@ export async function attemptVariant(
       body: JSON.stringify(body),
     },
   )
+  invalidateTodayBundle()
   return {
     attemptId: wire.attemptId,
     correct: wire.correct,

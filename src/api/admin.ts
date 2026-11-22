@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { requestJson } from './client'
+import { notWiredError, requestJson } from './client'
 import { useMock } from '@/lib/mode'
 import type {
   AdminContentItem,
@@ -48,6 +48,18 @@ export interface PendingContentQuery {
   kind?: string
   cursor?: string
   limit?: number
+}
+
+export type AdminReviewedContentItem = AdminContentItem & {
+  reviewStatus?: 'pending' | 'retained' | 'removed'
+  reviewNote?: string | null
+  version?: number
+}
+
+export interface AdminContentReviewInput {
+  decision: 'retain' | 'remove'
+  note?: string
+  expectedVersion?: number
 }
 
 function withQuery(path: string, params: object): string {
@@ -162,22 +174,32 @@ export async function fetchAdminUsage(period: string): Promise<AdminUsageSummary
   return requestJson<AdminUsageSummary>(withQuery(`${BASE}/usage/summary`, { period }))
 }
 
-export async function fetchPendingContent(query: PendingContentQuery = {}): Promise<CursorPage<AdminContentItem>> {
+export async function fetchPendingContent(query: PendingContentQuery = {}): Promise<CursorPage<AdminReviewedContentItem>> {
   const itemType: AdminContentItemType = query.itemType ?? 'variant'
   if (useMock) {
-    const mock = await import('../mock/admin')
-    return mock.fetchMockPendingContent({ ...query, itemType })
+    throw notWiredError('演示模式下的生成内容复核')
   }
   if (itemType === 'variant') {
-    const page = await requestJson<CursorPage<AdminVariantItem>>(
+    const page = await requestJson<CursorPage<AdminVariantItem & AdminReviewedContentItem>>(
       withQuery(`${BASE}/content/pending`, { ...query, itemType }),
     )
-    return { ...page, items: page.items.map((item): AdminContentItem => ({ ...item, itemType })) }
+    return { ...page, items: page.items.map((item): AdminReviewedContentItem => ({ ...item, itemType })) }
   }
-  const page = await requestJson<CursorPage<AdminMaterialItem>>(
+  const page = await requestJson<CursorPage<AdminMaterialItem & AdminReviewedContentItem>>(
     withQuery(`${BASE}/content/pending`, { ...query, itemType }),
   )
-  return { ...page, items: page.items.map((item): AdminContentItem => ({ ...item, itemType })) }
+  return { ...page, items: page.items.map((item): AdminReviewedContentItem => ({ ...item, itemType })) }
+}
+
+export async function reviewAdminContent(
+  itemType: AdminContentItemType,
+  itemId: number,
+  input: AdminContentReviewInput,
+): Promise<void> {
+  if (useMock) throw notWiredError('演示模式下的生成内容复核')
+  await requestJson<unknown>(`${BASE}/content/${itemType}/${itemId}/review`, {
+    method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(input),
+  })
 }
 
 export async function verifyAdminContent(
@@ -186,21 +208,5 @@ export async function verifyAdminContent(
   status: 'verified' | 'failed',
   note?: string,
 ): Promise<void> {
-  if (useMock) {
-    const mock = await import('../mock/admin')
-    return mock.verifyMockAdminContent(itemType, itemId, status, note)
-  }
-  if (itemType === 'variant') {
-    await requestJson<unknown>(`${BASE}/content/variants/${itemId}/verification`, {
-      method: 'PATCH',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ status }),
-    })
-    return
-  }
-  await requestJson<unknown>(`${BASE}/content/materials/${itemId}/verification`, {
-    method: 'PATCH',
-    headers: JSON_HEADERS,
-    body: JSON.stringify({ status, note: note ?? null }),
-  })
+  return reviewAdminContent(itemType, itemId, { decision: status === 'verified' ? 'retain' : 'remove', note })
 }

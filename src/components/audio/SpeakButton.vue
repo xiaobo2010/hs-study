@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { Loader2, Pause, Play, Square, Volume2 } from 'lucide-vue-next'
+import type { TtsVoice } from '@/api/voice'
 import { browserTtsSupported, useTtsPlayer, type TtsPlayInput } from '@/lib/voice'
 import { useMock } from '@/lib/mode'
 
@@ -8,6 +9,7 @@ const props = withDefaults(
   defineProps<{
     text: string
     lang?: 'zh' | 'en'
+    voice?: TtsVoice
     label?: string
     accent?: 'english' | 'brand' | 'chinese' | 'math'
   }>(),
@@ -19,7 +21,7 @@ const emit = defineEmits<{ error: [message: string] }>()
 const player = useTtsPlayer()
 
 watch(
-  () => props.text,
+  () => [props.text, props.lang, props.voice],
   () => player.stop(),
 )
 
@@ -81,7 +83,7 @@ const mainIcon = computed(() => {
 const showStop = computed(() => player.status.value === 'playing' || player.status.value === 'paused')
 
 function onMainClick() {
-  const input: TtsPlayInput = { text: props.text, ...(props.lang ? { lang: props.lang } : {}) }
+  const input: TtsPlayInput = { text: props.text, lang: props.lang, voice: props.voice }
   player.playOrToggle(input)
 }
 
@@ -90,7 +92,7 @@ function onStopClick() {
 }
 
 function speakBrowser() {
-  const input: TtsPlayInput = { text: props.text, ...(props.lang ? { lang: props.lang } : {}) }
+  const input: TtsPlayInput = { text: props.text, lang: props.lang, voice: props.voice }
   player.speakBrowser(input)
 }
 
@@ -104,6 +106,7 @@ defineExpose({ speakBrowser })
       type="button"
       class="grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface text-ink-soft transition-colors hover:bg-ink/[0.04] hover:text-ink disabled:pointer-events-none disabled:opacity-40"
       :aria-label="'停止朗读'"
+      title="停止朗读"
       @click="onStopClick"
     >
       <Square class="h-4 w-4" aria-hidden="true" />

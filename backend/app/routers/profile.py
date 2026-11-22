@@ -78,30 +78,27 @@ def _local_day(value: datetime) -> date:
     return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(TZ).date()
 
 
-async def _activity(db: AsyncSession, user_id: int):
-    completed: Counter = Counter()
-    content_counts: Counter = Counter()
-    attempts = (await db.scalars(select(Attempt).where(Attempt.user_id == user_id))).all()
-    for attempt in attempts:
-        day = _local_day(attempt.created_at)
-        completed[day] += 1
-        if attempt.content_item_id is not None:
-            content_counts[(day, attempt.content_item_id)] += 1
-    versions = (await db.scalars(select(WritingVersion).join(WritingWork).where(
+async def _record_counts(db: AsyncSession, user_id: int) -> Counter[date]:
+    timestamps = (await db.scalars(select(Attempt.created_at).where(Attempt.user_id == user_id))).all()
+    counts = Counter(_local_day(timestamp) for timestamp in timestamps)
+    versions = (await db.execute(select(WritingVersion.created_at, WritingVersion.text).join(WritingWork).where(
         WritingWork.user_id == user_id, WritingVersion.text.is_not(None)
     ))).all()
-    for version in versions:
-        if version.text and version.text.strip():
-            completed[_local_day(version.created_at)] += 1
-    vocab = (await db.scalars(select(VocabState).where(VocabState.user_id == user_id))).all()
-    for state in vocab:
-        raw = (state.fsrs_state or {}).get("last_attempt_at")
-        if raw:
+    counts.update(_local_day(created_at) for created_at, text in versions if text and text.strip())
+    return counts
+
+
+async def _streak_days(db: AsyncSession, user_id: int) -> set[date]:
+    days = set(await _record_counts(db, user_id))
+    states = (await db.scalars(select(VocabState.fsrs_state).where(VocabState.user_id == user_id))).all()
+    for state in states:
+        last_attempt = (state or {}).get("last_attempt_at")
+        if last_attempt:
             try:
-                completed[_local_day(datetime.fromisoformat(raw))] += 1
+                days.add(_local_day(datetime.fromisoformat(last_attempt)))
             except (ValueError, TypeError):
                 pass
-    return completed, content_counts
+    return days
 
 
 @router.get("/stats", response_model=StudyStatsOut)
@@ -133,11 +130,11 @@ async def read_stats(user: CurrentUser = Depends(get_current_user), db: AsyncSes
     ))).all()
     words_mastered = sum(1 for row in vocab if (row.fsrs_state or {}).get("reps", 0) > 1
                          and row.lapses == 0)
-    completed, _ = await _activity(db, user.id)
+    active_days = await _streak_days(db, user.id)
     today = datetime.now(TZ).date()
-    cursor = today if completed[today] else today - timedelta(days=1)
+    cursor = today if today in active_days else today - timedelta(days=1)
     streak = 0
-    while completed[cursor]:
+    while cursor in active_days:
         streak += 1
         cursor -= timedelta(days=1)
     return StudyStatsOut(mistakes_total=len(mistakes), mistakes_mastered=mastered_count,
@@ -177,7 +174,7 @@ async def read_calendar(month: str | None = Query(default=None, pattern=r"^[0-9]
         first = date.fromisoformat(month + "-01")
     except ValueError:
         raise HTTPException(422, "invalid_month") from None
-    completed, _ = await _activity(db, user.id)
+    counts = await _record_counts(db, user.id)
     due: Counter = Counter()
     tasks = (await db.scalars(select(ReviewTask).where(ReviewTask.user_id == user.id))).all()
     for task in tasks:
@@ -188,10 +185,10 @@ async def read_calendar(month: str | None = Query(default=None, pattern=r"^[0-9]
     days = []
     for number in range(1, calendar.monthrange(first.year, first.month)[1] + 1):
         day = first.replace(day=number)
-        count = completed[day]
+        count = counts[day]
         planned = max(count, due[day])
         state = "future" if day > today else "done" if count and count == planned else "partial" if count else "none"
         days.append(CalendarDayOut(date=number, count=count, planned_count=planned, state=state))
     active = sum(day.count > 0 for day in days)
     total = sum(day.count for day in days)
-    return CalendarOut(month=month, days=days, summary=f"本月已学习 {active} 天，完成 {total} 项任务。")
+    return CalendarOut(month=month, days=days, summary=f"本月积累 {total} 条学习记录，学习 {active} 天（作答与写作）。")

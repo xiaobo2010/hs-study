@@ -1,28 +1,40 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { AlertTriangle, CheckCircle2, CircleDashed, NotebookPen, RefreshCw } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ArrowRight, CheckCircle2, CircleDashed, RefreshCw, Sparkles } from 'lucide-vue-next'
+import { useRoute } from 'vue-router'
 import type { MistakeItem, MistakeStatus } from '@/mock/types'
 import { ApiError } from '@/api/client'
 import { fetchMistakes, masteredMistake, type MistakeFilters } from '@/api/math'
 import { mistakeKnowledges, mistakeTypes } from '@/mock/math'
 import { useMock } from '@/lib/mode'
-import { PageHeader } from 'xiaobo-ui'
+import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
+import { useCoachStore } from '@/stores/coach'
+import { questionCoachDraft } from '@/views/questionCoachDraft'
+
+const route = useRoute()
+const coach = useCoachStore()
 
 const loading = ref(true)
 const list = ref<MistakeItem[]>([])
 const knowledge = ref('all')
 const errorType = ref('all')
-const status = ref<'all' | MistakeStatus>('all')
+const status = ref<'all' | MistakeStatus>(route.query.status === 'mastered' ? 'mastered' : 'all')
 
 const loadError = ref<ApiError | null>(null)
 const actionError = ref('')
 const masteredNote = ref('')
 const masteredMarked = ref<string[]>([])
 const markingId = ref<string | null>(null)
+const reviewId = computed(() => typeof route.query.review === 'string' ? route.query.review : '')
+const reviewSnapshot = ref<MistakeItem>()
+const review = computed(() => list.value.find((item) => item.id === reviewId.value)
+  ?? (reviewSnapshot.value?.id === reviewId.value ? reviewSnapshot.value : undefined))
 
 const knowledgeOptions = ref<string[]>([])
 const errorTypeOptions = ref<string[]>([])
 let loadSequence = 0
+let alive = true
+onBeforeUnmount(() => { alive = false; loadSequence++ })
 
 function toApiError(error: unknown, code: string, message: string): ApiError {
   return error instanceof ApiError ? error : new ApiError(code, message, 0)
@@ -37,6 +49,17 @@ function absorbOptions(items: MistakeItem[]) {
       errorTypeOptions.value = [...errorTypeOptions.value, m.errorType]
     }
   }
+}
+
+watch(review, (item) => {
+  if (item) reviewSnapshot.value = item
+})
+
+function askCoach(item: MistakeItem) {
+  const content = [item.stem && `题目：${item.stem}`, item.knowledge && `考点：${item.knowledge}`, item.errorType && `已记录的错因：${item.errorType}`].filter(Boolean).join('\n')
+  if (!content) return
+  void coach.openWithContext({ subject: 'math', title: `错题复盘 · ${(item.knowledge || '数学').slice(0, 100)} · ${item.id}`, source: route.fullPath, content },
+    questionCoachDraft('请帮我复盘这道错题，引导我先找到关键条件和容易出错的一步。', content))
 }
 
 async function reload() {
@@ -89,20 +112,12 @@ const statusMeta: Record<MistakeStatus, { label: string; cls: string }> = {
   mastered: { label: '已掌握', cls: 'bg-success/10 text-success' },
 }
 
-const statusFilters = computed<{ key: 'all' | MistakeStatus; label: string }[]>(() =>
-  useMock
-    ? [
-        { key: 'all', label: '全部' },
-        { key: 'unmastered', label: '未掌握' },
-        { key: 'learning', label: '巩固中' },
-        { key: 'mastered', label: '已掌握' },
-      ]
-    : [
-        { key: 'all', label: '全部' },
-        { key: 'unmastered', label: '未掌握' },
-        { key: 'learning', label: '巩固中' },
-      ],
-)
+const statusFilters: { key: 'all' | MistakeStatus; label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 'unmastered', label: '未掌握' },
+  { key: 'learning', label: '巩固中' },
+  { key: 'mastered', label: '已掌握' },
+]
 
 function isMarked(id: string) {
   return masteredMarked.value.includes(id)
@@ -121,10 +136,12 @@ async function markMastered(id: string) {
   actionError.value = ''
   try {
     const out = await masteredMistake(id)
+    if (!alive) return
     if (!isMarked(id)) masteredMarked.value = [...masteredMarked.value, id]
     masteredNote.value = out.note
     await reload()
   } catch (error) {
+    if (!alive) return
     const e = toApiError(error, 'mastered_failed', '标记失败')
     actionError.value = `${e.code}：${e.message}`
   } finally {
@@ -134,116 +151,82 @@ async function markMastered(id: string) {
 </script>
 
 <template>
-  <div>
-    <PageHeader
+  <div class="mx-auto max-w-[960px] space-y-5 pb-7">
+    <StudyWorkspaceHeader
       eyebrow="数学 · 错题本"
-      title="错题本"
-      desc="按知识点、错误类型、掌握状态三个维度整理，掌握销账，未掌握滚动复习。"
-      accent="math"
-    />
+      :title="reviewId ? '错题复盘' : '错题本'"
+      :description="reviewId ? '先回想当时的思路，再对照错因，确认这次能独立解出。' : '按知识点、错因或掌握状态找题，打开一道题单独复盘。'"
+      subject="math"
+      artwork="/workspace-art/daily.webp"
+      :back-to="reviewId ? '/math/mistakes' : '/'"
+      :back-label="reviewId ? '返回错题本' : '今日学习'"
+    >
+      <button v-if="review && (review.stem || review.knowledge || review.errorType)" type="button" class="btn-ghost mt-2 min-h-11" @click="askCoach(review)"><Sparkles class="h-4 w-4" />请教这一题</button>
+    </StudyWorkspaceHeader>
 
-    <div>
-      <div
-        v-if="loadError"
-        class="card mb-4 rounded-xl border-l-2 border-danger bg-danger/[0.04] p-3.5"
-        role="alert"
-      >
-        <div class="flex items-center gap-1.5">
-          <AlertTriangle class="h-4 w-4 text-danger" />
-          <p class="text-xs font-medium text-danger">{{ loadError.code }}</p>
-        </div>
-        <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ loadError.message }}</p>
-        <button type="button" class="btn-ghost mt-3" @click="reload"><RefreshCw class="h-4 w-4" />重新加载</button>
-      </div>
-
-      <div v-if="masteredNote" class="card mb-4 rounded-xl border-l-2 border-success bg-success/[0.04] p-3.5">
-        <p class="text-[15px] leading-7 text-ink-soft">{{ masteredNote }}</p>
-      </div>
-
-      <div v-if="actionError" class="card mb-4 rounded-xl border-l-2 border-danger bg-danger/[0.04] p-3.5">
-        <p class="text-[15px] leading-7 text-danger">{{ actionError }}</p>
-      </div>
-
-      <div class="card mb-4 space-y-3 p-4">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="mr-1 w-14 text-xs text-ink-faint">知识点</span>
-          <button
-            v-for="k in ['all', ...knowledgeChips]"
-            :key="k"
-            class="chip border"
-            :class="knowledge === k ? 'border-math/40 bg-math/[0.06] text-math' : 'border-line text-ink-faint hover:text-ink'"
-            :aria-pressed="knowledge === k"
-            @click="knowledge = k"
-          >{{ k === 'all' ? '全部' : k }}</button>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="mr-1 w-14 text-xs text-ink-faint">错误类型</span>
-          <button
-            v-for="t in ['all', ...errorTypeChips]"
-            :key="t"
-            class="chip border"
-            :class="errorType === t ? 'border-math/40 bg-math/[0.06] text-math' : 'border-line text-ink-faint hover:text-ink'"
-            :aria-pressed="errorType === t"
-            @click="errorType = t"
-          >{{ t === 'all' ? '全部' : t }}</button>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="mr-1 w-14 text-xs text-ink-faint">掌握状态</span>
-          <button
-            v-for="s in statusFilters"
-            :key="s.key"
-            class="chip border"
-            :class="status === s.key ? 'border-math/40 bg-math/[0.06] text-math' : 'border-line text-ink-faint hover:text-ink'"
-            :aria-pressed="status === s.key"
-            @click="status = s.key"
-          >{{ s.label }}</button>
-        </div>
-      </div>
-
-      <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint" role="status">正在加载错题…</div>
-      <p v-else-if="!loadError" class="mb-3 text-xs text-ink-faint">共 {{ filtered.length }} 道错题</p>
-
-      <div v-if="!loading && !loadError && filtered.length === 0" class="card grid place-items-center p-8 text-center sm:p-10">
-        <NotebookPen class="h-8 w-8 text-ink-faint/60" />
-        <p class="mt-3 text-sm text-ink-soft">{{ knowledge === 'all' && errorType === 'all' && status === 'all' ? '暂时还没有错题。' : '当前筛选条件下没有错题。' }}</p>
-      </div>
-
-      <div v-else-if="!loading && !loadError" class="space-y-3">
-        <div v-for="m in filtered" :key="m.id" class="card p-4 md:p-5">
-          <div class="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
-            <p class="min-w-0 whitespace-pre-wrap break-words text-[17px] leading-8 text-ink">{{ m.stem }}</p>
-            <span class="chip shrink-0" :class="statusMeta[m.status].cls">{{ statusMeta[m.status].label }}</span>
-          </div>
-          <div class="mt-2.5 flex flex-wrap items-center gap-2">
-            <span class="chip bg-math/[0.06] text-math">{{ m.knowledge }}</span>
-            <span class="chip bg-warn/[0.08] text-warn">{{ m.errorType }}</span>
-            <span class="text-[13px] text-ink-faint">{{ m.date }} 收录</span>
-          </div>
-          <div class="mt-3 rounded-xl bg-ink/[0.02] p-3.5">
-            <p class="text-xs font-medium text-ink-soft">错因分析</p>
-            <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ m.analysis }}</p>
-          </div>
-          <div class="mt-3 flex justify-end">
-            <button
-              class="btn-ghost h-8"
-              :class="m.status === 'mastered' || isMarked(m.id) ? 'text-success' : ''"
-              :disabled="!useMock && (markingId === m.id || isMarked(m.id))"
-              @click="markMastered(m.id)"
-            >
-              <component :is="m.status === 'mastered' || isMarked(m.id) ? CheckCircle2 : CircleDashed" class="h-4 w-4" />
-              {{
-                useMock
-                  ? m.status === 'mastered'
-                    ? '已标记掌握，点击撤销'
-                    : '标记已掌握'
-                  : isMarked(m.id)
-                    ? '已记录掌握信号'
-                    : '标记已掌握'
-              }}
-            </button>
-          </div>
-        </div>
-      </div>
+    <p v-if="masteredNote" class="mb-4 text-sm text-success" role="status">{{ masteredNote }}</p>
+    <p v-if="actionError" class="mb-4 text-sm text-danger" role="alert">{{ actionError }}</p>
+    <div v-if="loadError" class="card mb-4 p-5" role="alert">
+      <p class="text-sm text-danger">{{ loadError.message }}</p>
+      <button type="button" class="btn-ghost mt-3 min-h-11" @click="reload"><RefreshCw class="h-4 w-4" />重新加载</button>
     </div>
+
+    <section v-if="review" class="card p-5 sm:p-8" aria-label="错题复盘">
+      <div class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-soft">
+        <span class="chip" :class="statusMeta[review.status].cls">{{ statusMeta[review.status].label }}</span>
+        <span v-if="review.knowledge">{{ review.knowledge }}</span>
+        <span v-if="review.errorType">{{ review.errorType }}</span>
+        <span>{{ review.date }} 收录</span>
+      </div>
+      <p class="max-w-[65ch] whitespace-pre-wrap break-words text-lg leading-8 text-ink">{{ review.stem || '这道错题没有可显示的题面。' }}</p>
+      <details v-if="review.analysis" :key="review.id" class="mt-5 border-y border-line">
+        <summary class="min-h-11 cursor-pointer py-3 text-sm font-medium text-ink">展开错因分析</summary>
+        <p class="max-w-[65ch] whitespace-pre-wrap break-words pb-4 text-[15px] leading-7 text-ink-soft">{{ review.analysis }}</p>
+      </details>
+      <div class="mt-6">
+        <button v-if="useMock || review.status !== 'mastered' || isMarked(review.id)" type="button" class="btn-brand min-h-11 w-full sm:w-auto" :disabled="!useMock && (markingId !== null || isMarked(review.id))" @click="markMastered(review.id)">
+          <component :is="review.status === 'mastered' || isMarked(review.id) ? CheckCircle2 : CircleDashed" class="h-4 w-4" />
+          {{ markingId === review.id ? '记录中…' : isMarked(review.id) ? '已记录掌握信号' : review.status === 'mastered' ? '撤销掌握标记' : '标记已掌握' }}
+        </button>
+      </div>
+    </section>
+
+    <template v-else>
+      <section v-if="!reviewId" class="mb-5 grid gap-3 rounded-xl border border-line bg-surface p-4 sm:grid-cols-3" aria-label="错题筛选">
+        <label class="min-w-0 text-sm text-ink-soft">知识点
+          <select v-model="knowledge" class="input mt-1 min-h-11"><option value="all">全部</option><option v-for="k in knowledgeChips" :key="k" :value="k">{{ k }}</option></select>
+        </label>
+        <label class="min-w-0 text-sm text-ink-soft">错误类型
+          <select v-model="errorType" class="input mt-1 min-h-11"><option value="all">全部</option><option v-for="t in errorTypeChips" :key="t" :value="t">{{ t }}</option></select>
+        </label>
+        <label class="min-w-0 text-sm text-ink-soft">掌握状态
+          <select v-model="status" class="input mt-1 min-h-11"><option v-for="s in statusFilters" :key="s.key" :value="s.key">{{ s.label }}</option></select>
+        </label>
+      </section>
+      <p v-if="loading" class="card p-6 text-sm text-ink-soft" role="status">正在加载错题…</p>
+      <template v-else-if="!loadError">
+        <p v-if="reviewId" class="card p-6 text-sm leading-7 text-ink-soft" role="status">当前列表里找不到这道错题。返回错题本可重新筛选。</p>
+        <p v-else-if="filtered.length === 0" class="card p-6 text-sm leading-7 text-ink-soft">{{ knowledge === 'all' && errorType === 'all' && status === 'all' ? '暂时还没有错题。' : '当前筛选条件下没有错题。' }}</p>
+        <section v-else aria-label="错题列表">
+          <p class="mb-3 text-sm text-ink-soft" role="status">共 {{ filtered.length }} 道错题</p>
+          <ul class="divide-y divide-line border-y border-line">
+            <li v-for="item in filtered" :key="item.id">
+              <RouterLink :to="{ path: '/math/mistakes', query: { review: item.id, status: item.status === 'mastered' ? 'mastered' : undefined } }" class="grid min-h-20 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-lg px-3 py-4 transition-colors hover:bg-sand/35 sm:px-5">
+                <div class="min-w-0">
+                  <p class="line-clamp-2 break-words text-[17px] leading-7 text-ink">{{ item.stem || item.knowledge || '数学错题' }}</p>
+                  <div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+                    <span class="chip" :class="statusMeta[item.status].cls">{{ statusMeta[item.status].label }}</span>
+                    <span v-if="item.knowledge">{{ item.knowledge }}</span>
+                    <span v-if="item.errorType">{{ item.errorType }}</span>
+                    <span>{{ item.date }} 收录</span>
+                  </div>
+                </div>
+                <ArrowRight class="h-4 w-4 text-ink-soft" aria-hidden="true" />
+              </RouterLink>
+            </li>
+          </ul>
+        </section>
+      </template>
+    </template>
   </div>
 </template>

@@ -381,7 +381,7 @@ def test_material_generate_missing_source_fails_with_bad_json_billing(client, ai
     assert snapshot["fuel"]["used"] > 0
 
 
-def test_material_verify_writes_back_and_missing_material_fails(client, ai_ready, monkeypatch):
+def test_material_verify_signals_only_and_missing_material_fails(client, ai_ready, monkeypatch):
     client.get("/api/v1/ai/quota", headers=auth_headers())
     material_id = seed_material()
 
@@ -394,14 +394,37 @@ def test_material_verify_writes_back_and_missing_material_fails(client, ai_ready
     assert job["status"] == "done", job
     result = job["result"]
     assert result["materialId"] == material_id
-    assert result["verification"] == "verified"
-    assert result["note"] == "出处可查，引文与原文一致。"
+    assert result["verification"] == "unverified"
+    assert result["note"] == "我的批注：可用于「坚守」主题。"
+    assert result["qualitySignal"] == VERIFY_JSON
     assert result["units"] == 2
 
     rows = load_rows()
     assert len(rows["materials"]) == 1
-    assert rows["materials"][0].verification == "verified"
+    assert rows["materials"][0].verification == "unverified"
     assert rows["materials"][0].note == "我的批注：可用于「坚守」主题。"
+
+    owner = auth_headers(uid="verify-owner", username="owner", groups="study-users,admins")
+    retained = client.patch(
+        f"/api/v1/admin/content/material/{material_id}/review", headers=owner,
+        json={"decision": "retain", "note": "人工保留"},
+    )
+    assert retained.status_code == 200
+
+    async def negative_signal(payload):
+        return chat_body({"verification": "failed", "note": "AI 质疑"})
+
+    monkeypatch.setattr(providers, "chat_completion", negative_signal)
+    retained_job = run_job(client, "composition.material_verify", {"materialId": material_id})
+    assert retained_job["status"] == "done"
+    assert retained_job["result"]["verification"] == "verified"
+    assert retained_job["result"]["note"] == "人工保留"
+    assert retained_job["result"]["qualitySignal"]["verification"] == "failed"
+    assert load_rows()["materials"][0].verification == "verified"
+    assert client.patch(
+        f"/api/v1/admin/content/material/{material_id}/review", headers=owner,
+        json={"decision": "remove", "note": "人工移除"},
+    ).status_code == 200
 
     called = {"count": 0}
 
@@ -413,6 +436,11 @@ def test_material_verify_writes_back_and_missing_material_fails(client, ai_ready
     missing = run_job(client, "composition.material_verify", {"materialId": 9999})
     assert missing["status"] == "failed", missing
     assert missing["result"]["error"]["code"] == "material_not_found"
+    removed = run_job(client, "composition.material_verify", {"materialId": material_id})
+    assert removed["status"] == "failed", removed
+    assert removed["result"]["error"]["code"] == "material_not_found"
+    assert load_rows()["materials"][0].verification == "failed"
+    assert load_rows()["materials"][0].note == "人工移除"
     assert called["count"] == 0
 
 

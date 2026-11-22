@@ -318,5 +318,6 @@ export async function submitWritingEssay(input: WritingSubmitInput): Promise<Wri
   if (essay === null || workId === null || versionId === null) {
     throw new ApiError('job_bad_result', `任务 ${accepted.jobId} 返回的批改结果格式不合法`, 0)
   }
+  invalidateTodayBundle()
   return { essay, workId, versionId }
 }

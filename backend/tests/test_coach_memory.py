@@ -22,9 +22,22 @@ def idle_worker(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr("app.workers.claim_next", _nothing)
 
+    async def completion(payload):
+        if payload.get("tools"):
+            from app.ai.providers import UpstreamError
+            raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
+        raise AssertionError("unexpected non-tool completion")
+    monkeypatch.setattr(providers, "chat_completion", completion)
+
 
 def make_fake_stream(captured, deltas=("先想想", "已知是什么？")):
     def fake_stream(payload, meta):
+        if payload.get("tools"):
+            async def unsupported():
+                from app.ai.providers import UpstreamError
+                raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
+                yield b""
+            return unsupported()
         captured.append(payload)
         meta["content_type"] = "text/event-stream"
 
@@ -157,7 +170,7 @@ def test_use_memory_default_injects_block_and_meta(client: TestClient, monkeypat
     )
     assert deltas == "先想想已知是什么？"
 
-    assert usage_log_count() == 1
+    assert usage_log_count() == 2
 
 
 def test_use_memory_false_skips_retrieval(client: TestClient, monkeypatch):

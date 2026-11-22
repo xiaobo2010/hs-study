@@ -40,7 +40,7 @@ ReviewTask: pending → completed | skipped            （过期不删，保留 
 Mastery:    unmastered → learning → mastered          （延时复习失败可回退 learning）
 WritingVersion: version_no 单调递增，反馈挂在版本上，作品不可物理删除历史版本
 VocabState: new → learning → review             （间隔状态由调度器维护；现为简单间隔策略，非 FSRS）
-ContentItem.verification: pending → verified | failed （failed 不对学生出队）
+ContentItem.verification: pending（默认可用待复核）→ verified（人工保留）| failed（人工移除）
 ```
 
 ## 4. auth 与 profile
@@ -60,8 +60,10 @@ Profile 字段：`grade`、`province`、`textbookVersion`、`dailyMinutes`、`ex
 
 | 端点 | 说明 |
 |---|---|
-| `GET /today/tasks` | 返回 `{tasks: TodayTask[], streak: number, generatedAt}`；streak 按 Asia/Shanghai 连续作答日计算；用户级 5 分钟缓存，complete 即失效；任务由到期 `ReviewTask` 驱动 |
-| `POST /today/tasks/{taskId}/complete` | 勾选完成（幂等），返回更新后的任务 |
+| `GET /today/tasks` | 返回 `{tasks, streak, recentDays, generatedAt, activity}`。任务用于引导到期复习。`activity.today` 与 `activity.total` 各含 `attempts`（已记录的作答次数）、`words`（练过的不同词数）、`writingVersions`（已保存的非空习作版本数）。今日按 Asia/Shanghai 截日。 |
+| `POST /today/tasks/{taskId}/complete` | 兼容旧客户端的幂等任务状态更新接口，不增加学习累计。 |
+
+词汇累计以每个词的最近一次练习状态为准，同一天多次练习同一个词只算一词。月历的历史条数来自持久化作答与习作版本。仅用于自查的数学每日题、尚未保存的草稿和浏览行为没有对应的累计记录。
 
 `TodayTask` 结构同前端：`{id, subject, title, detail, count, doneCount, route}`。任务的"完成"只记录展示层进度，真正的掌握度由各学科作答接口驱动。
 
@@ -332,3 +334,52 @@ PATCH 成功返回详情，字段未提供时保留当前值，无变更返回 4
 - v1 内只做加法：新增可选字段、新增端点均可；改语义/删字段必须升 v2；
 - 前端 `src/api/` 按域一一对应本文路由，mock 与真实响应共用同一份 TS 类型；
 - 每个端点落地时的验收：schema 对齐本文、错误码在总表内、行级隔离有单测、异步端点有幂等键测试。
+
+## 15. 共享资料、教练工具与手写评分
+
+### 15.1 人工复核
+
+生成成功的题目为 `pending`、素材为 `unverified`，均默认可用。AI 质量核查结果只作为信号，不能代替人工复核。`PATCH /admin/content/{itemType}/{id}/review` 接受 `{decision: "retain" | "remove", note?, expectedVersion?}`，其中 `itemType` 为 `variant` 或 `material`；题目支持版本冲突检查，素材不接受 `expectedVersion`。保留对应 `verified`，移除对应 `failed`。旧 verification 接口保留兼容并执行相同人工流程。被移除内容不再供学生获取、判分或作为后续生成来源，素材来源记忆一并退出检索。
+
+### 15.2 共享文档管理
+
+以下管理接口均要求 owner，和学生私有 `/assets` 分开：
+
+| 端点 | 说明 |
+|---|---|
+| `GET /admin/references?q=&subject=&cursor=&limit=` | 游标分页 `{items, nextCursor}`，不提供虚构总页数 |
+| `POST /admin/references` | `{title, subject, sourceUrl?, content, sourceKey?}` 新建默认 `active + pending` |
+| `GET /admin/references/{id}` | 正文、复核、文件和索引状态详情 |
+| `PATCH /admin/references/{id}` | 更新正文或元数据，可带 `expectedVersion`；冲突 409，内容或索引相关字段改变后需重建 |
+| `POST /admin/references/{id}/review` | `{decision: "retain" | "remove", note?, expectedVersion?}`；移除后 `quarantined`，保留后 `active` |
+| `POST /admin/references/{id}/file` | FormData `file`、`expectedVersion?`，PDF 最大 20 MiB |
+| `GET /admin/references/{id}/file?download=false` | `inline` 预览；`download=true` 为附件下载，中文文件名经编码 |
+| `POST /admin/references/{id}/reindex` | `{expectedVersion?}` 创建索引任务，202 `{jobId, status}` |
+
+PDF 是预览和下载原件，AI 检索使用 `content` 正文，不自动宣称已从 PDF 提取文字。索引状态为 `unindexed | pending | ready | failed`。只检索 active 且模型匹配的完整向量索引；低相关结果会过滤，外部资料作为低信任上下文。
+
+### 15.3 Coach 工具与上下文缓存
+
+`POST /coach/sessions/{id}/chat` 保留文字 SSE 契约。服务端可调用 `search_references`、`search_memories`、`read_memory`、`save_memory`、`plot_function`、`render_mermaid`；所有用户范围由服务器注入，参数不能指定任意用户、SQL 或网址。个人记忆关闭时禁止记忆读写。模型可自动保存用户明确表达的稳定事实或偏好，记忆保留个人来源和删除能力，不写入共享资料库。
+
+工具最多三轮，每次实际模型调用独立按 usage 结算。普通公开 `/ai/chat/completions` 仍不接受任意工具。图形通过 `{"type":"coach_artifact","artifact":...}` SSE 帧和消息 `meta.artifacts` 返回并持久化：
+
+```json
+{"type":"plot","spec":{"functions":[{"expression":"sin(x)","label":"正弦函数"}],"xRange":[-6.3,6.3],"yRange":[-2,2]}}
+```
+
+Mermaid 图形为 `{type: "mermaid", title?, source}`，只支持受限 flowchart 和 mindmap，客户端隔离渲染。函数表达式不执行任意代码，平移、缩放和修改函数在本地完成。应用层上下文缓存按用户、会话、模型和消息／记忆／共享资料修订隔离，Redis 可用时共享，否则有界内存降级；这不等同于供应商显式 token 缓存。
+
+### 15.4 手写解答评分
+
+`POST /math/solutions/grade` 接受 `{problemText?, answerAssetId: string, idempotencyKey?}`，题面最大 6000 字符，资产 ID 必须为正整数字符串并属于当前用户。答图最大 8 MiB，经现有上传后以原图多模态内容送入 `AI_OCR_VISION_MODEL`（未指定则使用默认模型）。返回 202 job，成功结果包括：
+
+```json
+{"status":"graded","score":8,"maxScore":10,"transcription":"学生实际作答","steps":[{"title":"解题步骤","feedback":"具体反馈","status":"partial"}],"feedback":"整体建议","model":"configured-model","requestId":"..."}
+```
+
+`status` 为 `graded | needs_clearer_image | insufficient_context`；后两种强制 `score=null`。步骤状态为 `correct | partial | incorrect | unknown`。图片和题意不足时不得猜分；真实调用仍须配置支持视觉的模型和供应商。
+
+### 15.5 外观与朗读偏好
+
+外观按钮在头像旁按亮色、暗色、自动循环。外观及中英文朗读音色保存在当前设备。TTS 支持晓晓、云希、Aria、Guy；显式请求音色优先，语音缓存按音色和语速区分。演示模式使用浏览器语音，不能保证与云端音色一致。

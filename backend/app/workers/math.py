@@ -22,6 +22,8 @@ from app.models import ContentItem, Job, KnowledgePoint, Mastery, Misconception,
 from app.models.asset import Asset
 from app.workers import WorkerError, register
 from app.workers.exam_refs import MATH_VARIANT_BRIEF
+from app.services.reference_retrieval import reference_context
+from app.services import math_solution
 from app.models.user import User
 from app.workers import WorkerError, register
 
@@ -158,6 +160,9 @@ async def diagnose(db: AsyncSession, job: Job) -> dict[str, Any]:
         ],
         "temperature": 0.2,
     }
+    shared = await reference_context(db, text, "math")
+    if shared:
+        payload["messages"].append({"role": "user", "content": shared})
     request_id = uuid.uuid4().hex
     started = time.monotonic()
     try:
@@ -260,6 +265,70 @@ async def diagnose(db: AsyncSession, job: Job) -> dict[str, Any]:
     }
 
 
+@register("math.solution_grade")
+async def solution_grade(db: AsyncSession, job: Job) -> dict[str, Any]:
+    user = await db.scalar(select(User).where(User.id == job.user_id))
+    if user is None:
+        raise WorkerError("user_missing", "job owner not found")
+    plan = await effective_plan(db, user.id, user.plan)
+    principal = Principal(user_id=user.id, role=user.role, plan=plan)
+    try:
+        params = job.params or {}
+        asset_id = int(params.get("answerAssetId", ""))
+        if not 0 < asset_id <= 9223372036854775807:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise WorkerError("asset_not_found", "asset not found") from None
+    asset = await db.scalar(
+        select(Asset).where(Asset.id == asset_id, Asset.user_id == principal.user_id)
+    )
+    if asset is None:
+        raise WorkerError("asset_not_found", "asset not found")
+    ai = ai_settings()
+    model = (ai.ocr_vision_model or "").strip() or ai.default_model
+    try:
+        math_solution.validate_image(asset.mime, asset.size_bytes)
+        content = await storage.get_blob(db, asset.id)
+        payload = math_solution.grading_payload(
+            content, asset.mime, str(params.get("problemText") or ""), model
+        )
+    except StorageError as exc:
+        raise WorkerError(exc.code, exc.message) from None
+    request_id = uuid.uuid4().hex
+    started = time.monotonic()
+    prompt_chars = math_solution.billing_prompt_chars(payload)
+    try:
+        await math_solution.vision_model(db)
+        body = await providers.chat_completion(payload)
+    except UpstreamError as exc:
+        await billing.settle(
+            db, principal, request_id, model=model, endpoint="math.solution_grade",
+            status="error", error_code=exc.code, started=started, prompt_chars=prompt_chars,
+        )
+        message = (
+            "no vision model/provider configured; configure an enabled vision model and AI provider"
+            if exc.code == "AI_NO_PROVIDER" else exc.message
+        )
+        raise WorkerError(exc.code, message) from None
+    answer = usage.answer_text(body)
+    tokens = usage.token_fields(body.get("usage"))
+    try:
+        result = math_solution.SolutionResult.model_validate(json.loads(answer))
+    except (ValueError, TypeError):
+        await billing.settle(
+            db, principal, request_id, model=model, endpoint="math.solution_grade",
+            status="error", error_code="AI_BAD_JSON", started=started, tokens=tokens,
+            prompt_chars=prompt_chars, completion_chars=len(answer),
+        )
+        raise WorkerError("AI_BAD_JSON", "model response is not usable grading json") from None
+    await billing.settle(
+        db, principal, request_id, model=model, endpoint="math.solution_grade",
+        status="success", started=started, tokens=tokens, prompt_chars=prompt_chars,
+        completion_chars=len(answer),
+    )
+    return {**result.model_dump(), "model": model, "requestId": request_id}
+
+
 class _Variant(BaseModel):
     label: str = ""
     stem: str
@@ -288,6 +357,7 @@ async def variant_generate(db: AsyncSession, job: Job) -> dict[str, Any]:
             ContentItem.id == source_id,
             ContentItem.subject == "math",
             ContentItem.kind == "exercise",
+            ContentItem.verification_status != "failed",
             (ContentItem.created_by == job.user_id) | ContentItem.created_by.is_(None),
         )
     )
@@ -313,6 +383,9 @@ async def variant_generate(db: AsyncSession, job: Job) -> dict[str, Any]:
         ],
         "temperature": 0.7,
     }
+    shared = await reference_context(db, prompt, "math")
+    if shared:
+        payload["messages"].append({"role": "user", "content": shared})
     request_id = uuid.uuid4().hex
     started = time.monotonic()
     try:

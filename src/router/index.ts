@@ -50,6 +50,11 @@ const router = createRouter({
           component: () => import('@/views/admin/AdminResourcesView.vue'),
         },
         {
+          path: 'references',
+          name: 'admin-references',
+          component: () => import('@/views/admin/AdminReferencesView.vue'),
+        },
+        {
           path: 'audit',
           name: 'admin-audit',
           component: () => import('@/views/admin/AdminAuditView.vue'),
@@ -101,6 +106,23 @@ const router = createRouter({
           path: 'chinese/dictation',
           name: 'chinese-dictation',
           component: preloadableRoute(() => import('@/views/chinese/DictationView.vue')),
+        },
+        {
+          path: 'chinese/dictation/review',
+          name: 'chinese-dictation-review',
+          component: preloadableRoute(() => import('@/views/chinese/DictationView.vue')),
+          props: { mode: 'review' },
+        },
+        {
+          path: 'chinese/dictation/due',
+          name: 'chinese-dictation-due',
+          component: preloadableRoute(() => import('@/views/chinese/DictationView.vue')),
+          props: { mode: 'due' },
+        },
+        {
+          path: 'math/solve',
+          name: 'math-solve',
+          component: preloadableRoute(() => import('@/views/math/MathSolveView.vue')),
         },
         {
           path: 'math/diagnose',

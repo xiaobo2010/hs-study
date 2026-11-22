@@ -7,6 +7,7 @@ import {
   deleteCoachSession,
   fetchCoachSession,
   fetchCoachSessions,
+  parseCoachArtifacts,
   streamCoachChat,
   streamCoachSessionChat,
 } from '@/api/coach'
@@ -14,6 +15,7 @@ import { useMock } from '@/lib/mode'
 import { isAbortError } from '@/lib/sse'
 import { subjectNames } from 'xiaobo-ui'
 import type {
+  CoachArtifact,
   CoachChatMessage,
   CoachContext,
   CoachConversation,
@@ -53,6 +55,11 @@ interface StreamHandle {
   messageId: string
   buffer: string
   rafId: number | null
+}
+
+interface PrefillDraft {
+  conversationId: string
+  text: string
 }
 
 const activeStreams = new Map<string, StreamHandle>()
@@ -104,6 +111,10 @@ function sanitizeMessage(raw: unknown): CoachMessage | null {
   if (typeof raw.errorCode === 'string' && raw.errorCode !== '') message.errorCode = raw.errorCode
   if (typeof raw.requestId === 'string' && raw.requestId !== '') message.requestId = raw.requestId
   if (status === 'error' && message.errorCode === undefined) message.errorCode = 'unknown'
+  if (role === 'assistant') {
+    const artifacts = parseCoachArtifacts(raw.artifacts)
+    if (artifacts.length) message.artifacts = artifacts
+  }
   return message
 }
 
@@ -114,6 +125,11 @@ function sanitizeContext(raw: unknown): CoachContext | null {
   const context: CoachContext = { subject, title: raw.title }
   if (typeof raw.source === 'string' && raw.source !== '') context.source = raw.source
   if (typeof raw.content === 'string' && raw.content !== '') context.content = raw.content
+  const ref = raw.ref
+  if (isRecord(ref) && (ref.kind === 'composition_work' || ref.kind === 'word' || ref.kind === 'problem')
+    && typeof ref.id === 'number' && Number.isSafeInteger(ref.id) && ref.id > 0) {
+    context.ref = { kind: ref.kind, id: ref.id }
+  }
   return context
 }
 
@@ -218,7 +234,8 @@ function mapSummary(summary: CoachSessionSummary, context: CoachContext | null):
 function mapDetail(detail: CoachSessionDetail, context: CoachContext | null): CoachConversation {
   const messages: CoachMessage[] = []
   for (const m of detail.messages) {
-    if (m.role === 'assistant' && m.content === '') continue
+    const artifacts = m.role === 'assistant' ? parseCoachArtifacts(m.meta?.artifacts) : []
+    if (m.role === 'assistant' && m.content === '' && artifacts.length === 0) continue
     const message: CoachMessage = {
       id: String(m.id),
       role: m.role,
@@ -226,6 +243,7 @@ function mapDetail(detail: CoachSessionDetail, context: CoachContext | null): Co
       status: statusFromMeta(m.meta),
       createdAt: m.createdAt,
       serverId: m.id,
+      ...(artifacts.length ? { artifacts } : {}),
     }
     const meta = m.meta
     if (meta !== null && typeof meta.errorCode === 'string' && meta.errorCode !== '') {
@@ -272,6 +290,8 @@ export const useCoachStore = defineStore('coach', {
         conversations: persisted.conversations as CoachConversation[],
         activeId: persisted.activeId as string | null,
         drawerOpen: false,
+        drawerRequestId: 0,
+        prefillDraft: null as PrefillDraft | null,
         sessionsLoaded: true,
         importOffer: null as number | null,
         memoryEnabled: true,
@@ -281,6 +301,8 @@ export const useCoachStore = defineStore('coach', {
       conversations: [] as CoachConversation[],
       activeId: null as string | null,
       drawerOpen: false,
+      drawerRequestId: 0,
+      prefillDraft: null as PrefillDraft | null,
       sessionsLoaded: false,
       importOffer: detectLocalImport(),
       memoryEnabled: loadMemoryPreference(),
@@ -289,6 +311,10 @@ export const useCoachStore = defineStore('coach', {
   getters: {
     activeConversation(state): CoachConversation | null {
       return state.conversations.find((c) => c.id === state.activeId) ?? null
+    },
+    activePrefillDraft(): PrefillDraft | null {
+      const draft = this.prefillDraft
+      return this.drawerOpen && draft?.conversationId === this.activeConversation?.id ? draft : null
     },
     isActiveBusy(): boolean {
       const active = this.activeConversation
@@ -397,8 +423,8 @@ export const useCoachStore = defineStore('coach', {
       try {
         const detail = await fetchCoachSession(id)
         const index = this.conversations.findIndex((c) => c.id === id)
-        if (index < 0) return
-        this.conversations[index] = mapDetail(detail, conversation.context)
+        if (index < 0 || this.conversations[index].loaded) return
+        this.conversations[index] = mapDetail(detail, this.conversations[index].context)
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) {
           this.conversations = this.conversations.filter((c) => c.id !== id)
@@ -415,7 +441,8 @@ export const useCoachStore = defineStore('coach', {
       return conversation.messages.some((m) => m.status === 'pending' || m.status === 'streaming')
     },
 
-    async createConversation(context?: CoachContext): Promise<string> {
+    async createConversation(context?: CoachContext, requestId?: number): Promise<string> {
+      const activationRequestId = requestId ?? ++this.drawerRequestId
       if (useMock) {
         const conversation: CoachConversation = {
           id: uid('chat'),
@@ -437,7 +464,7 @@ export const useCoachStore = defineStore('coach', {
       const detail = await createCoachSession({ title: context ? context.title : undefined })
       const conversation = mapDetail(detail, context ? { ...context } : null)
       this.conversations.unshift(conversation)
-      this.activeId = conversation.id
+      if (activationRequestId === this.drawerRequestId) this.activeId = conversation.id
       return conversation.id
     },
 
@@ -447,17 +474,20 @@ export const useCoachStore = defineStore('coach', {
           c.context !== null &&
           c.context.subject === context.subject &&
           c.context.title === context.title &&
-          (c.context.source ?? '') === (context.source ?? ''),
+          (c.context.source ?? '') === (context.source ?? '') &&
+          c.context.ref?.kind === context.ref?.kind &&
+          c.context.ref?.id === context.ref?.id,
       )
       if (byContext !== undefined) return byContext
       if (!useMock) {
-        return this.conversations.find((c) => c.title === context.title) ?? null
+        return this.conversations.find((c) => c.context === null && c.title === context.title) ?? null
       }
       return null
     },
 
     selectConversation(id: string): void {
       if (!this.conversations.some((c) => c.id === id)) return
+      this.drawerRequestId++
       this.activeId = id
       if (useMock) {
         this.persist()
@@ -467,44 +497,50 @@ export const useCoachStore = defineStore('coach', {
     },
 
     openDrawer(context?: CoachContext): void {
-      if (useMock) {
-        if (context) {
-          const existing = this.findConversationByContext(context)
-          if (existing) {
-            this.activeId = existing.id
-          } else {
-            this.createConversation(context)
-          }
-        } else if (
-          this.activeId === null ||
-          !this.conversations.some((c) => c.id === this.activeId)
-        ) {
-          if (this.conversations.length > 0) this.activeId = this.conversations[0].id
-          else this.createConversation()
-        }
-        this.drawerOpen = true
-        this.persist()
-        return
-      }
+      void this.openDrawerConversation(context).catch(() => undefined)
+    },
+
+    async openWithContext(context: CoachContext, prompt?: string): Promise<void> {
+      await this.openDrawerConversation(context, prompt).catch(() => undefined)
+    },
+
+    async openDrawerConversation(context?: CoachContext, prompt?: string): Promise<void> {
+      const requestId = ++this.drawerRequestId
       this.drawerOpen = true
-      void this.ensureLoaded().then(() => {
-        if (context) {
-          const existing = this.findConversationByContext(context)
-          if (existing) {
-            this.activeId = existing.id
-          } else {
-            void this.createConversation(context)
-          }
-        } else if (this.activeId === null || !this.conversations.some((c) => c.id === this.activeId)) {
-          if (this.conversations.length > 0) this.activeId = this.conversations[0].id
-          else void this.createConversation()
+      if (!useMock) await this.ensureLoaded()
+      if (requestId !== this.drawerRequestId) return
+
+      let targetId: string
+      if (context) {
+        const existing = this.findConversationByContext(context)
+        if (existing) {
+          existing.context = { ...context }
+          targetId = existing.id
+        } else {
+          targetId = await this.createConversation(context, requestId)
         }
-        const active = this.activeConversation
-        if (active !== null && !active.loaded) void this.hydrateConversation(active.id)
-      })
+      } else {
+        targetId = this.activeConversation?.id ?? this.conversations[0]?.id
+          ?? await this.createConversation(undefined, requestId)
+      }
+      if (requestId !== this.drawerRequestId || !this.conversations.some((c) => c.id === targetId)) return
+      this.activeId = targetId
+      this.persist()
+      if (!useMock) await this.hydrateConversation(targetId)
+      if (requestId !== this.drawerRequestId || this.activeConversation?.id !== targetId) return
+      const text = prompt?.trim()
+      if (text) this.prefillDraft = { conversationId: targetId, text }
+    },
+
+    takePrefillDraft(conversationId: string): string | null {
+      const draft = this.activePrefillDraft
+      if (draft?.conversationId !== conversationId) return null
+      this.prefillDraft = null
+      return draft.text
     },
 
     closeDrawer(): void {
+      this.drawerRequestId++
       this.drawerOpen = false
       this.persist()
     },
@@ -567,11 +603,14 @@ export const useCoachStore = defineStore('coach', {
       if (text === '') return
       let conversation = this.activeConversation
       if (conversation === null) return
-      if (this.isConversationBusy(conversation.id)) return
+      const targetId = conversation.id
+      if (this.isConversationBusy(targetId)) return
       if (!useMock && !conversation.loaded) {
-        await this.hydrateConversation(conversation.id)
-        conversation = this.activeConversation
-        if (conversation === null || this.isConversationBusy(conversation.id)) return
+        await this.hydrateConversation(targetId)
+        if (this.activeId !== targetId) return
+        const target = this.conversations.find((c) => c.id === targetId)
+        if (target === undefined || this.isConversationBusy(targetId)) return
+        conversation = target
       }
       const now = nowISO()
       const userMessage: CoachMessage = {
@@ -621,6 +660,7 @@ export const useCoachStore = defineStore('coach', {
       delete message.requestId
       delete message.serverId
       delete message.memoryCount
+      delete message.artifacts
       conversation.updatedAt = nowISO()
       if (useMock) {
         this.persist()
@@ -638,6 +678,18 @@ export const useCoachStore = defineStore('coach', {
 
     abortStream(conversationId: string): void {
       activeStreams.get(conversationId)?.controller.abort()
+    },
+
+    collectArtifact(conversationId: string, handle: StreamHandle, artifact: CoachArtifact): void {
+      if (handle.controller.signal.aborted || activeStreams.get(conversationId) !== handle) return
+      const conversation = this.conversations.find((c) => c.id === conversationId)
+      const message = conversation?.messages.find((m) => m.id === handle.messageId)
+      if (!message || message.role !== 'assistant') return
+      const artifacts = message.artifacts ?? []
+      if (artifacts.length >= 12 || artifacts.some((item) => JSON.stringify(item) === JSON.stringify(artifact))) return
+      message.artifacts = [...artifacts, artifact]
+      if (message.status === 'pending') message.status = 'streaming'
+      this.persist()
     },
 
     flushBuffer(conversationId: string, handle: StreamHandle): void {
@@ -712,6 +764,7 @@ export const useCoachStore = defineStore('coach', {
           messages: this.buildHistory(conversation, messageId),
           context: conversation.context ?? undefined,
           signal: handle.controller.signal,
+          onArtifact: (artifact) => this.collectArtifact(conversationId, handle, artifact),
           onDelta: (delta) => {
             if (delta === '') return
             handle.buffer += delta
@@ -725,7 +778,7 @@ export const useCoachStore = defineStore('coach', {
         const current = this.conversations
           .find((c) => c.id === conversationId)
           ?.messages.find((m) => m.id === messageId)
-        const hasContent = `${current?.content ?? ''}${handle.buffer}`.trim().length > 0
+        const hasContent = `${current?.content ?? ''}${handle.buffer}`.trim().length > 0 || Boolean(current?.artifacts?.length)
         this.finishStream(
           conversationId,
           handle,
@@ -774,6 +827,7 @@ export const useCoachStore = defineStore('coach', {
               : undefined,
           useMemory: this.memoryEnabled ? undefined : false,
           signal: handle.controller.signal,
+          onArtifact: (artifact) => this.collectArtifact(conversationId, handle, artifact),
           onDelta: (delta) => {
             if (delta === '') return
             handle.buffer += delta
@@ -806,7 +860,7 @@ export const useCoachStore = defineStore('coach', {
         const current = this.conversations
           .find((c) => c.id === conversationId)
           ?.messages.find((m) => m.id === messageId)
-        const hasContent = `${current?.content ?? ''}${handle.buffer}`.trim().length > 0
+        const hasContent = `${current?.content ?? ''}${handle.buffer}`.trim().length > 0 || Boolean(current?.artifacts?.length)
         this.finishStream(
           conversationId,
           handle,

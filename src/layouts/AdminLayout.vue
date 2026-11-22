@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { ArrowLeft, Bot, ChartColumnBig, ClipboardCheck, LibraryBig, ScrollText, Ticket, UsersRound } from 'lucide-vue-next'
+import { ArrowLeft, Bot, ChartColumnBig, ClipboardCheck, Files, LibraryBig, ScrollText, Ticket, UsersRound } from 'lucide-vue-next'
 import { AppSidebar, type NavGroup } from 'xiaobo-ui'
 import AccountMenu from '@/components/AccountMenu.vue'
 import AdminToasts from '@/components/admin/AdminToasts.vue'
@@ -20,20 +20,34 @@ const navItems: NavGroup['items'] = [
   { to: '/admin/content', title: '审核', icon: ClipboardCheck },
   { to: '/admin/ai-service', title: 'AI 服务', icon: Bot },
   { to: '/admin/resources', title: '公共资源库', icon: LibraryBig },
+  { to: '/admin/references', title: '共享资料', icon: Files },
   { to: '/admin/audit', title: '审计日志', icon: ScrollText },
 ]
 
 const navGroups: NavGroup[] = [{ label: '管理导航', key: 'brand', items: navItems }]
 
 onMounted(() => {
+  window.addEventListener('resize', revealActiveNav)
   if (!useMock && !user.serverProfile) {
     void user.loadProfile().catch((err) => console.error('[admin layout] 档案加载失败:', err))
   }
 })
 
+onBeforeUnmount(() => window.removeEventListener('resize', revealActiveNav))
+
 function isActive(to: string) {
   return route.path === to || route.path.startsWith(`${to}/`)
 }
+
+function revealActiveNav() {
+  void nextTick(() => {
+    const nav = document.querySelector('[data-admin-mobile-nav]')
+    const target = nav?.contains(document.activeElement) ? document.activeElement : nav?.querySelector('[aria-current="page"]')
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+}
+
+watch(() => route.path, revealActiveNav, { immediate: true })
 </script>
 
 <template>
@@ -84,18 +98,20 @@ function isActive(to: string) {
       </div>
     </main>
 
-    <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface md:hidden" aria-label="管理导航">
-      <div class="grid grid-cols-7 pb-[env(safe-area-inset-bottom)]">
+    <nav class="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface md:hidden" aria-label="管理导航" aria-describedby="admin-mobile-nav-hint">
+      <p id="admin-mobile-nav-hint" class="px-3 pt-1 text-center text-2xs text-ink-faint">左右滑动查看全部入口</p>
+      <div data-admin-mobile-nav class="flex overflow-x-auto overscroll-x-contain pb-[env(safe-area-inset-bottom)]">
         <RouterLink
           v-for="item in navItems"
           :key="item.to"
           :to="item.to"
           :aria-current="isActive(item.to) ? 'page' : undefined"
-          class="flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-center text-2xs transition-colors"
+          class="flex min-h-16 w-[4.5rem] shrink-0 flex-col items-center justify-center gap-1 px-1 py-2 text-center text-2xs transition-colors"
           :class="isActive(item.to) ? 'font-medium text-ink' : 'text-ink-faint'"
+          @focus="revealActiveNav"
         >
           <component :is="item.icon" class="h-5 w-5" aria-hidden="true" />
-          <span class="flex min-h-8 items-center [text-wrap:balance] leading-4">{{ item.title }}</span>
+          <span class="whitespace-nowrap leading-4">{{ item.title }}</span>
         </RouterLink>
       </div>
     </nav>

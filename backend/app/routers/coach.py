@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 import asyncio
+import copy
+import hashlib
 import json
 import logging
 import uuid
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+import anyio
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.gateway import Principal, handle_chat, sse_data_frame
+from app.ai.gateway import DONE_FRAME, Principal, handle_chat, sse_data_frame
+from app.ai.config import ai_settings
+from app.ai.memory_config import memory_settings
 from app.core.deps import CurrentUser, apply_user_scope, get_current_user
 from app.db.engine import get_db
 from app.models import CoachMessage, CoachSession, ContentItem, MemoryItem, VocabState, Word
@@ -26,6 +31,9 @@ from app.schemas.coach import (
     to_coach_message_out,
 )
 from app.services.memory_retrieval import search_memory_context
+from app.models.reference import ReferenceDocument
+from app.services.coach_context_cache import context_key, get_context_cache
+from app.services.coach_tools import ToolState, run_tool_rounds
 
 _logger = logging.getLogger(__name__)
 
@@ -64,6 +72,30 @@ MEMORY_BLOCK_HEADER = (
 )
 COACH_MEMORY_TOP_K = 3
 COACH_MEMORY_QUERY_CHAR_LIMIT = 500
+
+
+async def _context_revision(db, user_id: int, session_id: int, use_memory: bool) -> dict:
+    history = (await db.execute(select(
+        CoachMessage.id, CoachMessage.role, CoachMessage.content, CoachMessage.meta
+    ).where(CoachMessage.user_id == user_id, CoachMessage.session_id == session_id)
+      .order_by(CoachMessage.id))).all()
+    memories = []
+    if use_memory:
+        memories = (await db.execute(select(
+            MemoryItem.id, MemoryItem.content_hash, MemoryItem.latest_revision,
+            MemoryItem.active_revision, MemoryItem.status, MemoryItem.updated_at,
+            MemoryItem.embedding_model, MemoryItem.title, MemoryItem.content,
+        ).where(MemoryItem.user_id == user_id).order_by(MemoryItem.id))).all()
+    reference_columns = ReferenceDocument.__table__.columns
+    references = (await db.execute(select(*[
+        reference_columns[name] for name in (
+            "id", "content_hash", "status", "embedding_model", "updated_at", "metadata",
+            "review_status", "version",
+        ) if name in reference_columns
+    ]).order_by(ReferenceDocument.id))).all()
+    return {"messages": [list(row) for row in history], "memories": [list(row) for row in memories],
+            "references": [list(row) for row in references], "useMemory": use_memory,
+            "retrievalModel": memory_settings().embeddings_model}
 
 
 def _clip(text: str, limit: int = COACH_CHAR_LIMIT) -> str:
@@ -286,7 +318,10 @@ async def _ref_word(db: AsyncSession, user: CurrentUser, ref_id: int) -> str:
 
 
 async def _ref_problem(db: AsyncSession, user: CurrentUser, ref_id: int) -> str:
-    stmt = select(ContentItem).where(ContentItem.id == ref_id, ContentItem.created_by == user.id)
+    stmt = select(ContentItem).where(
+        ContentItem.id == ref_id, ContentItem.created_by == user.id,
+        ContentItem.verification_status != "failed",
+    )
     item = (await db.execute(stmt)).scalar_one_or_none()
     if item is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="coach_context_not_found")
@@ -360,6 +395,9 @@ async def _memory_context_block(
             )
         ).scalars().all()
         items = {row.id: row for row in rows}
+    results = [entry for entry in results if entry.get("memory_id") in items]
+    if not results:
+        return None, False, 0
     lines = [MEMORY_BLOCK_HEADER]
     for entry in results:
         snippet = str(entry.get("snippet") or "").strip()
@@ -505,8 +543,43 @@ async def chat(
     payload: CoachChatIn,
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", max_length=255),
 ):
     session = await _load_session(db, user, session_id)
+    retry_key = hashlib.sha256(idempotency_key.encode()).hexdigest() if idempotency_key else None
+    payload_hash = hashlib.sha256(payload.model_dump_json().encode()).hexdigest()
+    if retry_key:
+        previous_rows = (await db.scalars(select(CoachMessage).where(
+            CoachMessage.session_id == session.id, CoachMessage.user_id == user.id,
+            CoachMessage.role == "assistant",
+        ).order_by(CoachMessage.id.desc()))).all()
+        previous = next((row for row in previous_rows if (row.meta or {}).get("retryKey") == retry_key), None)
+        if previous is not None:
+            meta = previous.meta or {}
+            if meta.get("payloadHash") != payload_hash:
+                raise HTTPException(status_code=422, detail="idempotency_key_conflict")
+            if meta.get("status") == "pending":
+                raise HTTPException(status_code=409, detail="coach_request_in_progress")
+            async def replay():
+                yield sse_data_frame({
+                    "type": "coach_meta", "promptVersion": COACH_PROMPT_VERSION,
+                    "requestId": meta["requestId"], "sessionId": session.id,
+                    "userMessageId": meta.get("userMessageId"), "assistantMessageId": previous.id,
+                    "memoryUsed": meta.get("memoryUsed", False), "memoryCount": meta.get("memoryCount", 0),
+                    "contextCache": meta.get("contextCache", {"hit": False}),
+                })
+                for artifact in meta.get("artifacts", []):
+                    yield sse_data_frame({"type": "coach_artifact", "artifact": artifact})
+                if previous.content:
+                    yield sse_data_frame({"choices": [{"delta": {"content": previous.content}}]})
+                if meta.get("errorCode") or meta.get("aborted"):
+                    yield sse_data_frame({"error": {"code": meta.get("errorCode", "COACH_ABORTED"),
+                                                    "message": "previous response interrupted"}})
+                yield DONE_FRAME
+            return StreamingResponse(replay(), media_type="text/event-stream", headers={
+                "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
+                "X-AI-Request-Id": meta["requestId"],
+            })
     count = await _session_message_count(db, session.id)
     if count >= COACH_SESSION_MESSAGE_LIMIT:
         raise HTTPException(
@@ -563,39 +636,95 @@ async def chat(
             .limit(COACH_HISTORY_LIMIT)
         )
     ).scalars().all()
-    messages: list[dict[str, str]] = [{"role": "system", "content": COACH_SYSTEM_PROMPT}]
+    model = ai_settings().default_model
+    revision = await _context_revision(db, user.id, session.id, payload.use_memory)
+    revision.update({"system": COACH_SYSTEM_PROMPT, "context": context_block, "query": query_text})
+    key = context_key(user.id, session.id, model, revision)
+    cache = get_context_cache()
+    cached = await cache.get(key)
+    cache_hit = cached is not None
+    if cached is None:
+        prefix = [{"role": "system", "content": COACH_SYSTEM_PROMPT}]
+        if context_block is not None:
+            prefix.append({"role": "user", "content": context_block})
+        memory_block, memory_used, memory_count = None, False, 0
+        if payload.use_memory and query_text.strip():
+            memory_block, memory_used, memory_count = await _memory_context_block(db, user, query_text)
+        if memory_block is not None:
+            prefix.append({"role": "user", "content": memory_block})
+        cached = {"prefix": prefix, "memoryUsed": memory_used, "memoryCount": memory_count}
+        await cache.put(key, cached)
+    messages = [cached["prefix"][0]]
+    memory_used, memory_count = cached["memoryUsed"], cached["memoryCount"]
     for row in reversed(history_rows):
         if row.role == "assistant" and not row.content:
             continue
         messages.append({"role": row.role, "content": _clip(row.content)})
-    if context_block is not None:
-        messages.append({"role": "user", "content": context_block})
-
-    memory_block: str | None = None
-    memory_used = False
-    memory_count = 0
-    if payload.use_memory and query_text.strip():
-        memory_block, memory_used, memory_count = await _memory_context_block(db, user, query_text)
-    if memory_block is not None:
-        messages.append({"role": "user", "content": memory_block})
-
+    messages.extend(cached["prefix"][1:])
     principal = Principal(user_id=user.id, role=user.role, plan=user.plan)
     request_id = uuid.uuid4().hex
-    response = await handle_chat(db, principal, {"messages": messages, "stream": True}, request_id)
-    if not isinstance(response, StreamingResponse):
-        return response
-
     assistant = CoachMessage(
-        session_id=session.id,
-        user_id=user.id,
-        role="assistant",
-        content="",
-        meta={"promptVersion": COACH_PROMPT_VERSION, "requestId": request_id, "status": "pending"},
+        session_id=session.id, user_id=user.id, role="assistant", content="",
+        meta={"promptVersion": COACH_PROMPT_VERSION, "requestId": request_id, "status": "pending",
+              "retryKey": retry_key, "payloadHash": payload_hash,
+              "userMessageId": user_message.id if user_message is not None else None,
+              "memoryUsed": memory_used, "memoryCount": memory_count,
+              "contextCache": {"hit": cache_hit}, "artifacts": []},
     )
     db.add(assistant)
+    await db.commit()
+    await db.refresh(assistant)
+    assistant_id = assistant.id
+    user_message_id = user_message.id if user_message is not None else None
+    tool_state = ToolState()
+    try:
+        messages, tool_response = await run_tool_rounds(
+            db, user, principal, messages, request_id, use_memory=payload.use_memory,
+            model=model, gateway=handle_chat, state=tool_state, assistant_id=assistant_id,
+        )
+    except asyncio.CancelledError:
+        with anyio.CancelScope(shield=True):
+            await _finalize_assistant(db, session_id, assistant_id, b"", True, request_id)
+        raise
+    session = await _load_session(db, user, session_id)
+    memory_used = memory_used or bool(tool_state.memory_ids)
+    memory_count = max(memory_count, len(tool_state.memory_ids))
+    assistant = await db.get(CoachMessage, assistant_id)
+    if assistant is None:
+        raise HTTPException(status_code=409, detail="coach_request_removed")
+    assistant.meta = {"promptVersion": COACH_PROMPT_VERSION, "requestId": request_id, "status": "pending",
+              "memoryUsed": memory_used, "memoryCount": memory_count,
+              "contextCache": {"hit": cache_hit}, "artifacts": copy.deepcopy(tool_state.artifacts),
+              "toolEvents": copy.deepcopy(tool_state.events), "retryKey": retry_key, "payloadHash": payload_hash,
+              "userMessageId": user_message_id}
     session.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(assistant)
+
+    response = tool_response or await handle_chat(
+        db, principal, {"messages": messages, "stream": True, "model": model},
+        request_id, allow_tools=True,
+    )
+    if not isinstance(response, StreamingResponse) and response.status_code == 200:
+        completion = json.loads(response.body)
+        async def completed_stream():
+            choices = completion.get("choices", [])
+            choice = choices[0] if choices else {}
+            message = choice.get("message") or {}
+            base = {name: completion[name] for name in ("id", "model", "created") if name in completion}
+            yield sse_data_frame({**base, "object": "chat.completion.chunk", "choices": [{
+                "index": 0, "delta": {"role": "assistant", "content": message.get("content", "")},
+                "finish_reason": None,
+            }]})
+            yield sse_data_frame({**base, "object": "chat.completion.chunk", "choices": [{
+                "index": 0, "delta": {}, "finish_reason": choice.get("finish_reason") or "stop",
+            }], **({"usage": completion["usage"]} if "usage" in completion else {})})
+            yield DONE_FRAME
+        response = StreamingResponse(completed_stream(), media_type="text/event-stream")
+    if not isinstance(response, StreamingResponse):
+        raw = sse_data_frame(json.loads(response.body))
+        await _finalize_assistant(db, session.id, assistant.id, raw, False, request_id)
+        return response
 
     meta_frame = sse_data_frame(
         {
@@ -603,10 +732,11 @@ async def chat(
             "promptVersion": COACH_PROMPT_VERSION,
             "requestId": request_id,
             "sessionId": session.id,
-            "userMessageId": user_message.id if user_message is not None else None,
+            "userMessageId": user_message_id,
             "assistantMessageId": assistant.id,
             "memoryUsed": memory_used,
             "memoryCount": memory_count,
+            "contextCache": {"hit": cache_hit},
         }
     )
 
@@ -614,24 +744,44 @@ async def chat(
         raw = bytearray()
         aborted = False
         try:
+            first = await anext(response.body_iterator, None)
             yield meta_frame
+            for artifact in tool_state.artifacts:
+                yield sse_data_frame({"type": "coach_artifact", "artifact": artifact})
+            if first is not None:
+                raw.extend(first if isinstance(first, bytes) else first.encode())
+                yield first
             async for chunk in response.body_iterator:
                 raw.extend(chunk if isinstance(chunk, bytes) else chunk.encode())
                 yield chunk
         except asyncio.CancelledError:
             aborted = True
             raise
+        except GeneratorExit:
+            aborted = True
+            raise
+        except Exception:
+            aborted = True
+            raise
         finally:
-            try:
-                await _finalize_assistant(
-                    db, session.id, assistant.id, bytes(raw), aborted, request_id
-                )
-            except Exception:
-                _logger.warning("coach assistant persist failed", exc_info=True)
+            with anyio.CancelScope(shield=True):
                 try:
-                    await db.rollback()
+                    if hasattr(response.body_iterator, "aclose"):
+                        await response.body_iterator.aclose()
+                    await _finalize_assistant(
+                        db, session.id, assistant.id, bytes(raw), aborted, request_id
+                    )
+                    next_revision = await _context_revision(db, user.id, session.id, payload.use_memory)
+                    if all(next_revision[name] == revision[name] for name in ("memories", "references")):
+                        next_revision.update({"system": COACH_SYSTEM_PROMPT, "context": context_block,
+                                              "query": query_text})
+                        await cache.put(context_key(user.id, session.id, model, next_revision), cached)
                 except Exception:
-                    pass
+                    _logger.warning("coach assistant persist failed", exc_info=True)
+                    try:
+                        await db.rollback()
+                    except Exception:
+                        pass
 
     return StreamingResponse(
         coach_stream(),

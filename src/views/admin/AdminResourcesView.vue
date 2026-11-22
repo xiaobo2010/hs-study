@@ -255,7 +255,7 @@ onMounted(applyFilters)
             </table>
           </div>
         </template>
-        <AdminResourcePager :page="page" :count="rows.length" :limit="query.limit" :has-next="nextCursor !== null" :loading="loading" :failed="Boolean(error)" @previous="previous" @next="next" />
+        <AdminResourcePager :page="page" :count="rows.length" :has-next="nextCursor !== null" :loading="loading" :failed="Boolean(error)" @previous="previous" @next="next" />
       </div>
     </section>
 

@@ -5,7 +5,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import quota
-from app.core import idempotency
+from app.core import idempotency, storage
 from app.core.deps import CurrentUser, apply_cursor, apply_user_scope, get_current_user
 from app.core.idempotency import IdempotencyConflict
 from app.db.engine import get_db
@@ -31,6 +31,7 @@ from app.schemas.math import (
     MistakeAttemptIn,
     MistakeAttemptOut,
     MistakeOut,
+    SolutionGradeIn,
     VariantAttemptOut,
     VariantGenerateIn,
     VariantOut,
@@ -38,6 +39,7 @@ from app.schemas.math import (
 from app.schemas.note import MathNoteCreate, MathNoteOut, MathNoteUpdate, to_math_note_out
 from app.services.math_answers import answers_equivalent
 from app.services.math_daily import select_daily_problem, shanghai_day
+from app.services import math_solution
 from app.services.memory_chunking import ChunkingError, chunk_memory
 from app.services.memory_sync import (
     delete_source_memory,
@@ -124,6 +126,44 @@ async def diagnose(
     return accepted
 
 
+@router.post("/solutions/grade", response_model=JobAccepted, status_code=status.HTTP_202_ACCEPTED)
+async def grade_solution(
+    payload: SolutionGradeIn,
+    user: CurrentUser = Depends(get_current_user),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    db: AsyncSession = Depends(get_db),
+) -> JobAccepted:
+    asset = await db.scalar(
+        select(Asset).where(Asset.id == int(payload.answer_asset_id), Asset.user_id == user.id)
+    )
+    if asset is None:
+        raise HTTPException(status_code=404, detail="asset_not_found")
+    try:
+        math_solution.validate_image(asset.mime, asset.size_bytes)
+    except storage.StorageError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.code) from None
+    allowed, _, _ = await quota.peek(db, user.id, user.plan)
+    if not allowed:
+        raise HTTPException(status_code=429, detail="AI_QUOTA_EXCEEDED")
+    if idempotency_key and payload.idempotency_key and idempotency_key != payload.idempotency_key:
+        raise HTTPException(status_code=422, detail="idempotency_key_conflict")
+    key = payload.idempotency_key or idempotency_key
+    params = payload.model_dump(by_alias=True, exclude={"idempotency_key"})
+    scope = f"math.solution_grade:{user.id}"
+    if key:
+        try:
+            cached = await idempotency.replay(scope, key, params)
+        except IdempotencyConflict:
+            raise HTTPException(status_code=422, detail="idempotency_key_conflict") from None
+        if cached is not None:
+            return JobAccepted(job_id=cached["jobId"], status=cached["status"])
+    job = await create_job(db, user, "math.solution_grade", params, math_solution.PROMPT_VERSION)
+    accepted = JobAccepted(job_id=job.id, status=job.status)
+    if key:
+        await idempotency.store(scope, key, params, {"jobId": job.id, "status": job.status})
+    return accepted
+
+
 @router.post("/variants", response_model=JobAccepted, status_code=status.HTTP_202_ACCEPTED)
 async def generate_variant(
     payload: VariantGenerateIn,
@@ -136,6 +176,7 @@ async def generate_variant(
             ContentItem.id == payload.source_item_id,
             ContentItem.subject == "math",
             ContentItem.kind == "exercise",
+            ContentItem.verification_status != "failed",
             or_(ContentItem.created_by == user.id, ContentItem.created_by.is_(None)),
         )
     )
@@ -228,7 +269,10 @@ async def list_mistakes(
     stmt = apply_user_scope(
         select(Attempt, ContentItem)
         .outerjoin(ContentItem, Attempt.content_item_id == ContentItem.id)
-        .where(Attempt.correct.is_(False)),
+        .where(
+            Attempt.correct.is_(False),
+            or_(ContentItem.id.is_(None), ContentItem.verification_status != "failed"),
+        ),
         Attempt,
         user,
     )
@@ -292,6 +336,8 @@ async def _load_mistake_source(
     item = None
     if source.content_item_id is not None:
         item = await db.scalar(select(ContentItem).where(ContentItem.id == source.content_item_id))
+        if item is not None and item.verification_status == "failed":
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="content_not_found")
     return source, item
 
 

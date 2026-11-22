@@ -44,6 +44,21 @@ class DiagnoseIn(APIModel):
     image_asset_id: int | None = None
 
 
+class SolutionGradeIn(APIModel):
+    problem_text: str | None = Field(default=None, max_length=6000, strict=True)
+    answer_asset_id: Annotated[
+        str, StringConstraints(strict=True, pattern=r"^[1-9][0-9]{0,18}$", max_length=19)
+    ]
+    idempotency_key: str | None = Field(default=None, min_length=1, max_length=255, strict=True)
+
+    @field_validator("answer_asset_id")
+    @classmethod
+    def validate_asset_id(cls, value: str) -> str:
+        if int(value) > 9223372036854775807:
+            raise ValueError("asset id out of range")
+        return value
+
+
 class VariantGenerateIn(APIModel):
     source_item_id: int
 

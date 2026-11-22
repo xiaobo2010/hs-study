@@ -14,6 +14,7 @@ import {
 } from '@/api/english'
 import EssayReview from '@/components/EssayReview.vue'
 import SpeakButton from '@/components/audio/SpeakButton.vue'
+import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import { browserTtsSupported, micSupported } from '@/lib/voice'
 import { useMock } from '@/lib/mode'
 import { ApiError } from '@/api/client'
@@ -234,24 +235,13 @@ function toggleOcr(target: string) {
 
 <template>
   <div class="mx-auto max-w-5xl space-y-5 md:space-y-6">
-    <header class="card grid overflow-hidden bg-gradient-to-br from-english/[0.08] to-surface sm:grid-cols-[1fr_40%]">
-      <div class="flex flex-col justify-center gap-3 p-5 sm:p-7 lg:p-9">
-        <p class="text-xs font-medium uppercase tracking-[0.16em] text-english">
-          英语 · {{ props.mode ? exercise.english : 'Writing' }}
-        </p>
-        <h1 class="font-display text-3xl font-medium leading-tight text-ink md:text-4xl">
-          {{ tab === 'library' ? '英语习作库' : props.mode ? exercise.title : '英语写作' }}
-        </h1>
-        <p class="max-w-[35ch] text-sm leading-6 text-ink-soft md:text-base md:leading-7">
-          {{ tab === 'library' ? '回看提交过的习作与历史版本。' : props.mode ? exercise.desc : '选一道题，从读材料、搭框架到写成全文，一步一步完成。' }}
-        </p>
-      </div>
-      <img
-        src="/workspace-art/english.webp"
-        alt=""
-        class="h-28 w-full border-t border-line bg-english/[0.08] object-cover object-center sm:h-full sm:min-h-48 sm:border-l sm:border-t-0"
-      />
-    </header>
+    <StudyWorkspaceHeader
+      :eyebrow="`英语 · ${props.mode ? exercise.english : 'Writing'}`"
+      :title="tab === 'library' ? '英语习作库' : props.mode ? exercise.title : '英语写作'"
+      :description="tab === 'library' ? '回看提交过的习作与历史版本。' : props.mode ? exercise.desc : '选一道题，从读材料、搭框架到写成全文，一步一步完成。'"
+      subject="english"
+      artwork="/workspace-art/english.webp"
+    />
 
     <nav aria-label="英语写作工作区" class="flex flex-wrap gap-2">
       <RouterLink

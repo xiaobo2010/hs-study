@@ -1,7 +1,7 @@
 import { loadRouteLocation, type Router, type RouteRecordNormalized } from 'vue-router'
 
 const intentEvents = ['pointerover', 'focusin', 'pointerdown'] as const
-const idleRoutes = ['chinese-composition', 'math-daily', 'math-diagnose', 'english-words', 'profile'] as const
+const idleRoutes = ['chinese-composition', 'math-daily', 'math-solve', 'math-diagnose', 'english-words', 'profile'] as const
 const preloadableLoaders = new WeakSet<object>()
 
 export function preloadableRoute<T>(load: () => Promise<T>) {

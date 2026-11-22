@@ -1,41 +1,35 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { CalendarDays, Camera, CheckCircle2, ChevronRight, Circle, Library, ScrollText } from 'lucide-vue-next'
-import type { TodayTask, SubjectKey } from '@/mock/types'
+import { RouterLink } from 'vue-router'
+import { ArrowUpRight, CalendarDays, Camera, ChevronRight, Library, ScrollText } from 'lucide-vue-next'
+import type { LearningActivity, TodayTask } from '@/mock/types'
 import { fetchTodayBundle, peekTodayBundle } from '@/api/today'
 import { useStudyStore } from '@/stores/study'
 import { useMock } from '@/lib/mode'
-import { PageHeader, ProgressRing, subjectSoft, subjectText } from 'xiaobo-ui'
+import { PageHeader } from 'xiaobo-ui'
 import StudyCalendar from '@/components/StudyCalendar.vue'
 
-const router = useRouter()
 const study = useStudyStore()
-
 const cachedBundle = peekTodayBundle()
 const tasks = ref<TodayTask[]>(cachedBundle?.tasks ?? [])
-const calendarKey = ref(0)
+const activity = ref<LearningActivity | null>(cachedBundle?.activity ?? null)
+const activityRange = ref<'today' | 'total'>('today')
 const loading = ref(!cachedBundle)
 const now = ref(cachedBundle ? new Date(cachedBundle.generatedAt) : new Date())
-const completing = ref(false)
-const completeError = ref('')
 const loadError = ref('')
-
-async function applyBundle(force = false) {
-  const bundle = await fetchTodayBundle({ force })
-  tasks.value = bundle.tasks
-  study.setStreak(bundle.streak)
-  now.value = new Date(bundle.generatedAt)
-}
 
 async function loadToday() {
   loading.value = !peekTodayBundle()
   loadError.value = ''
   try {
-    await applyBundle()
+    const bundle = await fetchTodayBundle()
+    tasks.value = bundle.tasks
+    activity.value = bundle.activity ?? null
+    study.setStreak(bundle.streak)
+    now.value = new Date(bundle.generatedAt)
   } catch (err) {
     if (!(err instanceof Error && err.name === 'AbortError')) {
-      loadError.value = err instanceof Error ? err.message : '今日任务加载失败'
+      loadError.value = err instanceof Error ? err.message : '学习记录加载失败'
     }
   } finally {
     loading.value = false
@@ -44,43 +38,31 @@ async function loadToday() {
 
 onMounted(() => void loadToday())
 
-// 真实模式完成任务后服务端重拉 bundle，完成任务会从 pending 列表消失，用会话内完成数补回
-const doneGone = computed(() =>
-  study.completed.filter((id) => !tasks.value.some((t) => t.id === id)).length,
-)
+const selectedActivity = computed(() => activity.value?.[activityRange.value])
+const hasTodayActivity = computed(() => {
+  const today = activity.value?.today
+  return Boolean(today && (today.attempts > 0 || today.words > 0 || today.writingVersions > 0))
+})
+const activityRanges = [
+  { key: 'today', label: '今日' },
+  { key: 'total', label: '累计' },
+] as const
+const activityMetrics = [
+  { key: 'attempts', label: '题目作答', unit: '次' },
+  { key: 'words', label: '练过的词', unit: '个' },
+  { key: 'writingVersions', label: '写作版本', unit: '版' },
+] as const
+const numberFormat = new Intl.NumberFormat('zh-CN')
 
-function isTaskDone(task: TodayTask) {
-  if (task.subject === 'english') return task.count > 0 && task.doneCount >= task.count
-  return study.isDone(task.id)
+function metricDetail(key: (typeof activityMetrics)[number]['key']) {
+  if (key === 'attempts') return '每次作答都记录，不限对错'
+  if (key === 'words') return activityRange.value === 'today' ? '今天练过的单词，重复只记一次' : '历史练过的单词，重复只记一次'
+  return '每次提交的写作版本'
 }
 
-const doneCount = computed(
-  () => tasks.value.filter(isTaskDone).length + doneGone.value,
-)
-
-const totalTasks = computed(() => tasks.value.length + doneGone.value)
-
-const dateLabel = computed(() => `${now.value.getMonth() + 1} 月 ${now.value.getDate()} 日`)
-
-async function onToggleTask(t: TodayTask) {
-  if (completing.value) return
-  if (!useMock && t.subject === 'english') {
-    if (!isTaskDone(t)) await router.push(t.route)
-    return
-  }
-  completing.value = true
-  completeError.value = ''
-  try {
-    await study.toggleTask(t.id)
-    // 真实模式由服务端驱动：完成后重拉 bundle 更新任务/连续天数
-    if (!useMock) await applyBundle(true)
-    calendarKey.value++
-  } catch (err) {
-    completeError.value = err instanceof Error ? err.message : '任务完成状态同步失败'
-  } finally {
-    completing.value = false
-  }
-}
+const dateLabel = computed(() => new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai', month: 'long', day: 'numeric',
+}).format(now.value))
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -91,10 +73,10 @@ const greeting = computed(() => {
 })
 
 const quickEntries = [
-  { title: '数学每日一题', desc: '从题库抽一题，随时检验答案', icon: CalendarDays, to: '/math/daily', key: 'math' as SubjectKey },
-  { title: '拍题诊断', desc: '拍下不会的题，分层讲解', icon: Camera, to: '/math/diagnose', key: 'math' as SubjectKey },
-  { title: '背单词', desc: '识别 · 选择 · 拼写三步走', icon: Library, to: '/english/words', key: 'english' as SubjectKey },
-  { title: '默写训练', desc: '逐字对比，标出错字漏字', icon: ScrollText, to: '/chinese/dictation', key: 'chinese' as SubjectKey },
+  { title: '数学每日一题', desc: '从题库抽一题，随时检验答案', icon: CalendarDays, to: '/math/daily' },
+  { title: '拍题诊断', desc: '拍下不会的题，分层讲解', icon: Camera, to: '/math/diagnose' },
+  { title: '背单词', desc: '识别、选择、拼写，温故知新', icon: Library, to: '/english/words' },
+  { title: '默写训练', desc: '逐字对比，标出错字漏字', icon: ScrollText, to: '/chinese/dictation' },
 ]
 </script>
 
@@ -103,103 +85,117 @@ const quickEntries = [
     <PageHeader
       :eyebrow="`今日学习 · ${dateLabel}`"
       :title="`${greeting}，今天也拾级而上`"
-      :desc="`诊断、训练、反馈、复习。不赶进度，把今天的 ${totalTasks} 项任务逐项弄懂。`"
+      desc="从一道题、一个词或一段文字开始。每一次真实练习，都在慢慢积累。"
       accent="brand"
     />
 
-    <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint">正在加载今日任务…</div>
-    <p v-else-if="loadError" class="card p-4 text-sm text-danger" aria-live="polite">今日任务加载失败：{{ loadError }} <button class="btn-soft h-8 px-3" @click="loadToday">重试</button></p>
+    <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint" role="status">正在加载学习记录…</div>
+    <div v-else-if="loadError" class="card flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-danger" aria-live="polite">
+      <p>学习记录加载失败：{{ loadError }}</p>
+      <button class="btn-soft min-h-11 px-4" @click="loadToday">重试</button>
+    </div>
 
-    <div v-else class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
-      <div class="min-w-0">
-        <section aria-labelledby="today-tasks-title">
-          <div class="mb-4 flex items-end justify-between gap-4">
-            <div>
-              <p class="text-[13px] leading-5 text-ink-faint">学习清单</p>
-              <h2 id="today-tasks-title" class="mt-1 font-display text-xl font-medium text-ink">一项一项，向上走</h2>
-            </div>
-            <p class="shrink-0 text-[13px] tabular-nums text-ink-faint">{{ doneCount }} / {{ totalTasks }} 已完成</p>
+    <template v-else>
+      <section class="card mb-9 overflow-hidden" aria-labelledby="learning-activity-title">
+        <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 pt-5 sm:px-7 sm:pt-6">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h2 id="learning-activity-title" class="font-display text-2xl font-medium leading-[1.4] text-ink">学习积累</h2>
+            <span v-if="useMock" class="rounded-md bg-sand/70 px-2 py-1 text-[13px] tracking-[0.02em] text-ink-soft">演示数据</span>
           </div>
+          <div class="inline-flex rounded-xl bg-sand/60 p-1" role="group" aria-label="学习记录时间范围">
+            <button
+              v-for="range in activityRanges"
+              :key="range.key"
+              class="min-h-11 rounded-lg px-5 text-sm tracking-[0.02em] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-soft"
+              :class="activityRange === range.key ? 'bg-surface text-ink shadow-[0_0_0_1px_rgb(var(--c-ring)/0.16)]' : 'text-ink-soft hover:bg-sand/70'"
+              :aria-pressed="activityRange === range.key"
+              @click="activityRange = range.key"
+            >{{ range.label }}</button>
+          </div>
+        </div>
 
-          <div class="card overflow-hidden">
+        <div v-if="selectedActivity" aria-live="polite" aria-atomic="true">
+          <p class="sr-only">{{ activityRange === 'today' ? '今日' : '累计' }}学习记录</p>
+          <dl class="grid px-5 py-4 min-[480px]:grid-cols-3 min-[480px]:py-7 sm:px-7 sm:py-8">
             <div
-              v-for="t in tasks"
-              :key="t.id"
-              class="group flex items-center gap-2 border-b border-line p-3 last:border-b-0 sm:gap-3 sm:p-4"
+              v-for="metric in activityMetrics"
+              :key="metric.key"
+              class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 border-b border-line py-3 last:border-0 min-[480px]:block min-[480px]:border-b-0 min-[480px]:border-r min-[480px]:px-4 min-[480px]:py-0 min-[480px]:first:pl-0 min-[480px]:last:pr-0 sm:px-6"
             >
-              <button
-                class="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 text-left sm:gap-4"
-                @click="router.push(t.route)"
+              <dt class="text-sm text-ink-soft">{{ metric.label }}</dt>
+              <dd class="row-span-2 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 min-[480px]:mt-2">
+                <span class="break-all font-display text-[32px] font-medium leading-[1.2] tracking-[-0.02em] tabular-nums text-ink sm:text-[38px]">{{ numberFormat.format(selectedActivity[metric.key]) }}</span>
+                <span class="text-sm text-ink-soft">{{ metric.unit }}</span>
+              </dd>
+              <dd class="mt-1 text-[13px] leading-relaxed tracking-[0.01em] text-ink-faint min-[480px]:mt-3">{{ metricDetail(metric.key) }}</dd>
+            </div>
+          </dl>
+          <div v-if="!hasTodayActivity" class="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-sand/25 px-5 py-4 sm:px-7">
+            <p class="text-sm leading-7 text-ink-soft">今天还没留下练习记录，先做一道题就好。</p>
+            <RouterLink
+              to="/math/daily"
+              class="btn-brand min-h-11 gap-2 px-4 tracking-[0.02em]"
+            >开始练习 <ArrowUpRight class="h-4 w-4" aria-hidden="true" /></RouterLink>
+          </div>
+        </div>
+        <p v-else class="px-5 py-7 text-sm leading-7 text-ink-soft sm:px-7">学习记录暂时无法显示，你仍可以从下面的入口开始练习。</p>
+      </section>
+
+      <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
+        <div class="min-w-0">
+          <section aria-labelledby="today-review-title">
+            <div class="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 md:justify-between">
+              <h2 id="today-review-title" class="font-display text-2xl font-medium leading-[1.4] text-ink">到期复习</h2>
+              <span v-if="tasks.length" class="text-[13px] text-ink-faint">{{ tasks.length }} 个复习入口</span>
+            </div>
+
+            <div class="card overflow-hidden">
+              <RouterLink
+                v-for="task in tasks"
+                :key="task.id"
+                :to="task.route"
+                class="group flex min-h-[88px] items-center gap-3 border-b border-line p-4 transition-colors last:border-b-0 hover:bg-sand/40 focus-visible:bg-sand/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-soft sm:gap-4 sm:p-5"
               >
-                <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl" :class="subjectSoft[t.subject]">
-                  <component :is="t.subject === 'math' ? Camera : t.subject === 'english' ? Library : ScrollText" class="h-5 w-5" :class="subjectText[t.subject]" :stroke-width="1.7" />
+                <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sand/60 text-ink-soft">
+                  <component :is="task.subject === 'math' ? Camera : task.subject === 'english' ? Library : ScrollText" class="h-5 w-5" :stroke-width="1.7" aria-hidden="true" />
                 </span>
                 <span class="min-w-0 flex-1">
-                  <span class="flex items-center gap-2">
-                    <span class="truncate text-[17px] font-medium text-ink">{{ t.title }}</span>
-                    <span v-if="t.count > 1" class="chip h-6 shrink-0 bg-sand/70 px-2 text-[13px] text-ink-soft">
-                      {{ isTaskDone(t) ? t.count : t.doneCount }}/{{ t.count }}
-                    </span>
-                  </span>
-                  <span class="mt-1 block truncate text-[14px] leading-6 text-ink-faint">{{ t.detail }}</span>
+                  <span class="block text-base font-medium leading-7 text-ink">{{ task.title }}</span>
+                  <span class="mt-1 block text-sm leading-6 text-ink-faint">{{ task.detail }}</span>
                 </span>
-              </button>
-              <button
-                class="grid h-11 w-11 shrink-0 place-items-center rounded-lg transition-colors hover:bg-sand/60"
-                :aria-label="t.subject === 'english' && !useMock ? '去完成单词复习' : useMock && isTaskDone(t) ? '标记未完成' : '标记完成'"
-                :disabled="completing"
-                @click="onToggleTask(t)"
+                <ChevronRight class="h-4 w-4 shrink-0 text-ink-faint transition-transform group-hover:translate-x-0.5 motion-reduce:transform-none" aria-hidden="true" />
+              </RouterLink>
+              <div v-if="!tasks.length" class="px-5 py-8 sm:px-6">
+                <p class="font-display text-lg font-medium text-ink">今天没有到期复习</p>
+                <p class="mt-2 text-sm leading-7 text-ink-soft">可以挑一道新题，或回顾想巩固的内容。</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="mt-9" aria-labelledby="quick-entries-title">
+            <h2 id="quick-entries-title" class="font-display text-2xl font-medium leading-[1.4] text-ink">快捷练习</h2>
+            <div class="mt-4 grid gap-3 sm:grid-cols-2">
+              <RouterLink
+                v-for="entry in quickEntries"
+                :key="entry.title"
+                :to="entry.to"
+                class="rounded-xl border border-line bg-surface p-5 transition-colors hover:bg-sand/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-soft"
               >
-                <CheckCircle2 v-if="isTaskDone(t)" class="h-6 w-6 text-success" />
-                <Circle v-else class="h-6 w-6 text-ink-faint/50 transition-colors group-hover:text-ink-faint" />
-              </button>
-              <ChevronRight class="hidden h-4 w-4 shrink-0 text-ink-faint/60 sm:block" />
+                <span class="flex items-center justify-between text-ink-soft">
+                  <component :is="entry.icon" class="h-5 w-5" :stroke-width="1.7" aria-hidden="true" />
+                  <ArrowUpRight class="h-4 w-4 text-ink-faint" aria-hidden="true" />
+                </span>
+                <span class="mt-5 block font-display text-lg font-medium leading-relaxed text-ink">{{ entry.title }}</span>
+                <span class="mt-1 block text-sm leading-6 text-ink-faint">{{ entry.desc }}</span>
+              </RouterLink>
             </div>
-            <p v-if="!tasks.length" class="px-6 py-10 text-center text-sm text-ink-faint">今天的清单已清空，可以从容复习，也可以早点休息。</p>
-          </div>
+          </section>
+        </div>
 
-          <p
-            v-if="completeError"
-            class="mt-3 rounded-xl border border-danger/20 bg-danger/[0.04] p-3 text-[13px] text-danger"
-            aria-live="polite"
-          >任务完成状态同步失败：{{ completeError }}</p>
-        </section>
-
-        <section class="mt-9" aria-labelledby="quick-entries-title">
-          <h2 id="quick-entries-title" class="font-display text-xl font-medium text-ink">想换个节奏</h2>
-          <p class="mt-1 text-[14px] text-ink-faint">从一道题、一个词或一段课文开始。</p>
-          <div class="mt-4 grid gap-3 sm:grid-cols-3">
-            <button
-              v-for="q in quickEntries"
-              :key="q.title"
-              class="rounded-xl border border-line bg-surface p-4 text-left transition-shadow hover:shadow-pop"
-              @click="router.push(q.to)"
-            >
-              <component :is="q.icon" class="h-5 w-5" :class="subjectText[q.key]" :stroke-width="1.7" />
-              <span class="mt-4 block font-display text-lg font-medium text-ink">{{ q.title }}</span>
-              <span class="mt-1 block text-[13px] leading-5 text-ink-faint">{{ q.desc }}</span>
-            </button>
-          </div>
-        </section>
+        <aside class="lg:sticky lg:top-8">
+          <StudyCalendar />
+        </aside>
       </div>
-
-      <aside class="space-y-5 lg:sticky lg:top-8">
-        <section class="border-y border-line py-6" aria-labelledby="today-progress-title">
-          <div class="flex items-center gap-5">
-            <ProgressRing :value="doneCount" :total="totalTasks" class="text-brand">
-              <span class="font-display text-xl font-medium tabular-nums text-ink">{{ doneCount }}/{{ totalTasks }}</span>
-            </ProgressRing>
-            <div>
-              <h2 id="today-progress-title" class="font-display text-xl font-medium text-ink">今日进度</h2>
-              <p class="mt-2 text-[13px] leading-5 text-ink-faint">
-                {{ totalTasks === 0 ? '今天暂无到期任务。' : doneCount === totalTasks ? '全部完成，明天的任务已在路上。' : `还剩 ${totalTasks - doneCount} 项，先从最难的下手。` }}
-              </p>
-            </div>
-          </div>
-        </section>
-
-        <StudyCalendar :refresh-key="calendarKey" />
-      </aside>
-    </div>
+    </template>
   </div>
 </template>

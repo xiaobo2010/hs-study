@@ -211,3 +211,4 @@ from app.workers import math as _math  # noqa: E402,F401
 from app.workers import chinese as _chinese  # noqa: E402,F401
 from app.workers import english as _english  # noqa: E402,F401
 from app.workers import memory as _memory  # noqa: E402,F401
+from app.workers import reference as _reference
