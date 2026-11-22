@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from app.schemas.common import APIModel
+from app.schemas.common import APIModel, QuestionText
 
 DEFAULT_WORD_BOOK = "gaokao-3500"
 WORD_BOOKS = {DEFAULT_WORD_BOOK: "高考考纲 3500 词"}
@@ -146,10 +146,12 @@ class WritingTaskOut(APIModel):
 
 class WritingFrameworkReviewIn(APIModel):
     task_type: str
+    task_material: QuestionText | None = None
     framework: dict | None = None
 
 
 class WritingSubmitIn(APIModel):
     task_type: str
+    task_material: QuestionText | None = None
     title: str | None = None
     text: str

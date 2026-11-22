@@ -16,13 +16,34 @@
     content: '';
     pointer-events: none;
     background-color: rgb(var(--c-ink));
-    opacity: 0.028;
+    opacity: 0.018;
     mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='420' viewBox='0 0 480 420'%3E%3Cg fill='none' stroke='black' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M61 38c-12 3-18 16-13 28 5 11 22 12 29 2 8-11 1-31-12-31m-3 7-1 25m-10-12 22 1M204 103l-2 43m-16-35 16 12 18-17m-17 23-18 21m18-21 17 21M362 39l-16 20 15 18 17-18-16-20m-1 9v22m-10-11 20 1M415 188l-19 25 17-4 9 19m-9-19 18-10m-22 7-8-13M76 243l-2 41m-16-32 16 10 18-13m-29 25 11-12 15 14M236 315l-15 11 1 24 16 10 16-13-2-25-16-7m0 10-1 25m-8-14 18 1M367 322l-1 42m-17-30 17 11 18-14m-17 14-14 21m14-21 15 21M138 367l10 9-3 13m3-13 16-4m-16 4-4-13'/%3E%3C/g%3E%3C/svg%3E");
     mask-size: 480px 420px;
     mask-repeat: repeat;
   }
 
   [data-theme='dark'] .shell-layout::before {
-    opacity: 0.035;
+    opacity: 0.025;
+  }
+
+  .paper-workspace {
+    position: relative;
+    isolation: isolate;
+  }
+
+  .paper-workspace::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    content: '';
+    pointer-events: none;
+    background: rgb(var(--c-ink));
+    opacity: 0.025;
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' opacity='.45' filter='url(%23p)'/%3E%3C/svg%3E");
+  }
+
+  .ocr-toolbar button {
+    flex-shrink: 0;
   }
 }

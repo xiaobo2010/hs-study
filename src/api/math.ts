@@ -257,16 +257,18 @@ function toProblem(wire: DiagnoseProblemWire): MathProblem {
   }
 }
 
-export async function diagnoseProblem(input: DiagnoseInput): Promise<DiagnoseOutcome> {
+export async function diagnoseProblem(input: DiagnoseInput, options: { signal?: AbortSignal } = {}): Promise<DiagnoseOutcome> {
   const accepted = await requestJson<JobAcceptedWire>(DIAGNOSE_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
+    signal: options.signal,
   })
   let job: JobWire
   try {
-    job = await pollJob(accepted.jobId)
+    job = await pollJob(accepted.jobId, options)
   } catch (error) {
+    if (options.signal?.aborted) throw error
     const fallback = error instanceof ApiError ? error : new ApiError('diagnose_failed', '诊断任务失败', 0)
     await rethrowJobError(accepted.jobId, fallback)
     throw fallback

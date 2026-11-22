@@ -249,6 +249,83 @@ def test_framework_review_done_with_usage_log(client, ai_ready, monkeypatch):
     assert log.total_tokens == 1500
 
 
+@pytest.mark.parametrize(
+    "path,payload,field,answer,persisted",
+    [
+        (
+            "/api/v1/chinese/composition/framework-review",
+            {"thesis": "学习需要坚持", "points": ["坚持观察"], "evidences": []},
+            "topicText", FRAMEWORK_JSON, False,
+        ),
+        (
+            "/api/v1/chinese/composition/outline",
+            {"mode": "guided"},
+            "topicText", OUTLINE_JSON, False,
+        ),
+        (
+            "/api/v1/chinese/composition/submit",
+            {"title": "我的观察", "text": "我在日常观察中发现了成长的意义。"},
+            "topicText", REVIEW_JSON, True,
+        ),
+        (
+            "/api/v1/english/writing/framework-review",
+            {"taskType": "continuation", "framework": {"characters": ["Tom"]}},
+            "taskMaterial", EN_FRAMEWORK_JSON, False,
+        ),
+        (
+            "/api/v1/english/writing/submit",
+            {"taskType": "application", "text": "Dear Tom, please join our school reading club."},
+            "taskMaterial", EN_ESSAY_JSON, True,
+        ),
+    ],
+)
+def test_photo_question_reaches_worker_and_saved_version(
+    client, ai_ready, monkeypatch, path, payload, field, answer, persisted,
+):
+    question = "拍照识别题面：阅读下面的材料，根据要求写作。Write about learning through observation."
+    captured = []
+
+    async def fake_completion(request):
+        user_message = next(message["content"] for message in request["messages"] if message["role"] == "user")
+        captured.append(json.loads(user_message))
+        return chat_body(answer)
+
+    monkeypatch.setattr(providers, "chat_completion", fake_completion)
+    response = client.post(path, headers=auth_headers(), json={**payload, field: f"  {question}\n"})
+    assert response.status_code == 202, response.text
+    job = wait_job(client, response.json()["jobId"])
+    assert job["status"] == "done", job
+    assert len(captured) == 1
+    assert captured[0][field] == question
+    if persisted:
+        versions = load_rows()["versions"]
+        assert len(versions) == 1
+        assert versions[0].framework[field] == question
+
+
+@pytest.mark.parametrize("field,schema", [
+    ("topicText", "FrameworkReviewIn"),
+    ("topicText", "OutlineIn"),
+    ("topicText", "CompositionSubmitIn"),
+    ("taskMaterial", "WritingFrameworkReviewIn"),
+    ("taskMaterial", "WritingSubmitIn"),
+])
+def test_question_text_contract_rejects_blank_and_oversize(field, schema):
+    from pydantic import ValidationError
+
+    from app.schemas import chinese, english
+
+    model = getattr(chinese, schema, None) or getattr(english, schema)
+    defaults = {
+        "thesis": "论点", "points": [], "evidences": [], "mode": "guided",
+        "text": "正文", "taskType": "application",
+    }
+    assert model.model_validate(defaults).model_dump(by_alias=True)[field] is None
+    for invalid in [" \n\t", "题" * 20001]:
+        with pytest.raises(ValidationError):
+            model.model_validate({**defaults, field: invalid})
+
+
 def test_outline_done_with_sections(client, ai_ready, monkeypatch):
     async def fake_completion(payload):
         assert "作文提纲" in payload["messages"][0]["content"]

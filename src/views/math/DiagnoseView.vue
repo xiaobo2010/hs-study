@@ -1,30 +1,51 @@
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, FileText, ImagePlus, Lightbulb, LoaderCircle, MessageCircle, PenLine, Sparkles } from 'lucide-vue-next'
+import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, FileText, Lightbulb, LoaderCircle, MessageCircle, PenLine, Sparkles } from 'lucide-vue-next'
 import type { MathProblem } from '@/mock/types'
 import { ApiError } from '@/api/client'
 import { diagnoseProblem, recognizeProblem, uploadMathImage, type DiagnoseOutcome } from '@/api/math'
 import { useMock } from '@/lib/mode'
 import { useCoachStore } from '@/stores/coach'
 import MathWorkspaceHero from './MathWorkspaceHero.vue'
+import OcrInput from '@/components/OcrInput.vue'
+import { appendOcrText } from '@/lib/ocr-text'
 
 type Stage = 'capture' | 'confirm' | 'teach'
 
 const router = useRouter()
 const coach = useCoachStore()
-const imageTypes = 'image/jpeg,image/png,image/webp'
 const stage = ref<Stage>('capture')
 const busy = ref<'image' | 'text' | 'confirm' | null>(null)
 const error = ref<ApiError | null>(null)
 const problem = ref<MathProblem | null>(null)
 const contentItemId = ref<number | null>(null)
+const originalImageId = ref<number | null>(null)
 const draft = ref('')
 const editText = ref('')
-const fileInput = ref<HTMLInputElement | null>(null)
-const cameraInput = ref<HTMLInputElement | null>(null)
 const stageHeading = ref<HTMLElement | null>(null)
 const openedCount = ref(0)
+let requestVersion = 0
+let controller: AbortController | null = null
+let disposed = false
+
+function beginRequest() {
+  controller?.abort()
+  const request = new AbortController()
+  controller = request
+  const version = ++requestVersion
+  return { signal: request.signal, current: () => !disposed && !request.signal.aborted && version === requestVersion }
+}
+
+function cancelRequest() {
+  requestVersion++
+  controller?.abort()
+  controller = null
+  busy.value = null
+}
+
+onBeforeRouteLeave(cancelRequest)
+onBeforeUnmount(() => { disposed = true; cancelRequest() })
 
 const steps = [
   { key: 'capture', label: '录入题目' },
@@ -51,36 +72,44 @@ function saveOutcome(outcome: DiagnoseOutcome) {
   openedCount.value = 0
 }
 
-function startCapture(input: HTMLInputElement | null) {
-  if (busy.value) return
-  if (useMock) void runCapture()
-  else input?.click()
-}
-
-async function onFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file || busy.value) return
-  await runCapture(file)
-}
-
-async function runCapture(file?: File) {
+async function runCapture() {
+  if (busy.value || !useMock) return
   busy.value = 'image'
   error.value = null
+  const run = beginRequest()
   try {
     if (useMock) {
       const example = await recognizeProblem()
+      if (!run.current()) return
+      originalImageId.value = null
       saveOutcome({ problem: { ...example }, contentItemId: null })
-    } else if (file) {
-      const imageAssetId = await uploadMathImage(file)
-      saveOutcome(await diagnoseProblem({ imageAssetId }))
     }
     await showStage('confirm')
   } catch (cause) {
     recordError(cause, '图片识别或诊断失败，请重试。')
   } finally {
-    busy.value = null
+    if (run.current()) busy.value = null
+  }
+}
+
+async function diagnoseOriginal(file: File) {
+  if (busy.value || useMock) return
+  if (draft.value.trim() && !window.confirm('将题面文字与原图一起诊断，结果在下一步校对。继续吗？')) return
+  busy.value = 'image'
+  error.value = null
+  const run = beginRequest()
+  try {
+    const imageAssetId = await uploadMathImage(file, { signal: run.signal })
+    if (!run.current()) return
+    const outcome = await diagnoseProblem({ imageAssetId, ...(draft.value.trim() ? { text: draft.value.trim() } : {}) }, { signal: run.signal })
+    if (!run.current()) return
+    originalImageId.value = imageAssetId
+    saveOutcome(outcome)
+    await showStage('confirm')
+  } catch (cause) {
+    if (run.current()) recordError(cause, '原图诊断失败，请重试。')
+  } finally {
+    if (run.current()) busy.value = null
   }
 }
 
@@ -89,13 +118,17 @@ async function submitText() {
   if (!text || busy.value || useMock) return
   busy.value = 'text'
   error.value = null
+  const run = beginRequest()
   try {
-    saveOutcome(await diagnoseProblem({ text }))
+    const outcome = await diagnoseProblem({ text }, { signal: run.signal })
+    if (!run.current()) return
+    originalImageId.value = null
+    saveOutcome(outcome)
     await showStage('teach')
   } catch (cause) {
-    recordError(cause, '题目诊断失败，请重试。')
+    if (run.current()) recordError(cause, '题目诊断失败，请重试。')
   } finally {
-    busy.value = null
+    if (run.current()) busy.value = null
   }
 }
 
@@ -109,13 +142,16 @@ async function confirm() {
     return
   }
   busy.value = 'confirm'
+  const run = beginRequest()
   try {
-    saveOutcome(await diagnoseProblem({ text: corrected }))
+    const outcome = await diagnoseProblem({ text: corrected, ...(originalImageId.value === null ? {} : { imageAssetId: originalImageId.value }) }, { signal: run.signal })
+    if (!run.current()) return
+    saveOutcome(outcome)
     await showStage('teach')
   } catch (cause) {
-    recordError(cause, '按修正后的题面重新诊断失败，请重试。')
+    if (run.current()) recordError(cause, '按修正后的题面重新诊断失败，请重试。')
   } finally {
-    busy.value = null
+    if (run.current()) busy.value = null
   }
 }
 
@@ -127,6 +163,7 @@ function reset() {
   editText.value = ''
   openedCount.value = 0
   contentItemId.value = null
+  originalImageId.value = null
   void showStage('capture')
 }
 
@@ -184,8 +221,8 @@ async function openLevel(index: number) {
     </ol>
 
     <template v-if="stage === 'capture'">
-      <div class="grid items-stretch gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <section v-if="!useMock" class="card min-w-0 p-4 sm:p-6" aria-labelledby="diagnose-entry-title">
+      <div class="min-w-0">
+        <section class="card min-w-0 p-4 sm:p-6" aria-labelledby="diagnose-entry-title">
           <div class="flex items-center gap-3">
             <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-math/10 text-math" aria-hidden="true"><PenLine class="h-5 w-5" /></span>
             <h2 id="diagnose-entry-title" ref="stageHeading" tabindex="-1" class="scroll-mt-16 text-xl text-ink">输入题目</h2>
@@ -196,46 +233,25 @@ async function openLevel(index: number) {
               id="diagnose-draft"
               v-model="draft"
               rows="3"
+              maxlength="6000"
               class="input block resize-y text-base sm:min-h-36"
               placeholder="输入或粘贴题目，尽量写全已知条件和问题。"
               :disabled="busy !== null"
               @input="error = null"
             />
-            <button type="submit" class="btn-ink mt-3 h-11 w-full sm:mt-4 sm:w-auto" :disabled="busy !== null || !draft.trim()">
+            <OcrInput :target-key="stage" :disabled="busy !== null" :current-text="draft" :max-length="6000" :preserve-image="!useMock" @recognized="draft = appendOcrText(draft, $event); error = null" @image-selected="diagnoseOriginal" />
+            <p v-if="!useMock" class="mt-2 text-xs leading-6 text-ink-soft">几何图、函数图等含图题，可选一张图片后使用「按原图解题」，保留图形信息。</p>
+            <p v-if="useMock" class="mt-3 text-xs leading-6 text-ink-soft">演示模式可体验图片转文字；点击下方按钮查看固定示例讲解。</p>
+            <button v-if="useMock" type="button" class="btn-ink mt-3 min-h-11" :disabled="busy !== null" @click="runCapture">
+              <Camera class="h-4 w-4" aria-hidden="true" />{{ busy === 'image' ? '正在识别…' : '查看拍题讲解演示' }}
+            </button>
+            <button v-else type="submit" class="btn-ink mt-3 h-11 w-full sm:mt-4 sm:w-auto" :disabled="busy !== null || !draft.trim()">
               {{ busy === 'text' ? '正在生成讲解…' : '开始解题' }}
               <ArrowRight v-if="busy !== 'text'" class="h-4 w-4" aria-hidden="true" />
             </button>
           </form>
         </section>
 
-        <section class="card min-w-0 p-4 sm:p-6" :class="useMock ? 'lg:col-span-2' : ''" aria-labelledby="diagnose-image-title">
-          <template v-if="!useMock">
-            <input ref="fileInput" type="file" :accept="imageTypes" hidden :disabled="busy !== null" @change="onFileChange" />
-            <input ref="cameraInput" type="file" :accept="imageTypes" capture="environment" hidden :disabled="busy !== null" @change="onFileChange" />
-          </template>
-          <div class="flex h-full flex-col items-start justify-center rounded-xl sm:border sm:border-dashed sm:border-math/30 sm:bg-math/[0.035] sm:p-5" :class="useMock ? 'sm:items-center sm:text-center' : ''">
-            <div class="flex items-start gap-3 sm:flex-col" :class="useMock ? 'sm:items-center' : ''">
-              <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-math/10 text-math" aria-hidden="true"><Camera class="h-5 w-5" /></span>
-              <div>
-                <h2 v-if="useMock" id="diagnose-image-title" ref="stageHeading" tabindex="-1" class="scroll-mt-16 text-xl text-ink">拍题识别演示</h2>
-                <h2 v-else id="diagnose-image-title" class="text-xl text-ink">拍照或上传</h2>
-                <p class="mt-1 text-sm leading-6 text-ink-soft">{{ useMock ? '体验一道导数恒成立题的题面校对与分层讲解。' : '支持 JPG、PNG、WebP，可校对识别结果。' }}</p>
-              </div>
-            </div>
-            <button v-if="useMock" type="button" class="btn-ghost mt-3 h-11 w-full sm:mt-4 sm:w-auto" :disabled="busy !== null" @click="startCapture(null)">
-              <Camera class="h-4 w-4" aria-hidden="true" />
-              {{ busy === 'image' ? '正在识别…' : '模拟拍照识别' }}
-            </button>
-            <div v-else class="mt-3 flex w-full flex-wrap gap-2 sm:mt-4 sm:w-auto">
-              <button type="button" class="btn-ghost h-11 flex-1 whitespace-nowrap px-3 sm:flex-none" :disabled="busy !== null" @click="startCapture(cameraInput)">
-                <Camera class="h-4 w-4" aria-hidden="true" />拍照
-              </button>
-              <button type="button" class="btn-ghost h-11 flex-1 whitespace-nowrap px-3 sm:flex-none" :disabled="busy !== null" @click="startCapture(fileInput)">
-                <ImagePlus class="h-4 w-4" aria-hidden="true" />选择题目图片
-              </button>
-            </div>
-          </div>
-        </section>
       </div>
     </template>
 
@@ -244,7 +260,8 @@ async function openLevel(index: number) {
       <p class="mt-2 text-sm leading-6 text-ink-soft">请检查公式与条件。{{ useMock ? '演示题的讲解内容固定。' : '修改题面后，会根据修正内容重新生成讲解与变式来源。' }}</p>
       <form class="mt-4" @submit.prevent="confirm">
         <label for="diagnose-corrected-stem" class="label">题面（可编辑）</label>
-        <textarea id="diagnose-corrected-stem" v-model="editText" rows="4" class="input block resize-y text-base" :disabled="busy !== null" @input="error = null" />
+        <textarea id="diagnose-corrected-stem" v-model="editText" rows="4" maxlength="6000" class="input block resize-y text-base" :disabled="busy !== null" @input="error = null" />
+        <OcrInput :target-key="stage" :disabled="busy !== null" :current-text="editText" :max-length="6000" @recognized="editText = appendOcrText(editText, $event); error = null" />
         <div class="mt-4 flex flex-col gap-2.5 sm:flex-row">
           <button type="submit" class="btn-ink h-11" :disabled="busy !== null || !editText.trim()">
             {{ busy === 'confirm' ? '正在按修正题面诊断…' : '确认题目，开始讲解' }}
@@ -320,6 +337,7 @@ async function openLevel(index: number) {
     <p v-if="busy" class="flex items-center gap-2.5 rounded-xl border border-math/25 bg-math/[0.045] px-4 py-3 text-sm text-ink-soft" role="status">
       <LoaderCircle class="h-4 w-4 shrink-0 animate-spin text-math" aria-hidden="true" />
       {{ busy === 'image' ? '正在识别题目并生成讲解，可能需要几十秒。' : '正在生成分层讲解，可能需要几十秒。' }}
+      <button type="button" class="btn-ghost ml-auto min-h-11 shrink-0 text-xs" @click="cancelRequest">取消等待</button>
     </p>
     <div v-if="error" class="flex items-start gap-2.5 rounded-xl border border-danger/25 bg-danger/[0.045] px-4 py-3 text-sm" role="alert">
       <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />

@@ -76,6 +76,7 @@ def _framework_fields(params: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "taskId": field("taskId"),
+        "taskMaterial": params.get("taskMaterial"),
         "type": field("type") or params.get("taskType"),
         "characters": list(field("characters") or []),
         "conflict": field("conflict"),
@@ -139,6 +140,7 @@ async def _submit(db: AsyncSession, job: Job, params: dict[str, Any]) -> dict[st
     user_text = _prompt_input(
         {
             "taskId": params.get("taskId"),
+            "taskMaterial": params.get("taskMaterial"),
             "type": work_type,
             "title": params.get("title"),
             "text": text,
@@ -165,7 +167,7 @@ async def _submit(db: AsyncSession, job: Job, params: dict[str, Any]) -> dict[st
         title=_text(params.get("title")) or essay["title"],
         text=text,
         essay=essay,
-        framework=None,
+        framework={"taskMaterial": params["taskMaterial"]} if params.get("taskMaterial") else None,
         work_id=_optional_int(params.get("workId")),
     )
     units = await _succeed(db, principal, call, ENDPOINT)

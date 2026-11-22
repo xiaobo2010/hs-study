@@ -3,6 +3,8 @@ import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { ErrorState, Skeleton } from 'xiaobo-ui'
 import { fetchAdminResource, updateAdminResource } from '@/api/adminResources'
 import { ApiError } from '@/api/client'
+import OcrInput from '@/components/OcrInput.vue'
+import { appendOcrJsonText } from '@/lib/ocr-text'
 import type { AdminResource, ResourceDetails, ResourcePatches } from '@/types/adminResources'
 import AdminDrawer from './AdminDrawer.vue'
 import { formatDateTime } from './format'
@@ -170,6 +172,25 @@ function formatField(field: Field) {
   }
 }
 
+function appendStem(text: string) {
+  if (saving.value || loading.value || conflict.value || props.resource !== 'library') return
+  try {
+    draft.value.stem = appendOcrJsonText(draft.value.stem, text)
+    delete fieldErrors.value.stem
+  } catch (cause) {
+    fieldErrors.value.stem = cause instanceof Error ? cause.message : '请先检查题干 JSON 格式。'
+  }
+}
+
+const stemOcrReady = computed(() => {
+  try {
+    appendOcrJsonText(draft.value.stem ?? 'null', '')
+    return true
+  } catch {
+    return false
+  }
+})
+
 function close() {
   if (!saving.value) emit('close')
 }
@@ -292,6 +313,10 @@ async function save() {
                 :aria-describedby="`resource-hint-${field.key}${fieldErrors[field.key] ? ` resource-error-${field.key}` : ''}`"
                 @input="delete fieldErrors[field.key]"
               />
+              <template v-if="field.key === 'stem'">
+                <OcrInput :target-key="`${resource}:${id}:${sequence}`" :disabled="saving || loading || conflict || !stemOcrReady" @recognized="appendStem" />
+                <p class="text-xs leading-6 text-ink-soft">识别文字只追加到 stem.text，保留题干中的其他字段。{{ !stemOcrReady ? '请先修正 JSON 格式。' : '保存前请校对。' }}</p>
+              </template>
               <p v-if="fieldErrors[field.key]" :id="`resource-error-${field.key}`" class="break-words text-xs text-danger" role="alert">{{ fieldErrors[field.key] }}</p>
               <button type="button" class="btn-ghost" @click="formatField(field)">格式化</button>
             </div>

@@ -118,6 +118,7 @@ interface WritingWorkWire {
 
 export interface OutlineInput {
   topicId?: string
+  topicText?: string
   mode: 'guided' | 'reference'
   thesis?: string
   materialIds?: number[]
@@ -125,6 +126,7 @@ export interface OutlineInput {
 
 export interface FrameworkReviewInput {
   topicId?: string
+  topicText?: string
   thesis: string
   points: string[]
   evidences: string[]
@@ -133,6 +135,7 @@ export interface FrameworkReviewInput {
 
 export interface EssaySubmitInput {
   topicId?: string
+  topicText?: string
   workId?: number
   title?: string
   text: string
@@ -265,6 +268,7 @@ export async function fetchOutline(input: OutlineInput): Promise<CompositionOutl
   }
   const result = await runJob<OutlineJobResult>(OUTLINE_PATH, {
     topicId: input.topicId ?? null,
+    topicText: input.topicText?.trim() || null,
     mode: input.mode,
     thesis: input.thesis ?? null,
     materialIds: input.materialIds && input.materialIds.length > 0 ? input.materialIds : null,
@@ -282,6 +286,7 @@ export async function fetchFrameworkFeedback(input: FrameworkReviewInput): Promi
   }
   return runJob<FrameworkFeedback>(FRAMEWORK_REVIEW_PATH, {
     topicId: input.topicId ?? null,
+    topicText: input.topicText?.trim() || null,
     thesis: input.thesis,
     points: input.points,
     evidences: input.evidences,
@@ -296,6 +301,7 @@ export async function submitEssayForReview(input: EssaySubmitInput): Promise<Ess
   }
   const result = await runJob<EssaySubmitJobResult>(COMPOSITION_SUBMIT_PATH, {
     topicId: input.topicId ?? null,
+    topicText: input.topicText?.trim() || null,
     workId: input.workId ?? null,
     title: input.title ?? null,
     text: input.text,
@@ -338,6 +344,7 @@ export async function fetchWritingWorks(): Promise<WritingWork[]> {
     versions: w.versions.map((v) => ({
       id: v.id,
       versionNo: v.versionNo,
+      framework: v.framework,
       text: v.text,
       createdAt: v.createdAt,
       feedback: v.feedback ?? null,

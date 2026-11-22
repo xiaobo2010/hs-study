@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pydantic import Field
 
-from app.schemas.common import APIModel
+from app.schemas.common import APIModel, QuestionText
 
 
 class CompositionTopicOut(APIModel):
@@ -29,6 +29,7 @@ class DictationDueItemOut(DictationItemOut):
 
 class FrameworkReviewIn(APIModel):
     topic_id: str | None = None
+    topic_text: QuestionText | None = None
     thesis: str
     points: list[str]
     evidences: list[str]
@@ -37,6 +38,7 @@ class FrameworkReviewIn(APIModel):
 
 class OutlineIn(APIModel):
     topic_id: str | None = None
+    topic_text: QuestionText | None = None
     mode: str
     thesis: str | None = None
     material_ids: list[int] | None = None
@@ -44,6 +46,7 @@ class OutlineIn(APIModel):
 
 class CompositionSubmitIn(APIModel):
     topic_id: str | None = None
+    topic_text: QuestionText | None = None
     work_id: int | None = None
     title: str | None = None
     text: str
