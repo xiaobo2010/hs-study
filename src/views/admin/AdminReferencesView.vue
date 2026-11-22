@@ -8,6 +8,8 @@ import {
   type AdminReference, type AdminReferenceDetail, type AdminReferenceInput,
 } from '@/api/adminReferences'
 import { ApiError } from '@/api/client'
+import OcrInput from '@/components/OcrInput.vue'
+import { appendOcrText } from '@/lib/ocr-text'
 import { pollJob } from '@/lib/job'
 import AdminDrawer from '@/components/admin/AdminDrawer.vue'
 import AdminResourcePager from '@/components/admin/AdminResourcePager.vue'
@@ -406,6 +408,7 @@ onBeforeUnmount(() => {
             <label class="block"><span class="label">来源链接（可选）</span><input v-model="form.sourceUrl" class="input" type="url" maxlength="4096" placeholder="https://" /></label>
             <a v-if="sourceHref(form.sourceUrl)" :href="sourceHref(form.sourceUrl)" target="_blank" rel="noopener noreferrer" class="inline-flex min-h-11 items-center gap-1.5 text-sm text-brand underline underline-offset-4">打开来源<ExternalLink class="h-3.5 w-3.5" aria-hidden="true" /></a>
             <label class="block"><span class="label">资料正文</span><textarea v-model="form.content" class="input min-h-48 leading-7" rows="9" maxlength="1000000" required placeholder="输入可检索的参考文本；PDF 附件不会自动代替正文。" /></label>
+            <OcrInput :target-key="`${editorId}:${detailSequence}:${editorOpen}`" :disabled="busy || conflicted || detailLoading || !editorOpen" :current-text="form.content" :max-length="1000000" @recognized="form.content = appendOcrText(form.content, $event)" />
             <p class="text-xs leading-5 text-ink-faint">更改正文后会重新进入待复核状态，并须重建检索索引。已移除资料须点击「保留」后才允许检索。</p>
             <button type="submit" class="btn-brand min-h-11 w-full" :disabled="detail !== null && !changed">{{ saving ? '保存中…' : detail ? '保存文本修改' : '创建资料' }}</button>
           </fieldset>

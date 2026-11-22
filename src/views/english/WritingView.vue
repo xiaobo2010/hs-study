@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ArrowUpRight, BookOpen, FileText, Library, Send } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, FileText, Library, MessageCircle, Send } from 'lucide-vue-next'
 import {
   fetchWritingTask,
   fetchWritingWorks,
@@ -19,13 +19,17 @@ import { browserTtsSupported, micSupported } from '@/lib/voice'
 import { useMock } from '@/lib/mode'
 import { ApiError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
+import { useCoachStore } from '@/stores/coach'
 import WritingEditor from './WritingEditor.vue'
+import OcrInput from '@/components/OcrInput.vue'
+import { appendOcrText } from '@/lib/ocr-text'
 
 type WritingMode = 'continuation' | 'letter'
 
 const props = defineProps<{ mode?: WritingMode }>()
 const route = useRoute()
 const auth = useAuthStore()
+const coach = useCoachStore()
 const base = '/english/writing'
 const modes = ['continuation', 'letter'] as const
 const exercises = {
@@ -50,6 +54,9 @@ const exercises = {
 function newWorkspace() {
   return reactive({
     task: null as WritingTaskWire | null,
+    custom: false,
+    customMaterial: '',
+    customVersion: 0,
     loading: false,
     loadError: '',
     inputs: [] as string[],
@@ -70,7 +77,6 @@ const tab = computed(() => props.mode ?? (!useMock && route.query.tab === 'libra
 const mode = computed(() => props.mode ?? 'continuation')
 const workspace = computed(() => workspaces[mode.value])
 const exercise = computed(() => exercises[mode.value])
-const ocrTarget = ref<string | null>(null)
 const works = ref<WritingWorkData[]>([])
 const worksLoading = ref(false)
 const worksError = ref('')
@@ -81,9 +87,10 @@ const materialSpeakRef = ref<InstanceType<typeof SpeakButton> | null>(null)
 const materialSpeakError = ref('')
 const draftScope = computed(() => useMock ? 'demo' : auth.user ? `user-${auth.user.id}` : null)
 const plans = computed(() => workspace.value.inputs.map((text) => text.trim()))
-const planComplete = computed(() => plans.value.length > 0 && plans.value.every(Boolean))
+const taskMaterial = computed(() => workspace.value.custom ? workspace.value.customMaterial : [workspace.value.task?.title, workspace.value.task?.introZh, workspace.value.task?.material].filter(Boolean).join('\n\n'))
+const planComplete = computed(() => taskMaterial.value.trim() !== '' && plans.value.length > 0 && plans.value.every(Boolean))
 const planChanged = computed(() => workspace.value.reviewedPlans?.some((text, i) => text !== plans.value[i]) ?? false)
-const hasDraft = computed(() => plans.value.some(Boolean) || workspace.value.essayText.trim() !== '')
+const hasDraft = computed(() => plans.value.some(Boolean) || workspace.value.essayText.trim() !== '' || workspace.value.customMaterial.trim() !== '')
 
 function draftKey(scope: string, kind: WritingMode, id: string) {
   return `hs-study:english-draft:${scope}:${kind}:${id}`
@@ -96,8 +103,11 @@ for (const kind of modes) {
     if (previousScope && previousScope !== scope) {
       state.inputs = task.framework.map(() => '')
       state.essayText = ''
+      state.custom = false
+      state.customMaterial = ''
+      state.customVersion++
     }
-    if (state.inputs.some(Boolean) || state.essayText) return
+    if (state.inputs.some(Boolean) || state.essayText || state.customMaterial) return
     try {
       const raw = sessionStorage.getItem(draftKey(scope, kind, task.id))
       if (!raw) return
@@ -106,16 +116,18 @@ for (const kind of modes) {
         state.inputs = task.framework.map((_, i) => typeof saved.inputs[i] === 'string' ? saved.inputs[i] : '')
       }
       if (typeof saved?.essayText === 'string') state.essayText = saved.essayText
+      if (typeof saved?.customMaterial === 'string') state.customMaterial = saved.customMaterial.slice(0, 20000)
+      state.custom = saved?.custom === true
     } catch {
       return
     }
   }, { flush: 'sync' })
-  watch([() => state.inputs.slice(), () => state.essayText], ([inputs, essayText]) => {
+  watch([() => state.inputs.slice(), () => state.essayText, () => state.custom, () => state.customMaterial], ([inputs, essayText, custom, customMaterial]) => {
     const scope = draftScope.value
     if (!scope || !state.task) return
     const key = draftKey(scope, kind, state.task.id)
     try {
-      if (inputs.some(Boolean) || essayText) sessionStorage.setItem(key, JSON.stringify({ inputs, essayText }))
+      if (inputs.some(Boolean) || essayText || customMaterial) sessionStorage.setItem(key, JSON.stringify({ inputs, essayText, custom, customMaterial }))
       else sessionStorage.removeItem(key)
     } catch {
       return
@@ -148,7 +160,7 @@ async function loadTask(kind: WritingMode) {
   state.loadError = ''
   try {
     const task = await fetchWritingTask(kind)
-    if (!active) return
+    if (!active || state.custom) return
     state.inputs = task.framework.map(() => '')
     state.task = task
   } catch (err) {
@@ -159,7 +171,6 @@ async function loadTask(kind: WritingMode) {
 }
 
 watch(tab, (kind) => {
-  ocrTarget.value = null
   materialSpeakError.value = ''
   if (kind === 'library') void loadWorks()
   else void loadTask(kind)
@@ -170,7 +181,7 @@ onBeforeUnmount(() => { active = false })
 async function submitFramework() {
   const state = workspace.value
   const task = state.task
-  if (!task || state.submitting || !planComplete.value || (state.reviewedPlans && !planChanged.value)) return
+  if (!task || state.submitting || state.essaySubmitting || !planComplete.value || (state.reviewedPlans && !planChanged.value)) return
   const taskType = mode.value === 'letter' ? 'application' : 'continuation'
   const paragraphPlans = plans.value.slice()
   state.submitting = true
@@ -179,7 +190,8 @@ async function submitFramework() {
     if (!useMock) {
       const result = await submitWritingFrameworkReview({
         taskType,
-        framework: { taskId: task.id, type: taskType, paragraphPlans },
+        framework: { ...(state.custom ? {} : { taskId: task.id }), type: taskType, paragraphPlans },
+        taskMaterial: taskMaterial.value.trim(),
       })
       if (!active) return
       state.feedback = result
@@ -196,13 +208,13 @@ async function submitEssay() {
   const state = workspace.value
   const task = state.task
   const text = state.essayText.trim()
-  if (!task || !state.reviewedPlans || !text || state.essaySubmitting || text === state.submittedEssay) return
+  if (!task || !state.reviewedPlans || !text || state.submitting || state.essaySubmitting || text === state.submittedEssay) return
   const taskType = mode.value === 'letter' ? 'application' : 'continuation'
   state.essaySubmitting = true
   state.essayError = ''
   try {
     if (!useMock) {
-      const result = await submitWritingEssay({ taskType, title: task.title, text })
+      const result = await submitWritingEssay({ taskType, title: state.custom ? `自拟${exercises[mode.value].title}` : task.title, text, taskMaterial: taskMaterial.value.trim() })
       if (!active) return
       state.essayResult = result
       if (tab.value === 'library') void loadWorks()
@@ -228,8 +240,34 @@ function planLabel(label: string, i: number) {
   return label
 }
 
-function toggleOcr(target: string) {
-  ocrTarget.value = ocrTarget.value === target ? null : target
+function toggleCustom() {
+  const state = workspace.value
+  if (state.submitting || state.essaySubmitting) return
+  if (state.task?.id.startsWith('custom-')) return
+  if (!state.task) {
+    state.task = {
+      id: `custom-${mode.value}`, type: mode.value, title: `自拟${exercise.value.title}`, introZh: '', material: '',
+      framework: mode.value === 'continuation' ? [{ label: '第一段情节', answer: '' }, { label: '第二段情节', answer: '' }] : [{ label: '写作目的', answer: '' }, { label: '内容要点', answer: '' }, { label: '结尾', answer: '' }],
+    }
+    state.inputs = state.task.framework.map(() => '')
+    state.loadError = ''
+  }
+  state.custom = !state.custom
+  state.customVersion++
+  invalidateReview()
+}
+
+function invalidateReview() {
+  const state = workspace.value
+  state.feedback = null
+  state.reviewedPlans = null
+  state.submittedEssay = null
+  state.essayResult = null
+}
+
+function askCoach() {
+  const content = `题目与材料：${taskMaterial.value.slice(0, 1200)}\n当前构思：${plans.value.join('\n').slice(0, 650)}`
+  void coach.openWithContext({ subject: 'english', title: exercise.value.title, source: route.fullPath, content }, `请结合题目和原文帮我理清写作思路，先给提示。\n\n${content}`)
 }
 </script>
 
@@ -295,11 +333,22 @@ function toggleOcr(target: string) {
     <div v-else-if="workspace.loadError" class="card space-y-3 p-8 text-center text-sm text-danger">
       <p role="alert">{{ workspace.loadError }}</p>
       <button type="button" class="btn-ghost" @click="loadTask(mode)">重新载入</button>
+      <button type="button" class="btn-ghost" @click="toggleCustom">录入自己的题目</button>
     </div>
 
     <div v-else-if="workspace.task" :key="mode" class="space-y-4">
-      <div class="card p-5 md:p-6">
-        <p class="text-xs font-medium text-english">题目与材料</p>
+      <div class="card paper-workspace min-w-0 p-5 md:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-xs font-medium text-ink-soft">题目与材料</p>
+          <button v-if="!workspace.task.id.startsWith('custom-')" type="button" class="btn-ghost min-h-11 text-xs" :disabled="workspace.submitting || workspace.essaySubmitting" @click="toggleCustom">{{ workspace.custom ? '返回题库题目' : '录入自己的题目' }}</button>
+        </div>
+        <div v-if="workspace.custom" class="mt-3">
+          <label for="english-task-material" class="label">题目、原文与写作要求</label>
+          <textarea id="english-task-material" v-model="workspace.customMaterial" rows="8" maxlength="20000" class="input block resize-y text-base" placeholder="输入完整原文、续写首句或应用文写作要求，也可以拍照识别。" :disabled="workspace.submitting || workspace.essaySubmitting" @input="invalidateReview" />
+          <OcrInput :target-key="`${mode}:${workspace.customVersion}`" :disabled="workspace.submitting || workspace.essaySubmitting" :current-text="workspace.customMaterial" :max-length="20000" @recognized="workspace.customMaterial = appendOcrText(workspace.customMaterial, $event); invalidateReview()" />
+          <p class="mt-2 text-xs leading-6 text-ink-soft">识别内容追加到题面末尾。修改题面后，请重新提交构思。</p>
+        </div>
+        <template v-else>
         <h2 class="mt-2 font-display text-2xl font-medium text-ink">{{ workspace.task.title }}</h2>
         <p class="mt-2 text-sm leading-6 text-ink-soft">{{ workspace.task.introZh }}</p>
         <p class="mt-4 whitespace-pre-line break-words border-l-2 border-english/20 pl-3.5 text-[16px] leading-8 text-ink sm:pl-5">{{ workspace.task.material }}</p>
@@ -324,6 +373,8 @@ function toggleOcr(target: string) {
             @click="materialSpeakRef?.speakBrowser()"
           >改用浏览器朗读</button>
         </p>
+        </template>
+        <button type="button" class="btn-ghost mt-4 min-h-11" :disabled="workspace.submitting || workspace.essaySubmitting || !taskMaterial.trim()" @click="askCoach"><MessageCircle class="h-4 w-4" aria-hidden="true" />问写作教练</button>
       </div>
 
       <div class="card p-5 md:p-6">
@@ -342,11 +393,9 @@ function toggleOcr(target: string) {
             v-model="workspace.inputs[i]"
             :label="planLabel(f.label, i)"
             :rows="3"
-            :disabled="workspace.submitting"
-            :ocr-open="ocrTarget === `plan:${i}`"
-            :target-key="`${mode}:${workspace.task.id}:plan:${i}`"
+            :disabled="workspace.submitting || workspace.essaySubmitting"
+            :target-key="`${mode}:${workspace.task.id}:${workspace.customVersion}:plan:${i}`"
             placeholder="先记下你的想法…"
-            @toggle-ocr="toggleOcr(`plan:${i}`)"
           />
           <div class="flex flex-wrap items-center justify-between gap-3">
             <p class="text-xs leading-5 text-ink-soft">
@@ -355,7 +404,7 @@ function toggleOcr(target: string) {
             <button
               type="submit"
               class="btn-ink w-full sm:ml-auto sm:w-auto"
-              :disabled="workspace.submitting || !planComplete || (!!workspace.reviewedPlans && !planChanged)"
+              :disabled="workspace.submitting || workspace.essaySubmitting || !planComplete || (!!workspace.reviewedPlans && !planChanged)"
             >
               <Send class="h-4 w-4" aria-hidden="true" />
               {{ workspace.submitting ? 'AI 点评中…' : workspace.reviewedPlans ? (planChanged ? '点评修改后的框架' : '框架已提交') : '提交框架，查看点评' }}
@@ -364,7 +413,7 @@ function toggleOcr(target: string) {
         </form>
         <p v-if="workspace.submitError" role="alert" class="mt-3 text-sm text-danger">{{ workspace.submitError }}</p>
 
-        <div v-if="useMock && workspace.reviewedPlans" class="mt-5 space-y-2.5 border-t border-line pt-5">
+        <div v-if="useMock && workspace.reviewedPlans && !workspace.custom" class="mt-5 space-y-2.5 border-t border-line pt-5">
           <h3 class="text-sm font-medium text-ink">参考框架</h3>
           <p v-for="(f, i) in workspace.task.framework" :key="i" class="rounded-xl bg-english/[0.05] p-3.5 text-[15px] leading-7 text-ink-soft">
             <span class="font-medium text-english">{{ planLabel(f.label, i) }}</span> · {{ f.answer }}
@@ -400,17 +449,15 @@ function toggleOcr(target: string) {
           v-model="workspace.essayText"
           label="习作全文"
           :rows="10"
-          :disabled="workspace.essaySubmitting"
-          :ocr-open="ocrTarget === 'essay'"
-          :target-key="`${mode}:${workspace.task.id}:essay`"
+          :disabled="workspace.essaySubmitting || workspace.submitting"
+          :target-key="`${mode}:${workspace.task.id}:${workspace.customVersion}:essay`"
           placeholder="在此输入或导入你的习作全文…"
-          @toggle-ocr="toggleOcr('essay')"
         />
         <div class="flex flex-wrap items-center justify-end gap-3">
           <button
             type="submit"
             class="btn-ink w-full sm:w-auto"
-            :disabled="workspace.essaySubmitting || !workspace.reviewedPlans || !workspace.essayText.trim() || workspace.essayText.trim() === workspace.submittedEssay"
+            :disabled="workspace.essaySubmitting || workspace.submitting || !workspace.reviewedPlans || !workspace.essayText.trim() || workspace.essayText.trim() === workspace.submittedEssay"
           >
             <Send class="h-4 w-4" aria-hidden="true" />
             {{ workspace.essaySubmitting ? 'AI 批改中…' : useMock ? '查看示例批改' : workspace.essayText.trim() === workspace.submittedEssay ? '习作已提交' : '提交习作，获取批改' }}

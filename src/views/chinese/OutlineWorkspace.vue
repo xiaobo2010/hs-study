@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { PenLine, Sparkles } from 'lucide-vue-next'
+import { MessageCircle, PenLine, Sparkles } from 'lucide-vue-next'
 import { fetchFrameworkFeedback, fetchOutline } from '@/api/chinese'
 import OcrInput from '@/components/OcrInput.vue'
+import { useCoachStore } from '@/stores/coach'
 import type { CompositionOutline, CompositionTopic, FrameworkFeedback } from '@/mock/types'
 import CompositionTopicCard from './CompositionTopicCard.vue'
 import WritingMasthead from './WritingMasthead.vue'
@@ -10,6 +11,8 @@ import WritingMaterialPicker from './WritingMaterialPicker.vue'
 import { appendRecognizedText, useWritingLeaveGuard, writingErrorText } from './writingDraft'
 
 const topic = ref<CompositionTopic | null>(null)
+const coach = useCoachStore()
+const topicText = ref('')
 const draft = ref('')
 const materialIds = ref<number[]>([])
 const outlineMode = ref<'guided' | 'reference'>('guided')
@@ -19,11 +22,11 @@ const pending = ref<'outline' | 'feedback' | null>(null)
 const error = ref('')
 
 const lines = computed(() => draft.value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))
-const snapshot = () => JSON.stringify([draft.value, materialIds.value])
+const snapshot = () => JSON.stringify([draft.value, materialIds.value, topic.value ? '' : topicText.value])
 const submitted = ref(snapshot())
 useWritingLeaveGuard(() => snapshot() !== submitted.value, '有尚未提交的大纲修改，确定离开吗？', () => pending.value !== null)
 
-watch(topic, () => {
+watch(topicText, () => {
   outline.value = null
   feedback.value = null
   error.value = ''
@@ -44,6 +47,11 @@ function appendOcr(recognized: string) {
   if (!pending.value) draft.value = appendRecognizedText(draft.value, recognized)
 }
 
+function askCoach() {
+  const content = `作文题目与要求：${topicText.value.slice(0, 1000) || '未填写'}\n当前大纲：${draft.value.slice(0, 900)}`
+  void coach.openWithContext({ subject: 'chinese', title: '写作大纲', source: '/chinese/composition/outline', content }, `请结合题目帮我检查论点与结构，先问一个能启发我的问题。\n\n${content}`)
+}
+
 async function generateOutline() {
   if (pending.value) return
   pending.value = 'outline'
@@ -51,6 +59,7 @@ async function generateOutline() {
   try {
     outline.value = await fetchOutline({
       topicId: topic.value?.id,
+      topicText: topicText.value.trim() || undefined,
       mode: outlineMode.value,
       thesis: draft.value.trim() || undefined,
       materialIds: materialIds.value,
@@ -71,6 +80,7 @@ async function submitFramework() {
   try {
     feedback.value = await fetchFrameworkFeedback({
       topicId: topic.value?.id,
+      topicText: topicText.value.trim() || undefined,
       thesis,
       points,
       evidences: [],
@@ -96,8 +106,9 @@ async function submitFramework() {
     />
 
     <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(15rem,0.46fr)]">
-      <div class="min-w-0 space-y-4">
-        <section class="card min-w-0 space-y-4 p-4 sm:p-6" aria-label="编辑大纲">
+      <CompositionTopicCard v-model="topic" v-model:topic-text="topicText" class="xl:col-start-2 xl:row-start-1" :disabled="pending !== null" />
+      <div class="min-w-0 space-y-4 xl:col-start-1 xl:row-start-1">
+        <section class="card paper-workspace min-w-0 space-y-4 p-4 sm:p-6" aria-label="编辑大纲">
           <div>
             <h2 class="font-display text-xl font-medium text-ink">大纲草稿</h2>
             <p id="outline-format" class="mt-1 text-xs leading-6 text-ink-faint">首行写中心论点，之后每行写一个分论点。拍照识别后，请按这个格式校对。</p>
@@ -115,10 +126,11 @@ async function submitFramework() {
             />
           </div>
           <div class="space-y-2">
-            <OcrInput :disabled="pending !== null" @recognized="appendOcr" />
+            <OcrInput :target-key="topic?.id ?? 'custom'" :disabled="pending !== null" @recognized="appendOcr" />
             <p id="outline-ocr-hint" class="text-xs leading-5 text-ink-faint">识别文字会追加到草稿末尾。</p>
           </div>
           <WritingMaterialPicker v-model="materialIds" :disabled="pending !== null" />
+          <button type="button" class="btn-ghost min-h-11" :disabled="pending !== null || (!topicText.trim() && !draft.trim())" @click="askCoach"><MessageCircle class="h-4 w-4" aria-hidden="true" />问写作教练</button>
 
           <div class="flex flex-wrap items-end justify-between gap-3 border-t border-line pt-4">
             <div>
@@ -177,7 +189,6 @@ async function submitFramework() {
         </section>
       </div>
 
-      <CompositionTopicCard v-model="topic" :disabled="pending !== null" />
     </div>
   </div>
 </template>

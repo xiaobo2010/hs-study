@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { ChevronDown, ImagePlus, Sparkles } from 'lucide-vue-next'
+import { Sparkles } from 'lucide-vue-next'
 import { ChatInput, EmptyState, subjectNames, subjectSoft, subjectText } from 'xiaobo-ui'
 import { useCoachStore } from '@/stores/coach'
 import CoachMessageList from './CoachMessageList.vue'
@@ -19,13 +19,11 @@ const props = withDefaults(
 
 const store = useCoachStore()
 const inputRef = ref<{ focus: () => void } | null>(null)
-const imageToggleRef = ref<HTMLButtonElement | null>(null)
 const currentDraft = computed(() => coachDraft(store, store.activeId))
 const draft = computed({
   get: () => currentDraft.value.text,
   set: (text: string) => { currentDraft.value.text = text },
 })
-const imagesOpen = ref(false)
 const imagePanelId = useId()
 const preparing = ref(false)
 const sendError = ref('')
@@ -61,7 +59,7 @@ const followUps = computed(() => {
   if (!lastMessage.value) return []
   if (lastMessage.value.role !== 'assistant') return []
   if (lastMessage.value.status !== 'done') return []
-  if (store.isActiveBusy || imagesOpen.value) return []
+    if (store.isActiveBusy || currentDraft.value.review) return []
   return followUpsFor(subject.value)
 })
 
@@ -169,13 +167,18 @@ const onDictateTranscript = computed(() => {
 })
 
 function onOcrText(text: string, conversationId: string | null, version: number) {
-  if (disposed || store.activeId !== conversationId || sessionVersion.value !== version) return
+  if (disposed || inputStatus.value !== 'idle' || store.activeId !== conversationId || sessionVersion.value !== version) return
   currentDraft.value.review = text
 }
 
 function insertOcr(conversationId: string | null, version: number) {
-  if (disposed || store.activeId !== conversationId || sessionVersion.value !== version) return
-  draft.value = [draft.value.trimEnd(), currentDraft.value.review.trim()].filter(Boolean).join('\n\n')
+  if (disposed || inputStatus.value !== 'idle' || store.activeId !== conversationId || sessionVersion.value !== version) return
+  const combined = [draft.value.trimEnd(), currentDraft.value.review.trim()].filter(Boolean).join('\n\n')
+  if (combined.length > 2000) {
+    sendError.value = '加入后超过 2000 字上限，请先精简草稿或校对文字。识别结果已保留。'
+    return
+  }
+  draft.value = combined
   currentDraft.value.review = ''
   void nextTick(() => {
     if (!disposed && sessionVersion.value === version) inputRef.value?.focus()
@@ -183,8 +186,7 @@ function insertOcr(conversationId: string | null, version: number) {
 }
 
 function closeImages() {
-  imagesOpen.value = false
-  imageToggleRef.value?.focus()
+  inputRef.value?.focus()
 }
 
 function onStop() {
@@ -211,7 +213,6 @@ async function newConversation() {
 
 watch(() => store.activeId, () => {
   sessionVersion.value++
-  imagesOpen.value = false
   sendError.value = ''
 }, { flush: 'sync' })
 
@@ -283,7 +284,7 @@ defineExpose({ newConversation })
     </div>
 
     <div class="relative min-h-0 flex-1 overflow-hidden" :class="{ 'coach-empty-region': isEmpty }">
-      <div v-if="isEmpty && !imagesOpen" class="flex h-full overflow-y-auto">
+      <div v-if="isEmpty" class="flex h-full overflow-y-auto">
         <div class="coach-empty-content w-full px-4 py-5 md:m-auto md:px-0 md:py-7">
           <EmptyState
             class="coach-empty-state"
@@ -326,43 +327,6 @@ defineExpose({ newConversation })
     </div>
 
     <div class="mt-2 min-h-0 shrink-0 space-y-2">
-      <div class="flex items-center justify-between gap-2">
-        <button
-          ref="imageToggleRef"
-          type="button"
-          class="btn-ghost h-11 min-w-0 px-2.5 text-xs"
-          :disabled="loadingHistory"
-          :aria-expanded="imagesOpen"
-          :aria-controls="imagePanelId"
-          @click="imagesOpen = !imagesOpen"
-        >
-          <ImagePlus class="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{{ currentDraft.review ? '校对图片文字' : '拍照 / 图片' }}</span>
-          <ChevronDown class="h-3.5 w-3.5 shrink-0 transition-transform" :class="{ 'rotate-180': imagesOpen }" aria-hidden="true" />
-        </button>
-        <details v-if="!demoMode" class="relative text-xs text-ink-soft">
-          <summary class="cursor-pointer rounded-lg px-2 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink-soft">对话设置</summary>
-          <div class="absolute bottom-full right-0 z-10 mb-1 w-64 space-y-2 rounded-xl border border-line bg-surface p-3 shadow-pop">
-            <label class="flex cursor-pointer items-center gap-2 text-xs text-ink">
-              <input type="checkbox" :checked="store.memoryEnabled" class="h-4 w-4 accent-ink" @change="store.setMemoryEnabled(($event.target as HTMLInputElement).checked)" />
-              引用我的记忆库
-            </label>
-            <p class="text-xs leading-5">开启后会检索记忆库，并可能将内容发送给 AI 服务。</p>
-            <p v-if="micSupported" class="text-xs leading-5">录音会上传到语音转写服务，结果先填入草稿。</p>
-          </div>
-        </details>
-      </div>
-      <CoachImageInput
-        v-if="imagesOpen"
-        :id="imagePanelId"
-        :key="sessionVersion"
-        :conversation-id="store.activeId"
-        :session-version="sessionVersion"
-        :model-value="currentDraft.review"
-        @update:model-value="onOcrText"
-        @insert="insertOcr"
-        @close="closeImages"
-      />
       <p v-if="sendError" role="alert" class="text-xs leading-5 text-danger">{{ sendError }}</p>
       <ChatInput
         ref="inputRef"
@@ -394,6 +358,27 @@ defineExpose({ newConversation })
           </div>
         </template>
       </ChatInput>
+      <CoachImageInput
+        :id="imagePanelId"
+        :key="sessionVersion"
+        :conversation-id="store.activeId"
+        :session-version="sessionVersion"
+        :model-value="currentDraft.review"
+        :disabled="inputStatus !== 'idle'"
+        @update:model-value="onOcrText"
+        @insert="insertOcr"
+        @close="closeImages"
+      />
+      <details v-if="!demoMode" class="relative text-xs text-ink-soft">
+        <summary class="w-fit cursor-pointer rounded-lg py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink-soft">对话设置</summary>
+        <div class="absolute bottom-full left-0 z-10 mb-1 w-64 max-w-full space-y-2 rounded-xl border border-line bg-surface p-3 shadow-pop">
+          <label class="flex cursor-pointer items-center gap-2 text-xs text-ink">
+            <input type="checkbox" :checked="store.memoryEnabled" class="h-4 w-4 accent-ink" @change="store.setMemoryEnabled(($event.target as HTMLInputElement).checked)" />引用我的记忆库
+          </label>
+          <p class="text-xs leading-5">开启后会检索记忆库，并可能将内容发送给 AI 服务。</p>
+          <p v-if="micSupported" class="text-xs leading-5">录音会上传到语音转写服务，结果先填入草稿。</p>
+        </div>
+      </details>
     </div>
   </div>
 </template>

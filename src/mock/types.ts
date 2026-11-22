@@ -137,6 +137,7 @@ export interface WritingVersionFeedback {
 }
 
 export interface WritingVersion {
+  framework?: Record<string, unknown> | null
   id: number
   versionNo: number
   text: string | null

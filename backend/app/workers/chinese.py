@@ -424,6 +424,7 @@ async def framework_review(db: AsyncSession, job: Job) -> dict[str, Any]:
     user_text = _prompt_input(
         {
             "topicId": params.get("topicId"),
+            "topicText": params.get("topicText"),
             "thesis": thesis,
             "points": points,
             "evidences": evidences,
@@ -469,6 +470,7 @@ async def outline(db: AsyncSession, job: Job) -> dict[str, Any]:
     user_text = _prompt_input(
         {
             "topicId": params.get("topicId"),
+            "topicText": params.get("topicText"),
             "mode": mode,
             "thesis": params.get("thesis"),
             "materialIds": list(params.get("materialIds") or []),
@@ -522,6 +524,7 @@ async def review(db: AsyncSession, job: Job) -> dict[str, Any]:
     materials = await _current_review_materials(db, job)
     user_fields: dict[str, Any] = {
         "topicId": params.get("topicId"),
+        "topicText": params.get("topicText"),
         "title": params.get("title"),
         "outlineProvided": outline_id is not None,
         "text": text,
@@ -545,6 +548,10 @@ async def review(db: AsyncSession, job: Job) -> dict[str, Any]:
         await _fail_json(db, principal, call, ENDPOINT_REVIEW, "AI_BAD_JSON")
         raise
     framework = {"outlineId": outline_id} if outline_id is not None else None
+    if params.get("topicText"):
+        framework = {**(framework or {}), "topicText": params["topicText"]}
+        if params.get("topicId") is not None:
+            framework["topicId"] = params["topicId"]
     saved_work_id, version_id = await _save_essay(
         db,
         user_id=job.user_id,

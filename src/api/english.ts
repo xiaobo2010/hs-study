@@ -216,6 +216,7 @@ export interface WritingFrameworkFeedback {
 
 export interface WritingFrameworkReviewInput {
   taskType: 'continuation' | 'application'
+  taskMaterial?: string
   framework: Record<string, unknown>
 }
 
@@ -229,6 +230,7 @@ export interface WritingEssayResult {
 
 export interface WritingSubmitInput {
   taskType: 'continuation' | 'application'
+  taskMaterial?: string
   title?: string
   text: string
 }
@@ -267,7 +269,7 @@ export async function submitWritingFrameworkReview(
   const accepted = await requestJson<JobAcceptedWire>(WRITING_FRAMEWORK_REVIEW_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ taskType: input.taskType, framework: input.framework }),
+    body: JSON.stringify({ taskType: input.taskType, framework: input.framework, taskMaterial: input.taskMaterial?.trim() || null }),
   })
   const result = await runJobResult(accepted.jobId)
   const verdict = requiredText(result, 'verdict')
@@ -307,6 +309,7 @@ export async function submitWritingEssay(input: WritingSubmitInput): Promise<Wri
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       taskType: input.taskType,
+      taskMaterial: input.taskMaterial?.trim() || null,
       ...(input.title ? { title: input.title } : {}),
       text: input.text,
     }),

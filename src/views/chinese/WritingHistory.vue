@@ -198,6 +198,10 @@ onMounted(async () => {
             <p v-if="w.versions.length" class="mt-1 line-clamp-1 text-[15px] text-ink-soft">
               最新版：{{ (w.versions[w.versions.length - 1]?.text ?? '').split('\n')[0] }}
             </p>
+            <details v-if="typeof w.versions[w.versions.length - 1]?.framework?.topicText === 'string'" class="mt-2 text-xs text-ink-soft">
+              <summary class="cursor-pointer py-2">查看本次题面</summary>
+              <p class="mt-1 whitespace-pre-wrap break-words leading-7">{{ w.versions[w.versions.length - 1]?.framework?.topicText }}</p>
+            </details>
             <p v-if="exportErrors[w.id]" class="mt-1.5 text-xs leading-5 text-danger">
               导出失败：{{ exportErrors[w.id] }}
             </p>
@@ -255,6 +259,7 @@ onMounted(async () => {
               <span class="text-xs text-ink-faint">{{ v.createdAt.slice(0, 10) }}</span>
             </div>
             <div class="mt-3 space-y-2.5 break-words">
+              <details v-if="typeof v.framework?.topicText === 'string'" class="mb-3 border-b border-line pb-3 text-sm text-ink-soft"><summary class="cursor-pointer py-2">查看这一版的题面</summary><p class="mt-2 whitespace-pre-wrap leading-7">{{ v.framework.topicText }}</p></details>
               <p v-for="(line, i) in (v.text ?? '').split('\n')" :key="i" class="text-[15px] leading-7 text-ink-soft">
                 {{ line }}
               </p>

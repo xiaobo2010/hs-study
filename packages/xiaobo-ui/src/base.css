@@ -14,6 +14,7 @@
   h3 {
     font-family: theme('fontFamily.display');
     font-weight: 500;
+    line-height: 1.4;
   }
   button,
   [role='button'],
@@ -79,6 +80,13 @@
   }
   textarea.input {
     @apply h-auto py-3 leading-7;
+  }
+  .input:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+  }
+  .input[aria-invalid='true'] {
+    border-color: rgb(var(--c-danger) / 0.65);
   }
   .label {
     @apply mb-2 block text-xs font-medium text-ink-soft;

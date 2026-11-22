@@ -75,9 +75,9 @@ Profile 字段：`grade`、`province`、`textbookVersion`、`dailyMinutes`、`ex
 |---|---|---|
 | `GET /chinese/composition/topics?theme=&difficulty=` | 同步 | 返回 `CompositionTopic[]`（含 `generatedBy: "ai" \| "bank"` 标记） |
 | `POST /chinese/composition/topics` | 异步 | 按条件生成新题，202 |
-| `POST /chinese/composition/framework-review` | 异步 | 提交 `{topicId, thesis, points: string[], evidences: string[]}`，结果为 `FrameworkFeedback` |
-| `POST /chinese/composition/outline` | 异步 | `{topicId, mode: "guided" \| "reference", thesis?}` → `CompositionOutline` |
-| `POST /chinese/composition/submit` | 异步 | `{topicId, workId?, text, outlineId?}` 创建新版本并批改，结果为 `EssayReviewData + versionId` |
+| `POST /chinese/composition/framework-review` | 异步 | 提交 `{topicId?, topicText?, thesis, points: string[], evidences: string[]}`，结果为 `FrameworkFeedback` |
+| `POST /chinese/composition/outline` | 异步 | `{topicId?, topicText?, mode: "guided" \| "reference", thesis?}` → `CompositionOutline` |
+| `POST /chinese/composition/submit` | 异步 | `{topicId?, topicText?, workId?, text, outlineId?}` 创建新版本并批改，结果为 `EssayReviewData + versionId` |
 | `GET /chinese/works?cursor=&theme=` | 同步 | 习作库分页，每项含最新分数与版本数 |
 | `GET /chinese/works/{workId}` | 同步 | 完整版本链：`{work, versions: EssayVersion[], changes: string[]}` |
 | `GET /chinese/works/{workId}/export?format=docx\|md\|pdf` | 同步 | 导出文件流；pdf 走内嵌中文字体（系统 Noto/ARPL CJK，`PDF_CJK_FONT_PATH` 可配），字体缺失 400 `pdf_font_unavailable`；其他格式 400 `export_unsupported_format` |
@@ -196,7 +196,9 @@ Material 结构：
 | `POST /english/writing/submit` | 异步 | 习作提交批改，结构与语文作文一致（`EssayReviewData`，英语量表） |
 | `GET /english/writing/works`、`GET .../works/{id}` | 同步 | 作品库与版本链（与语文共用底层模型，分开路由） |
 
-框架提交 wire：`{taskType: "continuation"|"application", framework: {…要素}}`；`framework` 为要素 dict（续写含 `characters/conflict/paragraphPlans`，应用文含 `audience/purpose/keyPoints`，可带 `taskId`），worker 亦兼容顶层同名键。
+框架提交 wire：`{taskType: "continuation"|"application", taskMaterial?, framework: {…要素}}`；`framework` 为要素 dict（续写含 `characters/conflict/paragraphPlans`，应用文含 `audience/purpose/keyPoints`，可带 `taskId`），worker 亦兼容顶层同名键。
+
+语文三项写作接口的 `topicText`、英语框架评判与正文提交接口的 `taskMaterial` 用于传入当前题面、原文及写作要求，支持手动输入或拍照 OCR 后核对。两个字段均可省略或为 `null`；提供时去除首尾空白后长度须为 1–20,000 个字符。题面以独立 JSON 字段传入模型，作文提交同时保存在版本的 `framework` 中；不拼入学生正文。自拟题面不应沿用另一道题的 `topicId` / `taskId`。无需数据库迁移。
 
 ## 9. jobs
 

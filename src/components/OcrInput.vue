@@ -5,9 +5,10 @@ import { Camera, ImagePlus, Loader2 } from 'lucide-vue-next'
 import { ApiError } from '@/api/client'
 import { readStoredOcr, recognizeOcrImage, uploadOcrImage, type OcrAsset } from '@/api/ocr'
 import { useMock } from '@/lib/mode'
+import { appendOcrText } from '@/lib/ocr-text'
 
-const props = defineProps<{ disabled?: boolean }>()
-const emit = defineEmits<{ recognized: [text: string] }>()
+const props = defineProps<{ disabled?: boolean; targetKey?: string | number; currentText?: string; maxLength?: number; preserveImage?: boolean }>()
+const emit = defineEmits<{ recognized: [text: string]; imageSelected: [file: File] }>()
 
 interface QueuedImage {
   id: number
@@ -15,6 +16,7 @@ interface QueuedImage {
   asset?: OcrAsset
   idempotencyKey?: string
   checkedStored?: boolean
+  text?: string
 }
 
 const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
@@ -67,6 +69,12 @@ function removeImage(id: number) {
   if (failure.value?.id === id) failure.value = undefined
 }
 
+function useOriginalImage() {
+  if (props.disabled || activeRun || queue.value.length !== 1) return
+  const item = queue.value[0]
+  emit('imageSelected', item.file)
+}
+
 function cancelRun() {
   activeRun?.abort()
   activeRun = undefined
@@ -93,6 +101,7 @@ watch(
   { flush: 'sync' },
 )
 watch(() => route?.fullPath, reset, { flush: 'sync' })
+watch(() => props.targetKey, reset, { flush: 'sync' })
 onBeforeUnmount(reset)
 onDeactivated(reset)
 
@@ -138,8 +147,8 @@ async function recognize() {
           item.asset = asset
         }
 
-        text = ''
-        if (item.idempotencyKey || (item.asset.ocrStatus === 'done' && !item.checkedStored)) {
+        text = item.text ?? ''
+        if (!text && (item.idempotencyKey || (item.asset.ocrStatus === 'done' && !item.checkedStored))) {
           text = await readStoredOcr(item.asset.id, run.signal)
           if (activeRun !== run) return
           item.checkedStored = true
@@ -150,6 +159,7 @@ async function recognize() {
           if (activeRun !== run) return
           item.idempotencyKey = undefined
         }
+        item.text = text
       } catch (error) {
         if (activeRun !== run) return
         if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
@@ -171,6 +181,11 @@ async function recognize() {
         return
       }
 
+      if (props.maxLength && appendOcrText(props.currentText ?? '', text).length > props.maxLength) {
+        failure.value = { id: item.id, text: `追加后超过 ${props.maxLength} 字上限。请先精简输入文字，再点重试；本次识别结果已保留。` }
+        return
+      }
+
       queue.value.shift()
       recognized++
       notice.value = `已识别 ${recognized} 张图片，请核对识别文字。`
@@ -184,10 +199,11 @@ async function recognize() {
 </script>
 
 <template>
-  <div class="min-w-0 space-y-2 rounded-xl border border-line bg-sand/30 p-3">
+  <div class="ocr-toolbar min-w-0 space-y-1.5 pt-2" data-od-id="ocr-toolbar">
     <div class="flex flex-wrap items-center gap-2">
       <input
         ref="camera"
+        data-ocr-camera
         type="file"
         :accept="allowedTypes.join(',')"
         capture="environment"
@@ -206,28 +222,28 @@ async function recognize() {
       />
       <button
         type="button"
-        class="btn-ghost"
-        :disabled="disabled || busy"
-        :aria-describedby="hintId"
-        @click="openPicker(picker)"
-      >
-        <ImagePlus class="h-4 w-4" aria-hidden="true" />
-        添加图片<span class="text-xs">（可选）</span>
-      </button>
-      <button
-        type="button"
-        class="btn-ghost"
+        class="btn-ghost min-h-11 px-3 text-xs"
         :disabled="disabled || busy"
         :aria-describedby="hintId"
         @click="openPicker(camera)"
       >
         <Camera class="h-4 w-4" aria-hidden="true" />
-        拍照
+        拍照识别
+      </button>
+      <button
+        type="button"
+        class="btn-ghost min-h-11 px-3 text-xs"
+        :disabled="disabled || busy"
+        :aria-describedby="hintId"
+        @click="openPicker(picker)"
+      >
+        <ImagePlus class="h-4 w-4" aria-hidden="true" />
+        上传图片
       </button>
       <button
         v-if="queue.length || busy"
         type="button"
-        class="btn-soft"
+        class="btn-soft min-h-11 px-3 text-xs"
         :disabled="disabled || busy"
         :aria-describedby="hintId"
         @click="recognize"
@@ -235,10 +251,12 @@ async function recognize() {
         <Loader2 v-if="busy" class="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
         {{ busy ? '识别中…' : failure ? '重试识别' : '开始识别' }}
       </button>
+      <button v-if="busy" type="button" class="btn-ghost min-h-11 px-3 text-xs" @click="cancelRun">取消识别</button>
+      <button v-if="preserveImage && queue.length === 1" type="button" class="btn-ghost min-h-11 px-3 text-xs" :disabled="disabled || busy" @click="useOriginalImage">含图形，按原图解题</button>
     </div>
     <p :id="hintId" class="text-xs leading-5 text-ink-soft">
-      支持 JPG、PNG、WebP（每张不超过 8 MB），按列表顺序识别。
-      {{ useMock ? '演示识别无需上传，也不消耗 AF。' : '点击开始后才上传，识别可能消耗 AF。' }}
+      JPG / PNG / WebP · 每张 ≤ 8 MB · 按顺序追加，识别后请校对。
+      {{ useMock ? '演示不上传、不消耗 AF。' : '开始识别后上传，可能消耗 AF。' }}
     </p>
     <ol v-if="queue.length" class="list-decimal space-y-1 pl-5 text-sm text-ink">
       <li v-for="item in queue" :key="item.id" class="marker:text-ink-soft">

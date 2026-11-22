@@ -374,7 +374,7 @@ async function verifyMaterial(material: WritingMaterial) {
                 <textarea v-model="editForm.content" rows="3" class="input" />
               </div>
               <div class="mt-3">
-                <OcrInput :disabled="editSaving" @recognized="appendEditOcr" />
+                <OcrInput :key="editingId ?? 'none'" :disabled="editSaving" @recognized="appendEditOcr" />
                 <p class="mt-2 text-xs leading-5 text-ink-faint">识别文字会追加到正文末尾，保存前可以校对。</p>
               </div>
               <div class="mt-3 grid gap-3 sm:grid-cols-2">

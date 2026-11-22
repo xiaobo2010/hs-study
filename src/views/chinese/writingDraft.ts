@@ -1,12 +1,7 @@
 import { onMounted, onUnmounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { ApiError } from '@/api/client'
-
-export function appendRecognizedText(existing: string, recognized: string): string {
-  const text = recognized.replace(/^[\r\n]+|[\r\n]+$/g, '')
-  if (!text.trim()) return existing
-  return existing && !existing.endsWith('\n') ? `${existing}\n${text}` : `${existing}${text}`
-}
+export { appendOcrText as appendRecognizedText } from '@/lib/ocr-text'
 
 export function useWritingLeaveGuard(isDirty: () => boolean, message: string, isSaving = () => false) {
   onBeforeRouteLeave(() => {

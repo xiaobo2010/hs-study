@@ -7,6 +7,8 @@ import { ApiError } from '@/api/client'
 import { useMock } from '@/lib/mode'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import SolutionCanvas from '@/components/math/SolutionCanvas.vue'
+import OcrInput from '@/components/OcrInput.vue'
+import { appendOcrText } from '@/lib/ocr-text'
 
 type Stage = 'write' | 'preview' | 'result'
 const stage = ref<Stage>('write')
@@ -143,6 +145,7 @@ onBeforeUnmount(() => {
         <h2 id="solve-problem-title" class="font-display text-2xl font-medium leading-[1.4] text-ink">这道题是什么？</h2>
         <label for="solve-problem" class="mb-2 mt-3 block text-sm leading-7 text-ink-soft">题面文字 <span class="text-xs">· 选填</span></label>
         <textarea id="solve-problem" v-model="problemText" class="input block min-h-28 w-full resize-y text-base leading-7" rows="4" maxlength="6000" placeholder="可粘贴完整题目；题面已在照片中时可以留空。" :disabled="locked" />
+        <OcrInput :disabled="locked || stage !== 'write'" :current-text="problemText" :max-length="6000" @recognized="problemText = appendOcrText(problemText, $event)" />
         <p class="mt-3 text-sm leading-7 text-ink-soft">答案请写在右侧手写板，或上传包含解题步骤的照片。只有题面文字还不能批改。</p>
       </section>
 
