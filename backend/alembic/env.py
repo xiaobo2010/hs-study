@@ -17,6 +17,7 @@ from app.models.asset_blob import AssetBlob
 from app.models.coach import CoachMessage, CoachSession
 from app.models.memory import MemoryChunk, MemoryItem
 from app.models.note import MathNote
+from app.models.reference import ReferenceChunk, ReferenceDocument
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)

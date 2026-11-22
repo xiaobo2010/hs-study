@@ -204,7 +204,7 @@ async def list_topics(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[CompositionTopicOut]:
-    stmt = select(ContentItem).where(ContentItem.subject == "chinese", ContentItem.kind == "writing_prompt")
+    stmt = select(ContentItem).where(ContentItem.subject == "chinese", ContentItem.kind == "writing_prompt", ContentItem.verification_status != "failed")
     stmt = apply_cursor(stmt, ContentItem, cursor, limit)
     items = (await db.execute(stmt)).scalars().all()
     result: list[CompositionTopicOut] = []
@@ -230,6 +230,7 @@ async def framework_review(
     db: AsyncSession = Depends(get_db),
 ) -> JobAccepted:
     params = payload.model_dump(by_alias=True)
+    await _reject_removed_materials(db, user, payload.material_ids)
     return await _enqueue(
         db,
         user,
@@ -248,6 +249,7 @@ async def composition_outline(
     db: AsyncSession = Depends(get_db),
 ) -> JobAccepted:
     params = payload.model_dump(by_alias=True)
+    await _reject_removed_materials(db, user, payload.material_ids)
     return await _enqueue(
         db,
         user,
@@ -258,13 +260,25 @@ async def composition_outline(
     )
 
 
+async def _reject_removed_materials(
+    db: AsyncSession, user: CurrentUser, material_ids: list[int] | None
+) -> None:
+    if not material_ids:
+        return
+    stmt = apply_user_scope(select(WritingMaterial.id), WritingMaterial, user).where(
+        WritingMaterial.id.in_(material_ids), WritingMaterial.verification == "failed"
+    )
+    if await db.scalar(stmt) is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="material_not_found")
+
+
 async def _review_material_summaries(
     db: AsyncSession, user: CurrentUser, material_ids: list[int] | None
 ) -> list[dict[str, Any]] | None:
     if not material_ids:
         return None
     stmt = apply_user_scope(select(WritingMaterial), WritingMaterial, user).where(
-        WritingMaterial.id.in_(material_ids)
+        WritingMaterial.id.in_(material_ids), WritingMaterial.verification != "failed"
     )
     rows = (await db.execute(stmt)).scalars().all()
     found = {row.id: row for row in rows}
@@ -311,7 +325,9 @@ async def list_materials(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[MaterialOut]:
-    stmt = apply_user_scope(select(WritingMaterial), WritingMaterial, user)
+    stmt = apply_user_scope(select(WritingMaterial), WritingMaterial, user).where(
+        WritingMaterial.verification != "failed"
+    )
     if kind:
         stmt = stmt.where(WritingMaterial.kind == kind)
     if not theme:
@@ -383,7 +399,7 @@ async def generate_material(
 
 async def _own_material(db: AsyncSession, user: CurrentUser, material_id: int) -> WritingMaterial:
     stmt = apply_user_scope(select(WritingMaterial), WritingMaterial, user).where(
-        WritingMaterial.id == material_id
+        WritingMaterial.id == material_id, WritingMaterial.verification != "failed"
     )
     material = (await db.execute(stmt)).scalar_one_or_none()
     if material is None:
@@ -593,7 +609,7 @@ async def dictation_queue(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[DictationItemOut]:
-    stmt = select(ContentItem).where(ContentItem.subject == "chinese", ContentItem.kind == kind)
+    stmt = select(ContentItem).where(ContentItem.subject == "chinese", ContentItem.kind == kind, ContentItem.verification_status != "failed")
     if difficulty is not None:
         stmt = stmt.where(ContentItem.difficulty == difficulty)
     stmt = apply_cursor(stmt, ContentItem, cursor, limit)
@@ -633,7 +649,7 @@ async def dictation_due(
         row.id: row
         for row in (
             await db.execute(
-                select(ContentItem).where(ContentItem.id.in_([task.content_item_id for task in tasks]))
+                select(ContentItem).where(ContentItem.id.in_([task.content_item_id for task in tasks]), ContentItem.verification_status != "failed")
             )
         ).scalars()
     }
@@ -665,7 +681,7 @@ async def dictation_attempt(
     db: AsyncSession = Depends(get_db),
 ) -> DictationAttemptOut:
     item = await db.get(ContentItem, payload.item_id)
-    if item is None or item.subject != "chinese" or item.kind not in DICTATION_KINDS:
+    if item is None or item.subject != "chinese" or item.kind not in DICTATION_KINDS or item.verification_status == "failed":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="content_not_found")
     if payload.kind and payload.kind != item.kind:
         raise HTTPException(status_code=400, detail="kind_mismatch")

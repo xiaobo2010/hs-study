@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { Check, ChevronDown, KeyRound, LogOut, Settings2 } from 'lucide-vue-next'
+import { ChevronDown, KeyRound, LogOut, Settings2 } from 'lucide-vue-next'
 import { authentikAccountUrl } from '@/api/auth'
-import { themeOptions, type ThemePreference } from '@/lib/theme'
+import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
 import { useAuthStore } from '@/stores/auth'
-import { useThemeStore } from '@/stores/theme'
 import { useUserStore } from '@/stores/user'
 
 defineProps<{ subtitle?: string; badge?: string; badgeClass?: string }>()
 
 const auth = useAuthStore()
-const theme = useThemeStore()
 const user = useUserStore()
 const route = useRoute()
 const menuId = useId()
@@ -79,11 +77,6 @@ function onMenuTab(event: KeyboardEvent) {
   }
 }
 
-function selectTheme(value: ThemePreference) {
-  theme.setPreference(value)
-  closeMenu()
-}
-
 function openPreferences(event: MouseEvent, navigate: (event: MouseEvent) => Promise<unknown>) {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
   closeMenu()
@@ -112,12 +105,13 @@ onUnmounted(() => document.removeEventListener('click', onOutsideClick, true))
 </script>
 
 <template>
-  <div ref="root" class="relative shrink-0">
+  <div ref="root" class="relative flex shrink-0 items-center gap-1.5 sm:gap-2">
+    <ThemeSwitcher @click="closeMenu(false)" />
     <button
       :id="triggerId"
       ref="trigger"
       type="button"
-      class="flex h-10 max-w-[min(48vw,14rem)] items-center gap-2 rounded-lg py-1 pl-1 pr-2.5 text-sm text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink"
+      class="flex h-11 w-11 max-w-[min(42vw,14rem)] items-center justify-center gap-2 rounded-lg p-1 text-sm text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink sm:w-auto sm:justify-start sm:pr-2.5"
       aria-haspopup="menu"
       :aria-label="`${name}，账户菜单`"
       :aria-expanded="open"
@@ -131,8 +125,8 @@ onUnmounted(() => document.removeEventListener('click', onOutsideClick, true))
         <img v-if="avatarUrl" :src="avatarUrl" alt="" class="h-full w-full object-cover" />
         <template v-else>{{ avatar }}</template>
       </span>
-      <span class="truncate">{{ name }}</span>
-      <ChevronDown class="h-4 w-4 shrink-0 text-ink-faint transition-transform" :class="open ? 'rotate-180' : ''" aria-hidden="true" />
+      <span class="hidden truncate sm:block">{{ name }}</span>
+      <ChevronDown class="hidden h-4 w-4 shrink-0 text-ink-faint transition-transform sm:block" :class="open ? 'rotate-180' : ''" aria-hidden="true" />
     </button>
 
     <div
@@ -164,24 +158,6 @@ onUnmounted(() => document.removeEventListener('click', onOutsideClick, true))
         <KeyRound class="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />
         修改密码
       </a>
-
-      <div class="my-1 border-y border-line py-1" role="group" aria-label="外观">
-        <p class="px-2.5 pt-1 text-2xs text-ink-faint" role="presentation">外观</p>
-        <button
-          v-for="option in themeOptions"
-          :key="option.value"
-          class="account-item justify-between"
-          :class="theme.preference === option.value ? 'font-medium text-brand' : ''"
-          type="button"
-          role="menuitemradio"
-          :aria-checked="theme.preference === option.value"
-          tabindex="-1"
-          @click="selectTheme(option.value)"
-        >
-          {{ option.label }}
-          <Check v-if="theme.preference === option.value" class="h-4 w-4" aria-hidden="true" />
-        </button>
-      </div>
 
       <button class="account-item text-danger" type="button" role="menuitem" tabindex="-1" :aria-disabled="auth.loggingOut" @click="logout">
         <LogOut class="h-4 w-4 shrink-0" aria-hidden="true" />

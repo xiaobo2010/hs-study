@@ -26,6 +26,7 @@ from app.routers import (
     admin_ai,
     admin_library,
     admin_resources,
+    admin_references,
     ai,
     assets,
     auth,
@@ -36,6 +37,7 @@ from app.routers import (
     math,
     memory,
     profile,
+    references,
     sponsor,
     today,
     voice,
@@ -109,9 +111,9 @@ async def lifespan(app: FastAPI):
                 await task
 
 
-app = FastAPI(title="拾级 (The Stairs)", version="0.1.2", lifespan=lifespan)
+app = FastAPI(title="拾级 (The Stairs)", version="0.1.3", lifespan=lifespan)
 
-for router in (auth.router, profile.router, account.router, today.router, chinese.router, math.router, english.router, jobs.router, assets.router, ai.router, sponsor.router, admin.router, admin_ai.router, admin_library.router, admin_resources.router, memory.router, coach.router, voice.router):
+for router in (auth.router, profile.router, account.router, today.router, chinese.router, math.router, english.router, jobs.router, assets.router, ai.router, sponsor.router, admin.router, admin_ai.router, admin_library.router, admin_resources.router, admin_references.router, memory.router, coach.router, voice.router, references.router):
     app.include_router(router, prefix="/api/v1")
 
 install_error_handlers(app)

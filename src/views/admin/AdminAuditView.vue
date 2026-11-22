@@ -11,7 +11,8 @@ import type { AuditFilters, AuditLog } from '@/types/adminResources'
 const actions = [
   'library.patch', 'library.import', 'library.export', 'word.patch', 'word.import', 'word.export',
   'knowledge_point.patch', 'knowledge_point.import', 'knowledge_point.export', 'quota.limit', 'quota.reset',
-  'plan.set', 'redeem_code.create', 'redeem_code.patch', 'content.verify', 'storage.gc',
+  'plan.set', 'redeem_code.create', 'redeem_code.patch', 'content.verify', 'content.review',
+  'reference.create', 'reference.patch', 'reference.review', 'reference.file.upload', 'storage.gc',
 ]
 
 const defaultFilters = () => ({ actorId: '' as number | '', action: '', targetType: '', targetId: '', from: '', to: '', limit: 20 })
@@ -153,7 +154,7 @@ onMounted(applyFilters)
           </table>
         </div>
       </template>
-      <AdminResourcePager :page="page" :count="rows.length" :limit="query.limit" :has-next="nextCursor !== null" :loading="loading" :failed="Boolean(error)" @previous="previous" @next="next" />
+      <AdminResourcePager :page="page" :count="rows.length" :has-next="nextCursor !== null" :loading="loading" :failed="Boolean(error)" @previous="previous" @next="next" />
     </section>
 
     <AdminDrawer :open="selected !== null" title="变更详情" :desc="selected ? `日志 ID ${selected.id}` : undefined" @close="selected = null">

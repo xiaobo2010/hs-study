@@ -1,19 +1,27 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { ArrowRight, CalendarDays, CheckCircle2, CircleX, Clock3, LoaderCircle, NotebookPen, RefreshCw } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { ArrowRight, CalendarDays, Camera, CheckCircle2, CircleX, Clock3, LoaderCircle, MessageCircle, NotebookPen, RefreshCw } from 'lucide-vue-next'
 import { ApiError } from '@/api/client'
 import { attemptDailyMath, currentDailyDate, fetchDailyMath, type DailyMath, type DailyMathResult } from '@/api/math'
+import OcrInput from '@/components/OcrInput.vue'
+import { useCoachStore } from '@/stores/coach'
 import MathWorkspaceHero from './MathWorkspaceHero.vue'
 
+const coach = useCoachStore()
+const maxAnswerLength = 200
 const daily = ref<DailyMath | null>(null)
 const loading = ref(true)
 const loadError = ref(false)
 const refreshMessage = ref('')
 const answer = ref('')
+const answerInput = ref<HTMLTextAreaElement | null>(null)
 const submittedAnswer = ref('')
 const submitting = ref(false)
 const attemptError = ref('')
 const result = ref<DailyMathResult | null>(null)
+const ocrOpen = ref(false)
+const ocrDraft = ref<string | null>(null)
+const ocrReviewLength = computed(() => ocrDraft.value?.trim().length ?? 0)
 const displayDate = computed(() => daily.value?.date.replace(/-/g, ' / '))
 let loadedOn = ''
 let clock: number
@@ -25,6 +33,8 @@ async function load() {
   refreshMessage.value = ''
   answer.value = ''
   submittedAnswer.value = ''
+  ocrOpen.value = false
+  ocrDraft.value = null
   result.value = null
   attemptError.value = ''
   try {
@@ -44,11 +54,53 @@ function checkDay() {
   refreshMessage.value = '新的一天开始了，加载今天的挑战继续练习。'
 }
 
+function addRecognized(text: string) {
+  checkDay()
+  if (!ocrOpen.value || !daily.value?.problem || refreshMessage.value || submitting.value || !text.trim()) return
+  ocrDraft.value = [ocrDraft.value?.trimEnd(), text.trim()].filter(Boolean).join('\n')
+}
+
+async function applyRecognized() {
+  checkDay()
+  const reviewed = ocrDraft.value?.trim()
+  if (refreshMessage.value || submitting.value || !reviewed || reviewed.length > maxAnswerLength) return
+  answer.value = reviewed
+  attemptError.value = ''
+  ocrDraft.value = null
+  ocrOpen.value = false
+  await nextTick()
+  answerInput.value?.focus()
+}
+
+function askCoach() {
+  checkDay()
+  const challenge = daily.value
+  if (!challenge?.problem || refreshMessage.value || submitting.value) return
+  const { date, problem } = challenge
+  const feedback = result.value
+  const details = [`题目：${problem.stem.slice(0, feedback ? 1150 : 1800)}`]
+  if (feedback) {
+    details.push(`本次作答：${submittedAnswer.value}`, `核对结果：${feedback.correct ? '正确' : '有误'}`)
+    details.push(`参考答案：${feedback.expectedAnswer.slice(0, 180)}`)
+    if (feedback.explanation) details.push(`解析：${feedback.explanation.slice(0, 250)}`)
+  }
+  const content = details.join('\n')
+  const prompt = feedback
+    ? '请结合我的作答复盘这道题，再问我一个小问题检查理解。'
+    : '请只给我一个能继续思考的提示，先别给出参考答案或完整解法。'
+  void coach.openWithContext({
+    subject: 'math',
+    title: `每日挑战${feedback ? '复盘' : '提示'} · ${date} · ${problem.title.slice(0, 200)} (#${problem.id})`,
+    source: `/math/daily?date=${date}&problemId=${problem.id}`,
+    content,
+  }, `${prompt}\n\n${content}`)
+}
+
 async function submit() {
   checkDay()
   const challenge = daily.value
   const normalized = answer.value.trim()
-  if (!challenge?.problem || !normalized || submitting.value || refreshMessage.value) return
+  if (!challenge?.problem || !normalized || normalized.length > maxAnswerLength || submitting.value || refreshMessage.value) return
   submitting.value = true
   attemptError.value = ''
   result.value = null
@@ -136,6 +188,7 @@ onUnmounted(() => {
           <label for="daily-math-answer" class="label">你的答案</label>
           <textarea
             id="daily-math-answer"
+            ref="answerInput"
             v-model="answer"
             rows="2"
             class="input block min-h-20 resize-y text-base"
@@ -143,10 +196,39 @@ onUnmounted(() => {
             autocomplete="off"
             autocapitalize="none"
             spellcheck="false"
-            maxlength="200"
+            :maxlength="maxAnswerLength"
             :disabled="submitting"
             @input="attemptError = ''"
           />
+          <button
+            type="button"
+            class="btn-ghost mt-2 h-11 px-3"
+            :disabled="submitting"
+            :aria-expanded="ocrOpen"
+            :aria-controls="ocrOpen ? 'daily-answer-ocr' : undefined"
+            @click="ocrOpen = !ocrOpen"
+          >
+            <Camera class="h-4 w-4" aria-hidden="true" />{{ ocrOpen ? '收起拍照识别' : ocrDraft === null ? '拍照录入答案' : '继续校对答案' }}
+          </button>
+          <div v-if="ocrOpen" id="daily-answer-ocr" class="mt-2 space-y-2">
+            <p class="text-xs leading-5 text-ink-soft">请拍最终答案，核对识别文字后再填入。</p>
+            <OcrInput :key="`${daily.date}:${daily.problem.id}`" :disabled="submitting" @recognized="addRecognized" />
+            <div v-if="ocrDraft !== null" class="space-y-2 rounded-xl border border-line p-3">
+              <label for="daily-ocr-review" class="label mb-0">识别文字（可校对）</label>
+              <textarea
+                id="daily-ocr-review"
+                v-model="ocrDraft"
+                rows="2"
+                class="input block resize-y text-base"
+                :disabled="submitting"
+                :aria-describedby="ocrReviewLength > maxAnswerLength ? 'daily-ocr-length' : undefined"
+              />
+              <p v-if="ocrReviewLength > maxAnswerLength" id="daily-ocr-length" class="text-xs leading-5 text-warn" role="status">请只保留最终答案，最多 {{ maxAnswerLength }} 个字符。</p>
+              <button type="button" class="btn-ghost h-11 px-3" :disabled="submitting || !ocrReviewLength || ocrReviewLength > maxAnswerLength" @click="applyRecognized">
+                {{ answer.trim() ? '替换答案' : '填入答案' }}
+              </button>
+            </div>
+          </div>
           <button type="submit" class="btn-ink mt-3 h-11 w-full" :disabled="submitting || !answer.trim()">
             {{ submitting ? '正在判断…' : '提交答案' }}
             <LoaderCircle v-if="submitting" class="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -174,6 +256,9 @@ onUnmounted(() => {
             <p class="mt-1 whitespace-pre-wrap break-words text-sm leading-7 text-ink-soft">{{ result.explanation }}</p>
           </div>
         </div>
+        <button type="button" class="btn-ghost mt-4 h-11 w-full sm:w-auto" :disabled="submitting" @click="askCoach">
+          <MessageCircle class="h-4 w-4" aria-hidden="true" />问本题教练
+        </button>
       </section>
     </div>
   </div>

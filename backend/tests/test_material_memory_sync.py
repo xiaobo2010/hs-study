@@ -344,7 +344,7 @@ def test_material_generate_worker_syncs_memory_same_transaction(
     assert count_index_jobs() == 1
 
 
-def test_material_verify_worker_refreshes_memory_meta(
+def test_material_verify_keeps_pending_until_owner_review_and_syncs_memory(
     client: TestClient, ai_ready, live_worker, monkeypatch: pytest.MonkeyPatch
 ):
     async def generate_completion(payload):
@@ -364,11 +364,43 @@ def test_material_verify_worker_refreshes_memory_meta(
         client, _insert_job("composition.material_verify", {"materialId": material_id})
     )
     assert verified["status"] == "done", verified
-    assert verified["result"]["verification"] == "verified"
+    assert verified["result"]["verification"] == "unverified"
+    assert verified["result"]["qualitySignal"] == VERIFY_JSON
 
     memory = load_source_memory(material_id)
     assert memory is not None
-    assert memory.meta["verification"] == "verified"
-    # 取舍：verify 只刷 meta，不 bump revision、不重排 memory.index
+    assert memory.meta["verification"] == "unverified"
     assert memory.latest_revision == 1
     assert count_index_jobs() == 1
+
+    owner = auth_headers(uid="sync-owner", username="owner", groups="study-users,admins")
+    assert client.patch(
+        f"/api/v1/admin/content/material/{material_id}/review", headers=owner,
+        json={"decision": "retain", "note": "人工保留"},
+    ).status_code == 200
+    memory = load_source_memory(material_id)
+    assert memory.meta["verification"] == "verified"
+    assert memory.latest_revision == 1
+    assert count_index_jobs() == 1
+
+    async def negative_signal(payload):
+        return chat_body({"verification": "failed", "note": "AI 质疑"})
+
+    monkeypatch.setattr(providers, "chat_completion", negative_signal)
+    retained = wait_job(client, _insert_job("composition.material_verify", {"materialId": material_id}))
+    assert retained["status"] == "done", retained
+    assert retained["result"]["verification"] == "verified"
+    assert retained["result"]["note"] == "人工保留"
+    assert retained["result"]["qualitySignal"]["verification"] == "failed"
+    assert load_source_memory(material_id).meta["verification"] == "verified"
+    assert count_index_jobs() == 1
+
+    assert client.patch(
+        f"/api/v1/admin/content/material/{material_id}/review", headers=owner,
+        json={"decision": "remove", "note": "人工移除"},
+    ).status_code == 200
+    assert load_source_memory(material_id) is None
+    removed = wait_job(client, _insert_job("composition.material_verify", {"materialId": material_id}))
+    assert removed["status"] == "failed", removed
+    assert removed["result"]["error"]["code"] == "material_not_found"
+    assert load_source_memory(material_id) is None

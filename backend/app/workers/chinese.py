@@ -15,11 +15,9 @@ from app.ai.gateway import Principal
 from app.ai.providers import UpstreamError
 from app.core.grants import effective_plan
 from app.models import Job, User, WritingFeedback, WritingMaterial, WritingVersion, WritingWork
-from app.services.memory_sync import (
-    refresh_material_memory_verification,
-    sync_material_memory,
-)
+from app.services.memory_sync import sync_material_memory
 from app.workers import WorkerError, register
+from app.services.reference_retrieval import reference_context
 
 PROMPT_VERSION_FRAMEWORK_REVIEW = "composition-framework-v1"
 PROMPT_VERSION_OUTLINE = "composition-outline-v1"
@@ -246,6 +244,8 @@ async def _request(
 ) -> dict[str, Any]:
     ai = ai_settings()
     model = ai.default_model
+    subject = "english" if endpoint.startswith("english.") else "chinese"
+    shared = await reference_context(db, user_text, subject)
     payload = {
         "model": model,
         "messages": [
@@ -254,6 +254,8 @@ async def _request(
         ],
         "temperature": temperature,
     }
+    if shared:
+        payload["messages"].append({"role": "user", "content": shared})
     request_id = uuid.uuid4().hex
     started = time.monotonic()
     try:
@@ -376,7 +378,7 @@ def _prompt_input(fields: dict[str, Any]) -> str:
 def _review_material_entries(materials: list[Any]) -> list[dict[str, str]]:
     entries: list[dict[str, str]] = []
     for item in materials:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or item.get("verification") == "failed":
             continue
         verification = str(item.get("verification") or "unverified")
         usage_note = "已核实" if verification == "verified" else "未核实，仅作参考"
@@ -389,6 +391,25 @@ def _review_material_entries(materials: list[Any]) -> list[dict[str, str]]:
             }
         )
     return entries
+
+
+async def _current_review_materials(db: AsyncSession, job: Job) -> list[dict]:
+    materials = (job.params or {}).get("materials") or []
+    ids = [item["id"] for item in materials if isinstance(item, dict) and isinstance(item.get("id"), int)]
+    if not ids:
+        return []
+    rows = (await db.scalars(select(WritingMaterial).where(WritingMaterial.id.in_(ids)))).all()
+    found = {row.id: row for row in rows}
+    current = []
+    for item in materials:
+        if not isinstance(item, dict):
+            continue
+        row = found.get(item.get("id"))
+        if row is None:
+            current.append(item)
+        elif row.user_id == job.user_id and row.verification != "failed":
+            current.append({"id": row.id, "title": row.title, "source": row.source, "verification": row.verification})
+    return current
 
 
 @register(ENDPOINT_FRAMEWORK_REVIEW)
@@ -498,7 +519,7 @@ async def review(db: AsyncSession, job: Job) -> dict[str, Any]:
     work_id = _optional_int(params.get("workId"))
     outline_id = _optional_int(params.get("outlineId"))
     principal = await _principal(db, job)
-    materials = params.get("materials")
+    materials = await _current_review_materials(db, job)
     user_fields: dict[str, Any] = {
         "topicId": params.get("topicId"),
         "title": params.get("title"),
@@ -620,7 +641,8 @@ async def material_verify(db: AsyncSession, job: Job) -> dict[str, Any]:
         raise WorkerError("material_not_found", "material not found") from None
     material = await db.scalar(
         select(WritingMaterial).where(
-            WritingMaterial.id == material_id, WritingMaterial.user_id == job.user_id
+            WritingMaterial.id == material_id, WritingMaterial.user_id == job.user_id,
+            WritingMaterial.verification != "failed",
         )
     )
     if material is None:
@@ -651,13 +673,13 @@ async def material_verify(db: AsyncSession, job: Job) -> dict[str, Any]:
     except WorkerError:
         await _fail_json(db, principal, call, ENDPOINT_MATERIAL_VERIFY, "AI_BAD_JSON")
         raise
-    material.verification = verification
-    await refresh_material_memory_verification(db, job.user_id, material)
-    await db.commit()
     units = await _succeed(db, principal, call, ENDPOINT_MATERIAL_VERIFY)
+    await db.refresh(material)
     return {
         "materialId": material_id,
-        "verification": verification,
-        "note": note,
+        "verification": material.verification,
+        "note": material.note,
+        "qualitySignal": {"verification": verification, "note": note},
+        "reviewSource": "ai_signal",
         "units": units,
     }

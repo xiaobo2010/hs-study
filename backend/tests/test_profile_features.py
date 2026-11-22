@@ -74,6 +74,7 @@ def test_profile_empty_aggregates_and_month_validation(client):
     february = client.get("/api/v1/profile/calendar?month=2024-02", headers=headers).json()
     assert len(february["days"]) == 29
     assert all(day["count"] == day["plannedCount"] == 0 for day in february["days"])
+    assert february["summary"] == "本月积累 0 条学习记录，学习 0 天（作答与写作）。"
     for month in ["2024-13", "2024-2", "0000-01", "garbage"]:
         assert client.get(f"/api/v1/profile/calendar?month={month}", headers=headers).status_code == 422
     assert len(client.get("/api/v1/profile/calendar", headers=headers).json()["month"]) == 7
@@ -104,7 +105,11 @@ def test_profile_real_aggregates_and_calendar_no_double_count(client):
             WritingWork(id=1, user_id=owner, subject="chinese", work_type="essay", title="作文"),
         ])
         await db.flush()
-        db.add(WritingVersion(id=1, work_id=1, version_no=1, text="正文", created_at=boundary))
+        db.add_all([
+            WritingVersion(id=1, work_id=1, version_no=1, text="正文", created_at=boundary),
+            WritingVersion(work_id=1, version_no=2, text=" \n\t　", created_at=boundary),
+            WritingVersion(work_id=1, version_no=3, text=None, created_at=boundary),
+        ])
         await db.flush()
         db.add(WritingFeedback(version_id=1, score={"totalScore": 42, "totalMax": 60}))
     seed(add)
@@ -113,11 +118,32 @@ def test_profile_real_aggregates_and_calendar_no_double_count(client):
                      "essayAvgScore": 42, "wordsMastered": 1, "wordsTarget": 1, "streak": 0}
     mastery = client.get("/api/v1/profile/mastery", headers=headers).json()
     assert next(group for group in mastery if group["key"] == "math")["items"] == []
-    days = client.get("/api/v1/profile/calendar?month=2024-02", headers=headers).json()["days"]
+    calendar = client.get("/api/v1/profile/calendar?month=2024-02", headers=headers).json()
+    days = calendar["days"]
     assert days[0] == {"date": 1, "count": 3, "plannedCount": 3, "state": "done"}
     assert days[1] == {"date": 2, "count": 0, "plannedCount": 1, "state": "none"}
+    assert calendar["summary"] == "本月积累 3 条学习记录，学习 1 天（作答与写作）。"
     other = client.get("/api/v1/profile/stats", headers=auth_headers(uid="other")).json()
     assert other["mistakesTotal"] == other["essayTotal"] == other["wordsMastered"] == 0
+
+
+def test_profile_vocab_snapshot_counts_for_streak_but_not_calendar(client):
+    headers = auth_headers()
+    client.get("/api/v1/profile", headers=headers)
+
+    async def add(db):
+        owner = await db.scalar(select(User.id))
+        db.add(Word(id=1, headword="test", level="gaokao-3500"))
+        await db.flush()
+        db.add(VocabState(user_id=owner, word_id=1, lapses=0, fsrs_state={
+            "reps": 4, "last_attempt_at": datetime.now(timezone.utc).isoformat(),
+        }))
+
+    seed(add)
+    assert client.get("/api/v1/profile/stats", headers=headers).json()["streak"] == 1
+    calendar = client.get("/api/v1/profile/calendar", headers=headers).json()
+    assert all(day["count"] == 0 for day in calendar["days"])
+    assert calendar["summary"] == "本月积累 0 条学习记录，学习 0 天（作答与写作）。"
 
 
 def test_profile_recent_mastery_normalized_scores_and_vocab_review_state(client):

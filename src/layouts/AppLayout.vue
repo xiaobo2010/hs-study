@@ -31,8 +31,14 @@ const mobileNavExpanded = ref(false)
 const isMobileWorkspace = computed(() =>
   route.path === '/chinese/composition'
   || route.path.startsWith('/chinese/composition/')
+  || route.path === '/chinese/dictation'
+  || route.path.startsWith('/chinese/dictation/')
   || route.path.startsWith('/english/writing/')
-  || ['/chinese/materials/new', '/math/daily', '/math/diagnose', '/english/writing'].includes(route.path),
+  || route.path === '/english/words'
+  || (route.path === '/english/practice' && Boolean(route.query.exercise))
+  || (route.path === '/math/variant' && Boolean(route.query.variant))
+  || (route.path === '/math/mistakes' && Boolean(route.query.review))
+  || ['/chinese/materials/new', '/math/daily', '/math/diagnose', '/math/solve', '/english/writing', '/profile'].includes(route.path),
 )
 const mobileSubjectGroups = navGroups.filter((group) => group.key !== 'brand')
 

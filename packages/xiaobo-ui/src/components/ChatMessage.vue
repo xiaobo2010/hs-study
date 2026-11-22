@@ -49,7 +49,7 @@ const renderedText = computed(() => {
     </div>
   </div>
 
-  <div v-else class="flex gap-3">
+  <div v-else class="flex min-w-0 gap-2 sm:gap-3">
     <span
       class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand/10 text-[13px] font-medium text-brand"
       aria-hidden="true"

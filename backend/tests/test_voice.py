@@ -132,15 +132,16 @@ def test_tts_english_text_uses_default_en_voice(client, monkeypatch):
     assert calls[0]["voice"] == "en-US-AriaNeural"
 
 
-def test_tts_explicit_voice_and_rate_pass_through(client, monkeypatch):
+@pytest.mark.parametrize("selected_voice", ["en-US-GuyNeural", "zh-CN-YunxiNeural"])
+def test_tts_explicit_voice_and_rate_pass_through(client, monkeypatch, selected_voice):
     fake, calls = make_fake_edge()
     monkeypatch.setattr(edge_tts, "Communicate", fake)
     response = _tts(
         client,
-        {"text": "good morning", "voice": "en-US-GuyNeural", "rate": "-20%"},
+        {"text": "good morning", "voice": selected_voice, "rate": "-20%"},
     )
     assert response.status_code == 200
-    assert calls[0]["voice"] == "en-US-GuyNeural"
+    assert calls[0]["voice"] == selected_voice
     assert calls[0]["rate"] == "-20%"
 
 

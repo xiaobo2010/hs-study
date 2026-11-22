@@ -1,4 +1,5 @@
 import { delay, notWiredError, parseApiError, requestJson } from './client'
+import { invalidateTodayBundle } from './today'
 import { useMock } from '@/lib/mode'
 import { pollJob, type JobAcceptedWire } from '@/lib/job'
 import { countDiffKinds, diffChars, type DiffChar } from '@/lib/diff'
@@ -301,6 +302,7 @@ export async function submitEssayForReview(input: EssaySubmitInput): Promise<Ess
     outlineId: input.outlineId ?? null,
     materialIds: input.materialIds && input.materialIds.length > 0 ? input.materialIds : null,
   })
+  if (Number.isInteger(result.versionId)) invalidateTodayBundle()
   return { review: result.essay, workId: result.workId, versionId: result.versionId }
 }
 
@@ -542,6 +544,7 @@ export async function submitDictationAttempt(input: DictationAttemptInput): Prom
       text: input.text,
     }),
   })
+  invalidateTodayBundle()
   return {
     itemId: String(result.itemId),
     correct: result.correct,

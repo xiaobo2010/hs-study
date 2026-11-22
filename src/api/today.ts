@@ -1,11 +1,12 @@
 import { delay, requestJson } from './client'
 import { useMock } from '@/lib/mode'
 import { createRequestCache } from '@/lib/request-cache'
-import { streak, streakRecent, todayTasks } from '@/mock/today'
-import type { SubjectKey, TodayTask } from '@/mock/types'
+import { streak, streakRecent, todayActivity, todayTasks } from '@/mock/today'
+import type { LearningActivity, SubjectKey, TodayTask } from '@/mock/types'
 
 export interface TodayBundle {
   tasks: TodayTask[]
+  activity: LearningActivity
   streak: number
   recentDays: boolean[]
   generatedAt: string
@@ -23,6 +24,7 @@ interface TodayTaskWire {
 
 interface TodayBundleWire {
   tasks: TodayTaskWire[]
+  activity: LearningActivity
   streak: number
   recentDays: boolean[]
   generatedAt: string
@@ -60,7 +62,7 @@ export function fetchTodayBundle({ force = false }: { force?: boolean } = {}): P
 
 async function fetchMockTodayBundle(): Promise<TodayBundle> {
   await delay()
-  return { tasks: todayTasks, streak, recentDays: streakRecent, generatedAt: new Date().toISOString() }
+  return { tasks: todayTasks, activity: todayActivity, streak, recentDays: streakRecent, generatedAt: new Date().toISOString() }
 }
 
 async function fetchLiveTodayBundle(signal: AbortSignal): Promise<TodayBundle> {
@@ -68,6 +70,7 @@ async function fetchLiveTodayBundle(signal: AbortSignal): Promise<TodayBundle> {
   // TODO: 后端 subject 为开放字符串（SUBJECT_META 之外的科目走 DEFAULT_META），当前仅产生 chinese/math/english
   return {
     tasks: bundle.tasks.map((t) => ({ ...t, subject: t.subject as SubjectKey })),
+    activity: bundle.activity,
     streak: bundle.streak,
     recentDays: bundle.recentDays,
     generatedAt: bundle.generatedAt,

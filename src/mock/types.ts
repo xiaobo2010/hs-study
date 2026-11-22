@@ -2,6 +2,17 @@ import type { SubjectKey } from 'xiaobo-ui'
 
 export type { SubjectKey }
 
+export interface LearningActivityCounts {
+  attempts: number
+  words: number
+  writingVersions: number
+}
+
+export interface LearningActivity {
+  today: LearningActivityCounts
+  total: LearningActivityCounts
+}
+
 export interface TodayTask {
   id: string
   subject: SubjectKey

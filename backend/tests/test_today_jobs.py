@@ -131,7 +131,7 @@ def test_today_bundle_shape_and_empty_streak(client: TestClient) -> None:
     response = client.get(f"{API}/today/tasks", headers=headers)
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == {"tasks", "streak", "recentDays", "generatedAt"}
+    assert set(body) == {"tasks", "streak", "recentDays", "generatedAt", "activity"}
     assert body["recentDays"] == [False] * 7
     assert body["tasks"] == []
     assert body["streak"] == 0
@@ -150,7 +150,7 @@ def test_today_streak_counts_consecutive_days(client: TestClient) -> None:
 
 
 def test_today_cache_expires_at_shanghai_midnight(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    class Clock:
+    class Clock(datetime):
         instant = datetime(2026, 11, 21, 15, 59, tzinfo=timezone.utc)
 
         @classmethod

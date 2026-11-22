@@ -251,6 +251,89 @@ def test_replayed_job_after_success_is_idempotent(monkeypatch):
     assert len(state["chunks"]) == 1
 
 
+@pytest.mark.parametrize("restore", [False, True])
+def test_material_removed_during_embedding_cannot_restore_old_index(monkeypatch, restore):
+    from sqlalchemy import select
+    from starlette.requests import Request
+
+    from app.models import WritingMaterial
+    from app.services.content_review import review_content
+    from app.services.memory_sync import sync_material_memory
+
+    async def seed():
+        async with SessionLocal() as db:
+            user = User(authentik_uid="memory-review-owner", username="owner", role="owner", plan="free")
+            db.add(user)
+            await db.flush()
+            material = WritingMaterial(user_id=user.id, kind="quote", title="素材", content="原始内容", origin="ai")
+            db.add(material)
+            await db.flush()
+            memory = await sync_material_memory(db, user, material)
+            await db.commit()
+            job = await db.scalar(select(Job).where(Job.kind == "memory.index"))
+            return material.id, memory.id, job.id, user.id
+
+    material_id, memory_id, job_id, user_id = run(seed())
+
+    class RemovingClient:
+        async def embed_texts(self, texts):
+            async with SessionLocal() as db:
+                user = await db.get(User, user_id)
+                request = Request({"type": "http"})
+                await review_content(db, request, user, "material", material_id, "remove")
+                if restore:
+                    await review_content(db, request, user, "material", material_id, "retain")
+            return [[0.5] * DIM for _ in texts]
+
+    monkeypatch.setattr(memory_worker, "_provider_client", RemovingClient)
+    assert run_job(job_id) == {"skipped": True, "reason": "stale_revision"}
+
+    async def check():
+        async with SessionLocal() as db:
+            memory = await db.scalar(select(MemoryItem).where(MemoryItem.source_id == str(material_id)))
+            assert (await db.scalars(select(MemoryChunk).where(MemoryChunk.memory_id == memory_id))).all() == []
+            if restore:
+                assert memory is not None
+                assert memory.status == "pending"
+                assert memory.active_revision is None
+                assert memory.latest_revision == 2
+                job = await db.scalar(select(Job).where(Job.kind == "memory.index").order_by(Job.id.desc()))
+                assert job.params["revision"] == 2
+                return job.id
+            assert memory is None
+            return None
+
+    restored_job_id = run(check())
+    if restore:
+        monkeypatch.setattr(memory_worker, "_provider_client", lambda: FakeEmbedClient(vectors=[[0.8] * DIM]))
+        assert run_job(restored_job_id)["indexed"] is True
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_revision_changed_during_embedding_does_not_overwrite_current_memory(monkeypatch, fail):
+    item_id, job_id = seed_memory()
+
+    class UpdatingClient:
+        async def embed_texts(self, texts):
+            async with SessionLocal() as db:
+                item = await db.get(MemoryItem, item_id)
+                item.content = "最新内容"
+                item.content_hash = _hash(item.content)
+                item.latest_revision = 2
+                await db.commit()
+            if fail:
+                raise MemoryProviderError("MEM_UPSTREAM_RATE_LIMITED")
+            return [[0.5] * DIM for _ in texts]
+
+    monkeypatch.setattr(memory_worker, "_provider_client", UpdatingClient)
+    assert run_job(job_id) == {"skipped": True, "reason": "stale_revision"}
+    state = load_state(item_id)
+    assert state["latest_revision"] == 2
+    assert state["status"] == "pending"
+    assert state["last_error_code"] is None
+    assert state["chunks"] == []
+
+
 def test_multi_chunk_long_content_indexes_all(monkeypatch):
     content = "\n\n".join(f"段落{i}的完整内容。" + "细节补充。" * 60 for i in range(5))
     item_id, job_id = seed_memory(content=content)

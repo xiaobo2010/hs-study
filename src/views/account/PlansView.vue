@@ -4,7 +4,7 @@ import { RouterLink } from 'vue-router'
 import { HardDrive, Sparkles, Ticket } from 'lucide-vue-next'
 import { fetchPlans, fetchStorage, type PlanView, type StorageUsage } from '@/api/account'
 import { fetchSponsorStatus, type SponsorStatus } from '@/api/sponsor'
-import { PageHeader } from 'xiaobo-ui'
+import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import { accountPlanBadgeClass, accountPlanLabel, formatBytes, formatDate } from './plan'
 
 const loading = ref(true)
@@ -82,11 +82,11 @@ onMounted(async () => {
 
 <template>
   <div>
-    <PageHeader
+    <StudyWorkspaceHeader
+      class="mb-5"
       eyebrow="我的 · 账户"
       title="账户与套餐"
-      desc="当前档位、AF 额度与存储空间的用量一览，以及各档位权益对比。"
-      accent="brand"
+      description="查看当前档位、AF 和存储空间用量，并比较各档位权益。"
     />
 
     <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint">正在加载账户信息…</div>

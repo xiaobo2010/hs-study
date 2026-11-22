@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ArrowRight, BookMarked, FileText, ListTree } from 'lucide-vue-next'
-import { PageHeader } from 'xiaobo-ui'
+import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import EssayWorkspace from './EssayWorkspace.vue'
 import OutlineWorkspace from './OutlineWorkspace.vue'
 
@@ -16,11 +16,12 @@ const entries = [
   <EssayWorkspace v-if="mode === 'essay'" />
   <OutlineWorkspace v-else-if="mode === 'outline'" />
   <div v-else>
-    <PageHeader
+    <StudyWorkspaceHeader
+      class="mb-5"
       eyebrow="语文 · 作文辅导"
       title="作文辅导工作台"
-      desc="先理清想法，再打磨成文。"
-      accent="chinese"
+      description="先理清想法，再打磨成文。"
+      subject="chinese"
     />
     <div class="grid gap-4 lg:grid-cols-2">
       <RouterLink

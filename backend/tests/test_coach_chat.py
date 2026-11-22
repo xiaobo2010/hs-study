@@ -22,8 +22,22 @@ def run_async(coro):
 OTHER_HEADERS = auth_headers(uid="uid-other", username="other")
 
 
+@pytest.fixture(autouse=True)
+def unsupported_tool_probe(monkeypatch):
+    async def completion(payload):
+        if payload.get("tools"):
+            raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
+        raise AssertionError("unexpected non-tool completion")
+    monkeypatch.setattr(providers, "chat_completion", completion)
+
+
 def make_fake_stream(captured, deltas=("先想想", "已知是什么？"), fail_after=None):
     def fake_stream(payload, meta):
+        if payload.get("tools"):
+            async def unsupported():
+                raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
+                yield b""
+            return unsupported()
         captured.append(payload)
         meta["content_type"] = "text/event-stream"
 
@@ -125,7 +139,8 @@ def test_client_cannot_override_system_prompt(client, monkeypatch):
 
     assert len(captured) == 1
     upstream_messages = captured[0]["messages"]
-    assert upstream_messages[0] == {"role": "system", "content": COACH_SYSTEM_PROMPT}
+    assert upstream_messages[0]["role"] == "system"
+    assert upstream_messages[0]["content"].startswith(COACH_SYSTEM_PROMPT)
     assert all("海盗" not in m["content"] and "答题机器" not in m["content"] for m in upstream_messages)
     assert captured[0].get("stream") is True
 
@@ -378,10 +393,13 @@ def test_chat_bills_af_and_logs_usage(client, monkeypatch):
     async def check():
         async with SessionLocal() as db:
             logs = (await db.scalars(select(AiUsageLog))).all()
-            assert len(logs) == 1
-            assert logs[0].status == "success"
-            assert logs[0].units == 2
-            assert logs[0].total_tokens == 1500
+            assert len(logs) == 2
+            assert logs[0].status == "error"
+            assert logs[0].error_code == "AI_TOOLS_UNSUPPORTED"
+            assert logs[0].units == 0
+            assert logs[1].status == "success"
+            assert logs[1].units == 2
+            assert logs[1].total_tokens == 1500
             snap = await quota.snapshot(db, student_id, "free")
             assert snap["fuel"]["used"] == 2
 

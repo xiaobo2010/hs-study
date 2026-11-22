@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { AdminContentItem, AdminVariantItem } from '@/types/admin'
-import { fetchPendingContent, verifyAdminContent } from '@/api/admin'
+import { fetchPendingContent, reviewAdminContent, type AdminReviewedContentItem } from '@/api/admin'
 import { ApiError } from '@/api/client'
+import { useMock } from '@/lib/mode'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusChip } from 'xiaobo-ui'
 import AdminDataTable from '@/components/admin/AdminDataTable.vue'
 import AdminDrawer from '@/components/admin/AdminDrawer.vue'
@@ -39,7 +40,7 @@ watch(subjectSel, () => {
   if (!kindOptions.value.some((o) => o.value === kindSel.value)) kindSel.value = ''
 })
 
-const variantList = useCursorList<AdminContentItem>((p) =>
+const variantList = useCursorList<AdminReviewedContentItem>((p) =>
   fetchPendingContent({
     itemType: 'variant',
     subject: subjectSel.value || undefined,
@@ -47,22 +48,21 @@ const variantList = useCursorList<AdminContentItem>((p) =>
     limit: p.limit,
   }),
 )
-const materialList = useCursorList<AdminContentItem>((p) =>
+const materialList = useCursorList<AdminReviewedContentItem>((p) =>
   fetchPendingContent({ itemType: 'material', cursor: p.cursor, limit: p.limit }),
 )
 
 const activeLists = computed(() => {
-  if (kindSel.value === 'material') return [materialList]
-  if (kindSel.value === 'variant' || subjectSel.value !== '') return [variantList]
+  if (kindSel.value === 'material' || subjectSel.value === 'chinese') return [materialList]
+  if (kindSel.value === 'variant' || subjectSel.value === 'math') return [variantList]
   return [variantList, materialList]
 })
 
 const rows = computed(() => {
   const v = variantList.rows.value
   const m = materialList.rows.value
-  if (kindSel.value === 'variant') return v
-  if (kindSel.value === 'material') return m
-  const merged: AdminContentItem[] = []
+  if (activeLists.value.length === 1) return activeLists.value[0].rows.value
+  const merged: AdminReviewedContentItem[] = []
   const max = Math.max(v.length, m.length)
   for (let i = 0; i < max; i += 1) {
     if (i < m.length) merged.push(m[i])
@@ -140,38 +140,46 @@ function itemDesc(item: AdminContentItem): string {
 
 function failToast(e: unknown) {
   const code = e instanceof ApiError ? `（${e.code}）` : ''
-  pushToast(`操作未能完成，请稍后重试${code}`, 'error')
+  pushToast(e instanceof ApiError ? `${e.message}${code}` : '操作未能完成，请稍后重试', 'error')
+}
+
+function reviewLabel(item: AdminReviewedContentItem) {
+  if (item.reviewStatus === 'retained') return '已保留'
+  if (item.reviewStatus === 'removed') return '已移除'
+  return '默认可用 · 待复核'
 }
 
 const reviewOpen = ref(false)
-const reviewItem = ref<AdminContentItem | null>(null)
+const reviewItem = ref<AdminReviewedContentItem | null>(null)
 const note = ref('')
 const verifying = ref(false)
 const rejecting = ref(false)
 
-function openReview(item: AdminContentItem) {
+function openReview(item: AdminReviewedContentItem) {
+  if (verifying.value || rejecting.value) return
   reviewItem.value = item
-  note.value = ''
+  note.value = item.reviewNote ?? ''
   reviewOpen.value = true
 }
 
-async function verify(status: 'verified' | 'failed') {
+function closeReview() {
+  if (!verifying.value && !rejecting.value) reviewOpen.value = false
+}
+
+async function verify(decision: 'retain' | 'remove') {
   const item = reviewItem.value
   if (!item || verifying.value || rejecting.value) return
-  const flag = status === 'verified' ? verifying : rejecting
+  const flag = decision === 'retain' ? verifying : rejecting
   flag.value = true
   try {
-    await verifyAdminContent(
-      item.itemType,
-      item.id,
-      status,
-      item.itemType === 'material' && note.value.trim() !== '' ? note.value.trim() : undefined,
-    )
+    await reviewAdminContent(item.itemType, item.id, {
+      decision, note: note.value.trim() || undefined, expectedVersion: item.version,
+    })
     const list = item.itemType === 'material' ? materialList : variantList
     list.rows.value = list.rows.value.filter((r) => r.id !== item.id)
     reviewOpen.value = false
     reviewItem.value = null
-    pushToast(status === 'verified' ? '已通过，内容对学生可见' : '已驳回，不再进入学生队列')
+    pushToast(decision === 'retain' ? '已保留，内容继续可用' : '已移除，停止向学生提供；原记录仍然保留')
   } catch (e) {
     failToast(e)
   } finally {
@@ -184,8 +192,8 @@ async function verify(status: 'verified' | 'failed') {
   <div>
     <PageHeader
       eyebrow="运营台"
-      title="内容审核"
-      desc="AI 生成的数学变式与语文素材在进入学生队列前逐条人工核验；素材驳回时可附备注说明理由。"
+      title="内容复核"
+      desc="生成内容默认可用，待管理员复核后保留或移除。移除会停止向学生提供内容，原记录仍然保留，不会物理删除。"
     />
 
     <div class="card p-4 md:p-5">
@@ -208,18 +216,18 @@ async function verify(status: 'verified' | 'failed') {
 
       <div class="mt-4">
         <Skeleton v-if="loading" :lines="4" />
-        <ErrorState v-else-if="loadError" desc="待审队列暂时拉取失败。" @retry="reload" />
+        <ErrorState v-else-if="loadError" :desc="useMock ? '演示模式下无法使用生成内容复核，请连接真实后端。' : '待复核内容暂时拉取失败，请重试。'" @retry="reload" />
         <EmptyState
           v-else-if="rows.length === 0"
           title="队列为空"
-          desc="当前筛选下没有待核验的内容，新 AI 内容生成后会进入这里。"
+          desc="当前筛选下没有待复核内容。新生成内容默认可用，并会进入这里等待复核。"
         />
         <AdminDataTable
           v-else
           :columns="columns"
           :rows="rows"
           :row-key="rowKey"
-          label="待审核内容列表"
+          label="待复核内容列表"
           :has-more="hasMore"
           :loading-more="loadingMore"
           @load-more="loadMore"
@@ -233,7 +241,7 @@ async function verify(status: 'verified' | 'failed') {
               >
                 {{ subjectNames[row.subject] ?? row.subject }}
               </span>
-              <span class="truncate text-sm text-ink">{{ itemTitle(row) }}</span>
+              <div class="min-w-0"><span class="block truncate text-sm text-ink">{{ itemTitle(row) }}</span><span class="mt-1 block text-xs text-ink-faint">{{ reviewLabel(row) }}</span></div>
             </div>
           </template>
           <template #cell-kind="{ row }">
@@ -254,11 +262,11 @@ async function verify(status: 'verified' | 'failed') {
       :open="reviewOpen"
       :title="reviewItem ? itemTitle(reviewItem) : '内容详情'"
       :desc="reviewItem ? itemDesc(reviewItem) : undefined"
-      @close="reviewOpen = false"
+      @close="closeReview"
     >
       <div v-if="reviewItem" class="space-y-5">
         <div class="flex flex-wrap items-center gap-2 text-2xs text-ink-faint">
-          <StatusChip tone="warn" :label="kindNames[reviewItem.kind] ?? reviewItem.kind" dot />
+          <StatusChip tone="warn" :label="reviewLabel(reviewItem)" dot />
           <span v-if="itemCreatedAt(reviewItem)">提交于 {{ formatDateTime(itemCreatedAt(reviewItem)) }}</span>
         </div>
 
@@ -283,14 +291,14 @@ async function verify(status: 'verified' | 'failed') {
           </p>
         </section>
 
-        <section v-if="reviewItem.itemType === 'material'">
-          <label class="label" :for="`review-note-${reviewItem.id}`">审核备注（可选，驳回时建议写明理由）</label>
+        <section>
+          <label class="label" :for="`review-note-${reviewItem.id}`">复核备注（可选，移除时建议写明理由）</label>
           <textarea
             :id="`review-note-${reviewItem.id}`"
             v-model="note"
             class="input"
             rows="3"
-            maxlength="300"
+            maxlength="4000"
             placeholder="如：出处有误 / 与原题考点不符"
           />
         </section>
@@ -299,18 +307,19 @@ async function verify(status: 'verified' | 'failed') {
           <button
             class="btn-brand min-h-11 flex-1"
             :disabled="verifying || rejecting"
-            @click="verify('verified')"
+            @click="verify('retain')"
           >
-            {{ verifying ? '处理中…' : '通过，对学生可见' }}
+            {{ verifying ? '处理中…' : '保留，继续可用' }}
           </button>
           <button
             class="btn-ghost min-h-11 flex-1"
             :disabled="verifying || rejecting"
-            @click="verify('failed')"
+            @click="verify('remove')"
           >
-            {{ rejecting ? '处理中…' : '驳回' }}
+            {{ rejecting ? '处理中…' : '移除' }}
           </button>
         </div>
+        <p class="text-xs leading-5 text-ink-faint">移除只会停止向学生提供此内容，原记录仍保留供追溯，不会物理删除。</p>
       </div>
     </AdminDrawer>
   </div>

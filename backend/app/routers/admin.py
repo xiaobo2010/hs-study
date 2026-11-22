@@ -8,9 +8,11 @@ import string
 from datetime import datetime, timedelta, timezone
 from importlib.metadata import PackageNotFoundError
 from pathlib import Path
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import Field
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,7 +44,7 @@ from app.models.redeem import RedeemCode, Redemption, UserPlanGrant
 from app.models.study import ContentItem
 from app.models.user import User
 from app.models.writing import WritingMaterial
-from app.services.library import lock_library_write
+from app.services.content_review import review_content, review_state
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -80,11 +82,20 @@ class PlanIn(APIModel):
 
 class VariantVerificationIn(APIModel):
     status: str
+    note: str | None = None
+    expected_version: int | None = Field(default=None, ge=1, strict=True)
 
 
 class MaterialVerificationIn(APIModel):
     status: str
     note: str | None = None
+    expected_version: int | None = Field(default=None, ge=1, strict=True)
+
+
+class ContentReviewIn(APIModel):
+    decision: Literal["retain", "remove"]
+    note: str | None = None
+    expected_version: int | None = Field(default=None, ge=1, strict=True)
 
 
 _VERIFICATION_VALUES = frozenset({"verified", "failed"})
@@ -149,6 +160,9 @@ def _variant_queue_view(row: ContentItem) -> dict:
         "explanation": row.explanation,
         "knowledgePointIds": row.knowledge_point_ids or [],
         "createdBy": row.created_by,
+        "verificationStatus": row.verification_status,
+        "version": row.version,
+        **review_state(row.verification_status),
     }
 
 
@@ -164,6 +178,8 @@ def _material_queue_view(row: WritingMaterial) -> dict:
         "source": row.source,
         "note": row.note,
         "createdAt": _iso(row.created_at),
+        "verification": row.verification,
+        **review_state(row.verification),
     }
 
 
@@ -665,7 +681,22 @@ async def list_pending_content(
     }
 
 
-@router.patch("/content/variants/{item_id}/verification")
+@router.patch("/content/{item_type}/{item_id}/review")
+async def review_content_item(
+    item_type: str,
+    item_id: int,
+    body: ContentReviewIn,
+    request: Request,
+    owner=Depends(require_owner),
+    db: AsyncSession = Depends(get_db),
+):
+    return await review_content(
+        db, request, owner, item_type, item_id, body.decision,
+        note=body.note, expected_version=body.expected_version,
+    )
+
+
+@router.patch("/content/variants/{item_id}/verification", summary="Owner manual review of a variant")
 async def verify_variant(
     item_id: int,
     body: VariantVerificationIn,
@@ -675,18 +706,15 @@ async def verify_variant(
 ):
     if body.status not in _VERIFICATION_VALUES:
         raise HTTPException(status_code=422, detail="invalid_status")
-    await lock_library_write(db)
-    row = await db.get(ContentItem, item_id)
-    if row is None:
-        raise HTTPException(status_code=404, detail="content_not_found")
-    before = {"verificationStatus": row.verification_status}
-    row.verification_status = body.status
-    record_audit(db, request, owner, "content.verify", "content_item", row.id, before=before, after={"verificationStatus": body.status})
-    await db.commit()
+    await review_content(
+        db, request, owner, "variant", item_id,
+        "retain" if body.status == "verified" else "remove",
+        note=body.note, expected_version=body.expected_version, legacy=True,
+    )
     return {"id": item_id, "verificationStatus": body.status}
 
 
-@router.patch("/content/materials/{item_id}/verification")
+@router.patch("/content/materials/{item_id}/verification", summary="Owner manual review of a material")
 async def verify_material(
     item_id: int,
     body: MaterialVerificationIn,
@@ -696,14 +724,11 @@ async def verify_material(
 ):
     if body.status not in _VERIFICATION_VALUES:
         raise HTTPException(status_code=422, detail="invalid_status")
-    row = await db.get(WritingMaterial, item_id, with_for_update=True)
-    if row is None:
-        raise HTTPException(status_code=404, detail="content_not_found")
-    before = {"verification": row.verification, "hasNote": bool(row.note)}
-    row.verification = body.status
-    row.note = body.note
-    record_audit(db, request, owner, "content.verify", "writing_material", row.id, before=before, after={"verification": body.status, "hasNote": bool(body.note)})
-    await db.commit()
+    await review_content(
+        db, request, owner, "material", item_id,
+        "retain" if body.status == "verified" else "remove",
+        note=body.note, expected_version=body.expected_version, legacy=True,
+    )
     return {"id": item_id, "verification": body.status, "note": body.note}
 
 

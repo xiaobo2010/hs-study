@@ -1,5 +1,5 @@
 import { createAbortError } from '../lib/sse'
-import type { CoachChatMessage, CoachContext, CoachStreamOptions } from '../types/coach'
+import type { CoachArtifact, CoachChatMessage, CoachContext, CoachStreamOptions } from '../types/coach'
 
 const SUBJECT_LABELS: Record<CoachContext['subject'], string> = {
   brand: '综合',
@@ -72,6 +72,38 @@ function buildReply(options: CoachStreamOptions): string {
   return lines.join('\n')
 }
 
+function buildDemoArtifact(text: string): CoachArtifact | null {
+  if (/(?:不要|不用|不必|别).{0,8}(?:画|绘制|生成|图)/.test(text)) return null
+  if (/(?:是什么|什么意思|有什么区别|怎么画|如何画)/.test(text) && !/(?:请|帮我|给我|麻烦).{0,10}(?:画|绘制|生成|做|整理)/.test(text)) return null
+  if (!/(?:请|帮|给|能否|可以|麻烦|想要|需要|我想).{0,20}(?:画|绘制|生成|做|整理)|^(?:画|绘制|生成|做|整理|plot\b)/i.test(text)) return null
+  if (/(?:画|绘制|生成|做|给|整理).{0,12}(?:脑图|思维导图)|(?:脑图|思维导图).{0,8}(?:画|绘制|生成|整理)/.test(text)) {
+    return {
+      type: 'mermaid',
+      title: '演示脑图 · 解题步骤',
+      source: 'mindmap\n  root((解题步骤 · 演示))\n    读题\n      已知条件\n      目标\n    建模\n      选择公式\n      列出关系\n    验证\n      检查计算\n      回看条件',
+    }
+  }
+  if (/(?:画|绘制|生成|做|给|整理).{0,12}流程图|流程图.{0,8}(?:画|绘制|生成|整理)/.test(text)) {
+    return {
+      type: 'mermaid',
+      title: '演示流程图 · 解题步骤',
+      source: 'flowchart LR\n A[读题与提取条件] --> B[建立数学关系]\n B --> C[计算与验证]\n C --> D[回顾方法]',
+    }
+  }
+  if (/(?:画|绘制|生成|做|给).{0,18}(?:函数.{0,4}图|图像|曲线|画图|的图|[yf]\s*(?:\(x\))?\s*=)|(?:画图|画个图|画一下|plot\b)/i.test(text)) {
+    return {
+      type: 'plot',
+      title: '演示函数图像 · y = x² 与 y = x',
+      spec: {
+        functions: [{ expression: 'x^2', label: '二次函数（固定演示）' }, { expression: 'x', label: '一次函数（固定演示）' }],
+        xRange: [-5, 5],
+        yRange: [-2, 8],
+      },
+    }
+  }
+  return null
+}
+
 function chunkReply(reply: string): string[] {
   const chunks: string[] = []
   const size = 12
@@ -85,6 +117,8 @@ export async function streamMockCoachChat(options: CoachStreamOptions): Promise<
   const signal = options.signal ?? new AbortController().signal
   const chunks = chunkReply(buildReply(options))
   await sleep(350, signal)
+  const artifact = buildDemoArtifact(lastUserText(options.messages))
+  if (artifact) options.onArtifact?.(artifact)
   for (const chunk of chunks) {
     await sleep(45, signal)
     options.onDelta(chunk)

@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, FileText, Lightbulb, LoaderCircle, PenLine, Sparkles } from 'lucide-vue-next'
+import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, FileText, ImagePlus, Lightbulb, LoaderCircle, MessageCircle, PenLine, Sparkles } from 'lucide-vue-next'
 import type { MathProblem } from '@/mock/types'
 import { ApiError } from '@/api/client'
 import { diagnoseProblem, recognizeProblem, uploadMathImage, type DiagnoseOutcome } from '@/api/math'
 import { useMock } from '@/lib/mode'
+import { useCoachStore } from '@/stores/coach'
 import MathWorkspaceHero from './MathWorkspaceHero.vue'
 
 type Stage = 'capture' | 'confirm' | 'teach'
 
 const router = useRouter()
+const coach = useCoachStore()
+const imageTypes = 'image/jpeg,image/png,image/webp'
 const stage = ref<Stage>('capture')
 const busy = ref<'image' | 'text' | 'confirm' | null>(null)
 const error = ref<ApiError | null>(null)
@@ -19,6 +22,7 @@ const contentItemId = ref<number | null>(null)
 const draft = ref('')
 const editText = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
+const cameraInput = ref<HTMLInputElement | null>(null)
 const stageHeading = ref<HTMLElement | null>(null)
 const openedCount = ref(0)
 
@@ -47,13 +51,10 @@ function saveOutcome(outcome: DiagnoseOutcome) {
   openedCount.value = 0
 }
 
-async function startCapture() {
+function startCapture(input: HTMLInputElement | null) {
   if (busy.value) return
-  if (!useMock) {
-    fileInput.value?.click()
-    return
-  }
-  await runCapture()
+  if (useMock) void runCapture()
+  else input?.click()
 }
 
 async function onFileChange(event: Event) {
@@ -134,6 +135,25 @@ function goVariant() {
   void router.push({ path: '/math/variant', query })
 }
 
+function askCoach() {
+  const current = problem.value
+  const shown = current?.levels[openedCount.value - 1]
+  if (!current || !shown) return
+  const title = current.stem.trim().replace(/\s+/g, ' ')
+  const content = `题目：${current.stem.slice(0, 1100)}\n已展开的讲解（${shown.title}）：${shown.content.slice(0, 760)}`
+  const prompt = openedCount.value < current.levels.length
+    ? '请换一种方式讲清刚展开的这一步，再给我一个思考方向，先别给完整解法。'
+    : '请帮我复盘这道题，讲清最容易卡住的一步，再问我一个小问题检查理解。'
+  const id = contentItemId.value
+  void coach.openWithContext({
+    subject: 'math',
+    title: `解题 · ${title.length > 34 ? `${title.slice(0, 34)}…` : title}${id === null ? '' : ` (#${id})`}`,
+    source: '/math/diagnose',
+    content,
+    ref: id === null ? undefined : { kind: 'problem', id },
+  }, `${prompt}\n\n${content}`)
+}
+
 async function openLevel(index: number) {
   if (index !== openedCount.value) return
   openedCount.value = index + 1
@@ -189,7 +209,10 @@ async function openLevel(index: number) {
         </section>
 
         <section class="card min-w-0 p-4 sm:p-6" :class="useMock ? 'lg:col-span-2' : ''" aria-labelledby="diagnose-image-title">
-          <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" @change="onFileChange" />
+          <template v-if="!useMock">
+            <input ref="fileInput" type="file" :accept="imageTypes" hidden :disabled="busy !== null" @change="onFileChange" />
+            <input ref="cameraInput" type="file" :accept="imageTypes" capture="environment" hidden :disabled="busy !== null" @change="onFileChange" />
+          </template>
           <div class="flex h-full flex-col items-start justify-center rounded-xl sm:border sm:border-dashed sm:border-math/30 sm:bg-math/[0.035] sm:p-5" :class="useMock ? 'sm:items-center sm:text-center' : ''">
             <div class="flex items-start gap-3 sm:flex-col" :class="useMock ? 'sm:items-center' : ''">
               <span class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-math/10 text-math" aria-hidden="true"><Camera class="h-5 w-5" /></span>
@@ -199,10 +222,18 @@ async function openLevel(index: number) {
                 <p class="mt-1 text-sm leading-6 text-ink-soft">{{ useMock ? '体验一道导数恒成立题的题面校对与分层讲解。' : '支持 JPG、PNG、WebP，可校对识别结果。' }}</p>
               </div>
             </div>
-            <button type="button" class="btn-ghost mt-3 h-11 w-full sm:mt-4 sm:w-auto" :disabled="busy !== null" @click="startCapture">
+            <button v-if="useMock" type="button" class="btn-ghost mt-3 h-11 w-full sm:mt-4 sm:w-auto" :disabled="busy !== null" @click="startCapture(null)">
               <Camera class="h-4 w-4" aria-hidden="true" />
-              {{ busy === 'image' ? '正在识别…' : useMock ? '模拟拍照识别' : '选择题目图片' }}
+              {{ busy === 'image' ? '正在识别…' : '模拟拍照识别' }}
             </button>
+            <div v-else class="mt-3 flex w-full flex-wrap gap-2 sm:mt-4 sm:w-auto">
+              <button type="button" class="btn-ghost h-11 flex-1 whitespace-nowrap px-3 sm:flex-none" :disabled="busy !== null" @click="startCapture(cameraInput)">
+                <Camera class="h-4 w-4" aria-hidden="true" />拍照
+              </button>
+              <button type="button" class="btn-ghost h-11 flex-1 whitespace-nowrap px-3 sm:flex-none" :disabled="busy !== null" @click="startCapture(fileInput)">
+                <ImagePlus class="h-4 w-4" aria-hidden="true" />选择题目图片
+              </button>
+            </div>
           </div>
         </section>
       </div>
@@ -272,11 +303,16 @@ async function openLevel(index: number) {
             <p v-show="index < openedCount" :id="`diagnose-level-${index}`" tabindex="-1" class="mt-3 scroll-mt-16 whitespace-pre-wrap break-words text-[15px] leading-8 text-ink-soft">{{ level.content }}</p>
           </li>
         </ol>
-        <div v-if="openedCount >= problem.levels.length" class="mt-5 border-t border-line pt-4">
-          <p v-if="problem.finalQuestion" class="whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-soft">{{ problem.finalQuestion }}</p>
-          <button type="button" class="btn-ink mt-3 h-11 w-full sm:w-auto" @click="goVariant">
-            去变式训练<ArrowRight class="h-4 w-4" aria-hidden="true" />
-          </button>
+        <div v-if="openedCount || !problem.levels.length" class="mt-5 border-t border-line pt-4">
+          <p v-if="openedCount >= problem.levels.length && problem.finalQuestion" class="mb-3 whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-soft">{{ problem.finalQuestion }}</p>
+          <div class="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+            <button v-if="openedCount >= problem.levels.length" type="button" class="btn-ink h-11" @click="goVariant">
+              去变式训练<ArrowRight class="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button v-if="openedCount" type="button" class="btn-ghost h-11" @click="askCoach">
+              <MessageCircle class="h-4 w-4" aria-hidden="true" />问本题教练
+            </button>
+          </div>
         </div>
       </section>
     </div>

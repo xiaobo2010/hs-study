@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowDown, Copy, RefreshCw } from 'lucide-vue-next'
 import { ChatMessage, TypingIndicator } from 'xiaobo-ui'
 import type { CoachMessage } from '@/stores/coach'
 import { formatClock, shortRequestId } from './context'
+import CoachArtifactView from './CoachArtifact.vue'
 
 const props = defineProps<{
   conversationId: string | null
@@ -21,6 +22,7 @@ const atBottom = ref(true)
 const copiedId = ref<string | null>(null)
 const copyFailedId = ref<string | null>(null)
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
+let disposed = false
 
 const visible = () => props.messages.slice(-visibleCount.value)
 const hasEarlier = () => props.messages.length > visibleCount.value
@@ -68,6 +70,7 @@ async function copyMessage(m: CoachMessage) {
   } catch {
     ok = false
   }
+  if (disposed) return
   copiedId.value = ok ? m.id : null
   copyFailedId.value = ok ? null : m.id
   if (copiedTimer) clearTimeout(copiedTimer)
@@ -80,6 +83,11 @@ async function copyMessage(m: CoachMessage) {
 onMounted(async () => {
   await nextTick()
   scrollToBottom('auto')
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  if (copiedTimer) clearTimeout(copiedTimer)
 })
 
 watch(
@@ -105,7 +113,7 @@ watch(
 )
 
 watch(
-  () => props.messages[props.messages.length - 1]?.content,
+  () => [props.messages[props.messages.length - 1]?.content, props.messages[props.messages.length - 1]?.artifacts?.length],
   async () => {
     if (!atBottom.value) return
     await nextTick()
@@ -120,7 +128,7 @@ watch(
     role="log"
     aria-label="教练对话"
     aria-live="off"
-    class="h-full overflow-y-auto overscroll-contain px-1 pb-4 md:px-2"
+    class="h-full min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain px-1 pb-4 md:px-2"
     @scroll.passive="onScroll"
   >
     <div v-if="hasEarlier()" class="flex justify-center py-2">
@@ -141,6 +149,7 @@ watch(
           :error-code="m.errorCode"
           :time="formatClock(m.createdAt)"
         >
+          <CoachArtifactView v-for="(artifact, index) in m.artifacts" :key="index" :artifact="artifact" />
           <template v-if="m.status === 'error' || m.status === 'aborted'" #actions>
             <button
               class="btn-ghost h-10 px-3 text-xs"

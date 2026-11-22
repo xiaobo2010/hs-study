@@ -7,7 +7,7 @@ import type { PlanKey, RedeemGrants } from '@/types/admin'
 import { redeemCode, fetchSponsorStatus, type RedeemGranted, type SponsorStatus } from '@/api/sponsor'
 import { useAuthStore } from '@/stores/auth'
 import { useMock } from '@/lib/mode'
-import { PageHeader } from 'xiaobo-ui'
+import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import { accountPlanBadgeClass, accountPlanLabel, formatDate } from './plan'
 
 const auth = useAuthStore()
@@ -123,11 +123,13 @@ onMounted(async () => {
 
 <template>
   <div>
-    <PageHeader
+    <StudyWorkspaceHeader
+      class="mb-5"
       eyebrow="我的 · 账户"
       title="兑换码"
-      desc="输入 STAIRS- 开头的兑换码，兑换 AF 额度或档位权益。"
-      accent="brand"
+      description="输入 STAIRS- 开头的兑换码，兑换 AF 额度或档位权益。"
+      back-to="/account/plans"
+      back-label="返回账户与套餐"
     />
 
     <div class="card p-5 md:p-6">

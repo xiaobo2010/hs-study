@@ -125,14 +125,29 @@ def _looks_like_sse(chunk: bytes) -> bool:
     return head.startswith(("data:", ":", "event:", "id:", "retry:"))
 
 
-async def _validate_payload(db: AsyncSession, payload: Any) -> dict[str, Any]:
+async def _validate_payload(
+    db: AsyncSession, payload: Any, *, allow_tools: bool = False
+) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise GatewayError("AI_BAD_REQUEST", "body must be a JSON object")
-    if payload.get("tools") or payload.get("tool_choice"):
-        raise GatewayError("AI_TOOLS_UNSUPPORTED", "tool calling is not supported yet")
+    tool_fields = {"tools", "tool_choice", "functions", "function_call", "parallel_tool_calls"}
+    if tool_fields.intersection(payload):
+        if not allow_tools or {"functions", "function_call"}.intersection(payload):
+            raise GatewayError("AI_TOOLS_UNSUPPORTED", "tool calling is restricted to Coach")
+        from app.services.coach_tools import valid_tool_payload
+
+        if not valid_tool_payload(payload):
+            raise GatewayError("AI_TOOLS_UNSUPPORTED", "tools must match the Coach allowlist")
     messages = payload.get("messages")
     if not isinstance(messages, list) or not messages:
         raise GatewayError("AI_BAD_REQUEST", "messages must be a non-empty list")
+    if not allow_tools and any(
+        isinstance(message, dict) and (
+            message.get("role") in {"tool", "function"}
+            or "tool_calls" in message or "function_call" in message
+        ) for message in messages
+    ):
+        raise GatewayError("AI_TOOLS_UNSUPPORTED", "tool messages are restricted to Coach")
     settings = ai_settings()
     model = payload.get("model") or settings.default_model
     if not await registry.model_allowed(db, model):
@@ -166,11 +181,12 @@ async def _blocking_with_billing(
 
 
 async def handle_chat(
-    db: AsyncSession, principal: Principal, payload: Any, request_id: str
+    db: AsyncSession, principal: Principal, payload: Any, request_id: str,
+    *, allow_tools: bool = False,
 ) -> Response:
     started = time.monotonic()
     try:
-        clean = await _validate_payload(db, payload)
+        clean = await _validate_payload(db, payload, allow_tools=allow_tools)
     except GatewayError as exc:
         return error_response(exc, request_id)
     if not await billing.rate_limited(
@@ -239,6 +255,19 @@ async def handle_chat(
         stream_iter = None
     except UpstreamError as exc:
         _release()
+        rejection = str(meta.get("error_body") or b"").lower()
+        unsupported = exc.code == "AI_TOOLS_UNSUPPORTED" or (
+            clean.get("tools") and "tool" in rejection and any(
+                marker in rejection for marker in ("not support", "unsupported", "not allowed", "unknown parameter", "unrecognized")
+            )
+        )
+        if clean.get("tools") and unsupported:
+            exc = UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
+            await billing.settle(
+                db, principal, request_id, model=model, status="error", error_code=exc.code,
+                started=started, prompt_chars=estimated_prompt_chars,
+            )
+            return error_response(exc, request_id)
         try:
             response = await _blocking_with_billing(
                 db, principal, blocking_payload, request_id, started

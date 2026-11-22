@@ -1,404 +1,244 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { ArrowRight, Check, Eye, RefreshCw, ShieldCheck, Sparkles } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
-import {
-  AlertTriangle,
-  Check,
-  ChevronRight,
-  CircleCheck,
-  CircleX,
-  Eye,
-  Lightbulb,
-  NotebookPen,
-  RefreshCw,
-  ShieldCheck,
-  Sparkles,
-} from 'lucide-vue-next'
-import type { VariantItem, VariantKind } from '@/mock/types'
+import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
+import OcrInput from '@/components/OcrInput.vue'
 import { ApiError } from '@/api/client'
-import {
-  attemptVariant,
-  fetchVariants,
-  fetchMathVariants,
-  generateVariant,
-  type MathVariant,
-  type VariantAttemptResult,
-} from '@/api/math'
+import { attemptVariant, fetchMathVariants, fetchVariants, generateVariant, type MathVariant, type VariantAttemptResult } from '@/api/math'
 import { useMock } from '@/lib/mode'
-import { PageHeader } from 'xiaobo-ui'
+import type { VariantItem, VariantKind } from '@/mock/types'
+import { useCoachStore } from '@/stores/coach'
+import { questionCoachDraft } from '@/views/questionCoachDraft'
 
 const route = useRoute()
+const coach = useCoachStore()
+const mocks = ref<VariantItem[]>([])
+const variants = ref<MathVariant[]>([])
 const loading = ref(true)
-const loadError = ref<ApiError | null>(null)
-
-const mockVariants = ref<VariantItem[]>([])
-const activeKind = ref<VariantKind>('isomorphic')
-const hintOpen = ref<VariantKind | null>(null)
-
-const realVariants = ref<MathVariant[]>([])
-const activeVariantId = ref<string | null>(null)
-const realHintOpen = ref(false)
 const generating = ref(false)
-const generateError = ref<ApiError | null>(null)
-
-const answerOpen = ref(false)
-const answerText = ref('')
 const submitting = ref(false)
-const attemptError = ref<ApiError | null>(null)
-const attemptResult = ref<VariantAttemptResult | null>(null)
-const answeredVariantIds = ref(new Set<string>())
-
+const loadError = ref('')
+const generateError = ref('')
+const generateNote = ref('')
+const attemptError = ref('')
+const answers = ref<Record<string, string>>({})
+const hints = ref<Record<string, boolean>>({})
+const results = ref<Record<string, VariantAttemptResult>>({})
+const completed = ref(new Set<string>())
 const sourceItemId = computed(() => {
   const raw = Array.isArray(route.query.source) ? route.query.source[0] : route.query.source
-  const n = typeof raw === 'string' ? Number(raw) : Number.NaN
-  return Number.isFinite(n) && n > 0 ? n : null
+  const id = typeof raw === 'string' ? Number(raw) : NaN
+  return Number.isSafeInteger(id) && id > 0 ? id : null
 })
-
-const currentMock = computed(() => mockVariants.value.find((v) => v.id === activeKind.value))
-const currentReal = computed(
-  () => realVariants.value.find((v) => v.id === activeVariantId.value) ?? null,
-)
-
-const kinds: { key: VariantKind; title: string; desc: string }[] = [
-  { key: 'isomorphic', title: '同构变式', desc: '换壳不换骨，检验方法迁移' },
-  { key: 'condition', title: '条件变式', desc: '条件一换，结论跟着变' },
-  { key: 'reverse', title: '逆向变式', desc: '恒成立反过来是存在性' },
-]
-
-const descText = useMock
-  ? '同源错题的三个方向：同构、条件、逆向，做会一道，通一片。'
-  : 'AI 基于拍题诊断的题目生成同源变式，做会一道，通一片。'
-
-function toApiError(error: unknown, code: string, message: string): ApiError {
-  return error instanceof ApiError ? error : new ApiError(code, message, 0)
+const selectedId = computed(() => typeof route.query.variant === 'string' ? route.query.variant : '')
+const items = computed(() => useMock ? mocks.value : variants.value)
+const current = computed(() => items.value.find((item) => item.id === selectedId.value))
+const result = computed(() => results.value[selectedId.value])
+const listPath = computed(() => ({ path: '/math/variant', query: sourceItemId.value === null ? {} : { source: String(sourceItemId.value) } }))
+const descriptions: Record<VariantKind, string> = {
+  isomorphic: '换一层题面，试试原来的方法。',
+  condition: '条件变了，判断哪里需要重新推导。',
+  reverse: '把恒成立改为存在性，辨清结论的方向。',
 }
 
-function resetAnswerState() {
-  answerOpen.value = false
-  answerText.value = ''
-  attemptError.value = null
-  attemptResult.value = null
+let loadSequence = 0
+let scope = 0
+let attemptSequence = 0
+onBeforeUnmount(() => { scope++; loadSequence++; attemptSequence++ })
+
+function message(error: unknown, fallback: string) {
+  return error instanceof ApiError ? error.message : fallback
 }
 
-function formatReviewAt(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  const now = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const date = `${d.getFullYear() === now.getFullYear() ? '' : `${d.getFullYear()}/`}${d.getMonth() + 1}/${d.getDate()}`
-  return `${date} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
-const attemptSummary = computed(() => {
-  const result = attemptResult.value
-  if (!result) return ''
-  const parts: string[] = []
-  if (result.mastery !== null) parts.push(`掌握度 Lv.${result.mastery}`)
-  if (result.nextReviewAt) parts.push(`下次复习 ${formatReviewAt(result.nextReviewAt)}`)
-  else parts.push(result.correct ? '无需排期复习' : '暂无复习排期')
-  return parts.join(' · ')
-})
-
-async function reloadReal() {
-  loadError.value = null
+async function reload() {
+  const sequence = ++loadSequence
+  const source = sourceItemId.value
+  loading.value = true
+  loadError.value = ''
   try {
-    const items = await fetchMathVariants(sourceItemId.value ?? undefined)
-    realVariants.value = items
-    if (!items.some((v) => v.id === activeVariantId.value)) {
-      activeVariantId.value = items[0]?.id ?? null
+    if (useMock) {
+      const items = await fetchVariants()
+      if (sequence === loadSequence) mocks.value = items
+    } else {
+      const items = await fetchMathVariants(source ?? undefined)
+      if (sequence === loadSequence) variants.value = items
     }
-    realHintOpen.value = false
-    resetAnswerState()
   } catch (error) {
-    loadError.value = toApiError(error, 'variants_load_failed', '变式加载失败')
+    if (sequence === loadSequence) loadError.value = message(error, '变式加载失败，请重试。')
+  } finally {
+    if (sequence === loadSequence) loading.value = false
   }
 }
 
-onMounted(async () => {
-  if (useMock) {
-    mockVariants.value = await fetchVariants()
-  } else {
-    await reloadReal()
-  }
-  loading.value = false
-})
+watch(sourceItemId, () => {
+  scope++
+  attemptSequence++
+  submitting.value = false
+  attemptError.value = ''
+  generating.value = false
+  generateError.value = ''
+  generateNote.value = ''
+  variants.value = []
+  void reload()
+}, { immediate: true, flush: 'sync' })
 
-function selectVariant(id: string) {
-  activeVariantId.value = id
-  realHintOpen.value = false
-  resetAnswerState()
+watch(selectedId, () => {
+  attemptSequence++
+  submitting.value = false
+  attemptError.value = ''
+}, { flush: 'sync' })
+
+async function onGenerate() {
+  const source = sourceItemId.value
+  if (source === null || generating.value || submitting.value || loading.value) return
+  const requestScope = scope
+  generating.value = true
+  generateError.value = ''
+  generateNote.value = ''
+  try {
+    await generateVariant(source)
+    if (requestScope !== scope) return
+    await reload()
+    if (requestScope === scope && !loadError.value) generateNote.value = '变式列表已更新。'
+  } catch (error) {
+    if (requestScope === scope) generateError.value = message(error, '变式生成失败，请重试。')
+  } finally {
+    if (requestScope === scope) generating.value = false
+  }
 }
 
 async function onAttempt() {
-  const variant = currentReal.value
-  const answer = answerText.value.trim()
-  if (variant === null || !answer || submitting.value || generating.value) return
-  const itemId = Number(variant.id)
-  if (!Number.isInteger(itemId) || itemId <= 0) {
-    attemptError.value = new ApiError('variant_id_invalid', '变式题 ID 无法用于作答判分', 0)
+  const item = current.value
+  const answer = item ? answers.value[item.id]?.trim() : ''
+  if (!item || !answer || submitting.value || generating.value || result.value) return
+  const itemId = useMock ? mocks.value.indexOf(item as VariantItem) + 1 : Number(item.id)
+  if (!Number.isSafeInteger(itemId) || itemId <= 0) {
+    attemptError.value = '题目暂时无法判分，请重选一道变式。'
     return
   }
+  const sequence = ++attemptSequence
+  const requestScope = scope
   submitting.value = true
-  attemptError.value = null
+  attemptError.value = ''
   try {
-    const result = await attemptVariant(itemId, {
-      answer,
-      hintUsed: realHintOpen.value,
-    })
-    attemptResult.value = result
-    answerOpen.value = false
-    if (result.correct) answeredVariantIds.value.add(variant.id)
+    const out = await attemptVariant(itemId, { answer, hintUsed: !!hints.value[item.id] })
+    if (sequence !== attemptSequence || requestScope !== scope) return
+    results.value[item.id] = out
+    if (out.correct) completed.value.add(item.id)
   } catch (error) {
-    attemptError.value = toApiError(error, 'variant_attempt_failed', '作答判分失败')
+    if (sequence === attemptSequence && requestScope === scope) attemptError.value = message(error, '作答判分失败，请重试。')
   } finally {
-    submitting.value = false
+    if (sequence === attemptSequence && requestScope === scope) submitting.value = false
   }
 }
 
-function retryAttempt() {
-  attemptResult.value = null
-  answerOpen.value = true
+function appendAnswer(id: string, text: string) {
+  if (selectedId.value !== id || submitting.value || results.value[id]) return
+  answers.value[id] = [answers.value[id], text].filter(Boolean).join('\n')
 }
 
-async function onGenerate() {
-  if (sourceItemId.value === null || generating.value) return
-  generating.value = true
-  generateError.value = null
-  try {
-    await generateVariant(sourceItemId.value)
-    await reloadReal()
-  } catch (error) {
-    generateError.value = toApiError(error, 'variant_generate_failed', '变式生成失败')
-  } finally {
-    generating.value = false
-  }
+function askCoach() {
+  const item = current.value
+  if (!item) return
+  const content = `题目：${item.stem}\n我的作答：${answers.value[item.id]?.trim() || '尚未作答'}`
+  void coach.openWithContext({ subject: 'math', title: `变式训练 · ${item.label} · ${item.id}`, source: route.fullPath, content },
+    questionCoachDraft('请引导我解决这道变式，先给一个可以尝试的步骤。', content))
 }
+
+const attemptSummary = computed(() => {
+  if (!result.value) return ''
+  const parts: string[] = []
+  if (result.value.mastery !== null) parts.push(`掌握度 Lv.${result.value.mastery}`)
+  const next = result.value.nextReviewAt
+  if (next) {
+    const date = new Date(next)
+    parts.push(`下次复习 ${Number.isNaN(date.getTime()) ? next : date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`)
+  } else {
+    parts.push(result.value.correct ? '无需排期复习' : '暂无复习排期')
+  }
+  return parts.join(' · ')
+})
 </script>
 
 <template>
-  <div>
-    <PageHeader
+  <div class="mx-auto max-w-[960px] space-y-5 pb-7">
+    <StudyWorkspaceHeader
       eyebrow="数学 · 变式训练"
-      title="变式训练"
-      :desc="descText"
-      accent="math"
-    />
+      :title="current?.label ?? '变式训练'"
+      :description="selectedId ? '先独立推导，遇到卡点再看提示，完成后用最终答案判分。' : '从同源题出发，练习把已经学过的方法迁移到新条件。'"
+      subject="math"
+      artwork="/workspace-art/diagnose.webp"
+      :back-to="selectedId ? listPath : '/math/diagnose'"
+      :back-label="selectedId ? '返回变式列表' : '回到解题'"
+    >
+      <button v-if="current && !loading && !loadError" type="button" class="btn-ghost mt-2 min-h-11" @click="askCoach"><Sparkles class="h-4 w-4" />请教这一题</button>
+      <button v-else-if="!useMock && sourceItemId !== null" type="button" class="btn-brand mt-2 min-h-11" :disabled="generating || loading" @click="onGenerate">
+        {{ generating ? '生成中…' : '生成新变式' }}
+      </button>
+    </StudyWorkspaceHeader>
 
-    <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint">正在加载变式…</div>
+    <p v-if="generateError" class="mb-4 text-sm text-danger" role="alert">{{ generateError }}</p>
+    <p v-if="generateNote" class="mb-4 text-sm text-success" role="status">{{ generateNote }}</p>
+    <p v-if="loading" class="card p-7 text-sm text-ink-soft" role="status">正在加载变式…</p>
+    <div v-else-if="loadError" class="card p-6" role="alert">
+      <p class="text-sm text-danger">{{ loadError }}</p>
+      <button type="button" class="btn-ghost mt-3 min-h-11" @click="reload"><RefreshCw class="h-4 w-4" />重新加载</button>
+    </div>
 
-    <template v-else-if="useMock">
-      <div class="card mb-4 flex items-center gap-3 bg-math/[0.03] p-4">
-        <Lightbulb class="h-4 w-4 shrink-0 text-math" />
-        <p class="text-[15px] leading-7 text-ink-soft">
-          源自错题：f(x) = ln x − ax + 1 的恒成立问题。三道变式分别检验方法迁移、条件转换与逆向思维。
-        </p>
+    <section v-else-if="current" :key="current.id" class="card p-5 sm:p-8" aria-label="变式作答">
+      <div class="mb-4 flex flex-wrap gap-x-4 gap-y-2 text-sm text-ink-soft">
+        <span v-if="'sourceItemId' in current && current.sourceItemId !== null">来源题目 #{{ current.sourceItemId }}</span>
+        <span v-if="'verificationStatus' in current" class="inline-flex items-center gap-1.5"><ShieldCheck class="h-4 w-4" />{{ current.verificationStatus === 'verified' ? '已校验' : '待校验' }}</span>
+        <span v-if="completed.has(current.id)" class="inline-flex items-center gap-1.5 text-success"><Check class="h-4 w-4" />已完成</span>
       </div>
-
-      <div class="grid gap-2.5 sm:grid-cols-3">
-        <button
-          v-for="k in kinds"
-          :key="k.key"
-            class="card p-3.5 text-left transition-colors"
-            :class="activeKind === k.key ? 'border-math/40' : 'hover:border-math/25'"
-            :aria-pressed="activeKind === k.key"
-          @click="activeKind = k.key; hintOpen = null"
-        >
-          <p class="text-sm font-medium" :class="activeKind === k.key ? 'text-math' : 'text-ink'">{{ k.title }}</p>
-          <p class="mt-0.5 text-xs text-ink-faint">{{ k.desc }}</p>
-        </button>
+      <h2 class="sr-only">题目</h2>
+      <p class="mt-3 max-w-[65ch] whitespace-pre-wrap break-words text-lg leading-8 text-ink">{{ current.stem }}</p>
+      <div v-if="hints[current.id]" class="mt-5 rounded-xl bg-sand/35 p-4">
+        <p class="text-sm font-medium text-ink">解题提示</p>
+        <p class="mt-1 whitespace-pre-wrap break-words text-sm leading-7 text-ink-soft">{{ current.hint }}</p>
       </div>
+      <button v-else-if="current.hint" type="button" class="btn-ghost mt-3 min-h-11" :disabled="submitting" @click="hints[current.id] = true"><Eye class="h-4 w-4" />看提示</button>
 
-      <div v-if="currentMock" class="card mt-4 overflow-hidden">
-        <div class="h-1 bg-math" />
-        <div class="p-5 md:p-6">
-          <span class="chip bg-math/[0.06] text-math">{{ currentMock.label }}</span>
-          <p class="mt-3 text-[18px] leading-8 text-ink">{{ currentMock.stem }}</p>
+      <form v-if="!result" class="mt-6 space-y-3 border-t border-line pt-5" @submit.prevent="onAttempt">
+        <label class="block text-sm font-medium text-ink" for="variant-answer">你的最终答案</label>
+        <textarea id="variant-answer" v-model="answers[current.id]" class="input min-h-28 resize-y text-base" rows="3" placeholder="例如 a ≥ 1 或 [1, +∞)" :disabled="submitting" />
+        <OcrInput :key="current.id" :disabled="submitting" @recognized="appendAnswer(current.id, $event)" />
+        <p class="text-sm leading-6 text-ink-soft">图片识别文字会追加到作答，请校对符号和区间端点。{{ hints[current.id] ? ' 本次提交会记录已使用提示。' : '' }}</p>
+        <p v-if="attemptError" class="text-sm text-danger" role="alert">{{ attemptError }}</p>
+        <button type="submit" class="btn-brand min-h-11 w-full sm:w-auto" :disabled="submitting || generating || !answers[current.id]?.trim()">{{ submitting ? '判分中…' : '提交作答' }}</button>
+      </form>
 
-          <div v-if="hintOpen === currentMock.id" class="mt-4 rounded-xl border-l-2 border-math bg-math/[0.03] p-3.5">
-            <p class="text-xs font-medium text-math">提示</p>
-            <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ currentMock.hint }}</p>
-          </div>
-          <button v-else class="btn-ghost mt-4" @click="hintOpen = currentMock.id">
-            <Eye class="h-4 w-4" />看提示
-          </button>
-
-          <div class="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
-            <button class="btn-ink" @click="$router.push('/math/diagnose')">
-                回到解题<ChevronRight class="h-4 w-4" />
-            </button>
-            <button class="btn-ghost" @click="$router.push('/math/mistakes')">
-              <NotebookPen class="h-4 w-4" />做对了，去错题本销账
-            </button>
-          </div>
-        </div>
+      <section v-else class="mt-6 space-y-2 border-t border-line pt-5" aria-live="polite">
+        <h2 class="font-display text-xl font-medium" :class="result.correct ? 'text-success' : 'text-danger'">{{ result.correct ? '回答正确' : '回答有误' }}</h2>
+        <p class="text-sm text-ink-soft">{{ attemptSummary }}</p>
+        <p v-if="result.analysis" class="whitespace-pre-wrap break-words text-[15px] leading-7 text-ink">{{ result.analysis }}</p>
+        <button v-if="!result.correct" type="button" class="btn-brand min-h-11 w-full sm:w-auto" @click="delete results[selectedId]"><RefreshCw class="h-4 w-4" />再试一次</button>
+      </section>
+      <div class="mt-5 flex flex-wrap items-center gap-2">
+        <RouterLink to="/math/mistakes" class="btn-ghost min-h-11">去错题本</RouterLink>
+        <RouterLink v-if="useMock || sourceItemId !== null" to="/math/diagnose" class="btn-ghost min-h-11">回到解题</RouterLink>
       </div>
-    </template>
+    </section>
 
-    <template v-else>
-      <div
-        v-if="loadError"
-        class="card mb-4 rounded-xl border-l-2 border-danger bg-danger/[0.04] p-3.5"
-        role="alert"
-      >
-        <div class="flex items-center gap-1.5">
-          <AlertTriangle class="h-4 w-4 text-danger" />
-          <p class="text-xs font-medium text-danger">{{ loadError.code }}</p>
-        </div>
-        <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ loadError.message }}</p>
-        <button type="button" class="btn-ghost mt-3" @click="reloadReal"><RefreshCw class="h-4 w-4" />重新加载</button>
+    <section v-else class="space-y-4" aria-label="变式列表">
+      <p v-if="selectedId" class="text-sm text-ink-soft" role="status">这道变式不在当前列表中，可以从下方重新选择。</p>
+      <p v-if="useMock" class="max-w-[65ch] text-sm leading-7 text-ink-soft">源题为 f(x) = ln x − ax + 1 的恒成立问题。三道变式分别练习方法迁移、条件转换和逆向思考。</p>
+      <p v-else-if="sourceItemId !== null" class="text-sm text-ink-soft">来自解题诊断 · 来源题目 #{{ sourceItemId }}</p>
+      <ul v-if="items.length" class="divide-y divide-line border-y border-line">
+        <li v-for="item in items" :key="item.id">
+          <RouterLink :to="{ ...listPath, query: { ...listPath.query, variant: item.id } }" class="group grid min-h-20 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-lg px-3 py-4 transition-colors hover:bg-sand/35 sm:px-5">
+            <span class="min-w-0">
+              <span class="flex flex-wrap items-center gap-3 font-display text-xl text-ink">{{ item.label }}<Check v-if="completed.has(item.id)" class="h-4 w-4 text-success" aria-label="已完成" /></span>
+              <span class="mt-1 line-clamp-2 break-words text-sm leading-6 text-ink-soft">{{ useMock ? descriptions[item.id as VariantKind] : item.stem }}</span>
+            </span>
+            <ArrowRight class="h-4 w-4 text-ink-soft" aria-hidden="true" />
+          </RouterLink>
+        </li>
+      </ul>
+      <div v-else class="card p-6 text-sm leading-7 text-ink-soft">
+        {{ sourceItemId === null ? '还没有变式题。完成一道解题诊断后，可用它的题面生成变式。' : '这道题还没有变式，可以用上方「生成新变式」创建。' }}
       </div>
-
-      <div v-else class="card mb-4 flex flex-wrap items-center justify-between gap-3 bg-math/[0.03] p-4">
-        <div class="flex min-w-0 items-center gap-3">
-          <Lightbulb class="h-4 w-4 shrink-0 text-math" />
-          <p class="text-[15px] leading-7 text-ink-soft">
-            {{ sourceItemId === null ? '全部 AI 变式' : '基于刚才的解题诊断，练习把方法用到新题上。' }}
-          </p>
-        </div>
-        <RouterLink v-if="sourceItemId === null" to="/math/diagnose" class="btn-ghost h-10">
-          去解题<ChevronRight class="h-4 w-4" />
-        </RouterLink>
-        <button
-          v-else
-          class="btn-ink h-10 shrink-0"
-          :disabled="generating || submitting"
-          @click="onGenerate"
-        >
-          <Sparkles class="h-4 w-4" />
-          {{ generating ? '生成中…（约几十秒）' : '生成新变式' }}
-        </button>
-      </div>
-
-      <div
-        v-if="generateError"
-        class="card mb-4 rounded-xl border-l-2 border-danger bg-danger/[0.04] p-3.5"
-      >
-        <div class="flex items-center gap-1.5">
-          <AlertTriangle class="h-4 w-4 text-danger" />
-          <p class="text-xs font-medium text-danger">{{ generateError.code }}</p>
-        </div>
-        <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ generateError.message }}</p>
-      </div>
-
-      <div v-if="!loadError && realVariants.length === 0" class="card grid place-items-center p-10 text-center">
-        <NotebookPen class="h-8 w-8 text-ink-faint/60" />
-        <p class="mt-3 text-sm text-ink-soft">{{ sourceItemId === null ? '还没有变式题。先完成一道解题，再用它的题面生成变式。' : '这道题还没有变式，点击上方「生成新变式」试试。' }}</p>
-      </div>
-
-      <template v-else-if="!loadError">
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="v in realVariants"
-            :key="v.id"
-            class="chip border"
-            :class="activeVariantId === v.id ? 'border-math/40 bg-math/[0.06] text-math' : 'border-line text-ink-faint hover:text-ink'"
-            :aria-pressed="activeVariantId === v.id"
-            :disabled="submitting || generating"
-            @click="selectVariant(v.id)"
-          >
-            <Check v-if="answeredVariantIds.has(v.id)" class="h-3.5 w-3.5 text-success" />
-            {{ v.label }}
-          </button>
-        </div>
-
-        <div v-if="currentReal" class="card mt-4 overflow-hidden">
-          <div class="h-1 bg-math" />
-          <div class="p-5 md:p-6">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="chip bg-math/[0.06] text-math">{{ currentReal.label }}</span>
-              <span v-if="currentReal.verificationStatus === 'verified'" class="chip bg-success/10 text-success">
-                <ShieldCheck class="h-3.5 w-3.5" />已校验
-              </span>
-              <span v-else class="chip border border-line text-ink-faint">待校验</span>
-              <span v-if="answeredVariantIds.has(currentReal.id)" class="chip bg-success/10 text-success">
-                <Check class="h-3.5 w-3.5" />已完成
-              </span>
-            </div>
-            <p class="mt-3 text-[18px] leading-8 text-ink">{{ currentReal.stem }}</p>
-
-            <div v-if="realHintOpen" class="mt-4 rounded-xl border-l-2 border-math bg-math/[0.03] p-3.5">
-              <p class="text-xs font-medium text-math">提示</p>
-              <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ currentReal.hint }}</p>
-            </div>
-            <button v-else class="btn-ghost mt-4" @click="realHintOpen = true">
-              <Eye class="h-4 w-4" />看提示
-            </button>
-
-            <div class="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
-              <button
-                v-if="!answerOpen && !attemptResult"
-                class="btn-ink"
-                :disabled="generating"
-                @click="answerOpen = true"
-              >
-                <NotebookPen class="h-4 w-4" />作答判分
-              </button>
-              <button class="btn-ghost" @click="$router.push('/math/mistakes')">
-                <RefreshCw class="h-4 w-4" />去错题本
-              </button>
-              <RouterLink v-if="sourceItemId !== null" to="/math/diagnose" class="btn-ghost">回到解题</RouterLink>
-            </div>
-
-            <form v-if="answerOpen" class="mt-4 rounded-xl border border-line p-3.5" @submit.prevent="onAttempt">
-              <label class="label" for="variant-answer">你的作答</label>
-              <input
-                id="variant-answer"
-                v-model="answerText"
-                class="input"
-                placeholder="输入最终答案，如 a ≥ 1 或 [1, +∞)"
-                :disabled="submitting || generating"
-              />
-              <p v-if="realHintOpen" class="mt-1.5 text-xs text-ink-faint">
-                已看过提示，本次提交将标记为「用过提示」。
-              </p>
-              <div class="mt-2.5 flex flex-wrap gap-2">
-                <button
-                  type="submit"
-                  class="btn-ink"
-                  :disabled="submitting || generating || answerText.trim() === ''"
-                >
-                  <NotebookPen class="h-4 w-4" />{{ submitting ? '判分中…' : '提交作答' }}
-                </button>
-                <button type="button" class="btn-ghost" :disabled="submitting" @click="answerOpen = false">
-                  收起
-                </button>
-              </div>
-            </form>
-
-            <div
-              v-if="attemptError"
-              class="mt-4 rounded-xl border-l-2 border-danger bg-danger/[0.04] p-3.5"
-            >
-              <div class="flex items-center gap-1.5">
-                <AlertTriangle class="h-4 w-4 text-danger" />
-                <p class="text-xs font-medium text-danger">{{ attemptError.code }}</p>
-              </div>
-              <p class="mt-1 text-[15px] leading-7 text-ink-soft">{{ attemptError.message }}</p>
-            </div>
-
-            <div
-              v-if="attemptResult"
-              class="mt-4 rounded-xl border-l-2 p-3.5"
-              :class="attemptResult.correct ? 'border-success bg-success/[0.04]' : 'border-danger bg-danger/[0.04]'"
-            >
-              <div class="flex flex-wrap items-center gap-1.5">
-                <CircleCheck v-if="attemptResult.correct" class="h-4 w-4 text-success" />
-                <CircleX v-else class="h-4 w-4 text-danger" />
-                <p class="text-xs font-medium" :class="attemptResult.correct ? 'text-success' : 'text-danger'">
-                  {{ attemptResult.correct ? '回答正确' : '回答有误' }}
-                </p>
-                <p class="text-xs text-ink-faint">{{ attemptSummary }}</p>
-              </div>
-              <p v-if="attemptResult.analysis" class="mt-1 text-[15px] leading-7 text-ink-soft">
-                {{ attemptResult.analysis }}
-              </p>
-              <button v-if="!attemptResult.correct" class="btn-ghost mt-2" @click="retryAttempt">
-                <RefreshCw class="h-4 w-4" />再试一次
-              </button>
-            </div>
-          </div>
-        </div>
-      </template>
-    </template>
+    </section>
   </div>
 </template>

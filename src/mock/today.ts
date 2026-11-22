@@ -1,4 +1,9 @@
-import type { TodayTask } from './types'
+import type { LearningActivity, TodayTask } from './types'
+
+export const todayActivity: LearningActivity = {
+  today: { attempts: 8, words: 15, writingVersions: 1 },
+  total: { attempts: 126, words: 238, writingVersions: 9 },
+}
 
 export const todayTasks: TodayTask[] = [
   {

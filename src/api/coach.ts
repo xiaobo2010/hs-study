@@ -2,7 +2,9 @@
 import { ApiError, parseApiError, requestJson } from './client'
 import { useMock } from '@/lib/mode'
 import { createAbortError, readSseStream } from '../lib/sse'
+import { compileMathExpression } from '@/lib/math-expression'
 import type {
+  CoachArtifact,
   CoachRole,
   CoachSessionDetail,
   CoachSessionStreamOptions,
@@ -81,6 +83,74 @@ interface StreamFrame {
   memoryCount?: unknown
   error?: { code?: unknown; message?: unknown; request_id?: unknown }
   choices?: unknown
+  artifact?: unknown
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function hasOnlyKeys(value: Record<string, unknown>, keys: string[]): boolean {
+  return Object.keys(value).every((key) => keys.includes(key))
+}
+
+function parseRange(value: unknown): [number, number] | null {
+  if (!Array.isArray(value) || value.length !== 2) return null
+  const [min, max] = value
+  if (typeof min !== 'number' || typeof max !== 'number' || !Number.isFinite(min) || !Number.isFinite(max)) return null
+  if (min >= max || !Number.isFinite(max - min) || max - min < 1e-10 || Math.max(Math.abs(min), Math.abs(max)) > 1e12) return null
+  return [min, max]
+}
+
+export function isSafeMermaidSource(source: string): boolean {
+  if (source.length > 20000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(source) || !/^(?:flowchart\s+(?:TB|TD|BT|RL|LR)\b|mindmap\b)/.test(source.trim())) return false
+  return !/(?:%%\s*\{|%%\s*init|\bclick\b|<\s*\/?\s*[a-z!]|&(?:lt|gt|#\d+|#x[\da-f]+);|#(?:\d+|x[\da-f]+);|(?:https?|javascript|vbscript|data|file):|\b(?:href|src|on\w+)\s*=|::\s*(?:icon|image)|!\s*\[|@\s*\{|\b(?:url\s*\(|classDef\b|linkStyle\b|style\b)|@import|\\|^\s*---)/im.test(source)
+}
+
+export function parseCoachArtifact(value: unknown): CoachArtifact | null {
+  if (!isObject(value)) return null
+  if (value.title !== undefined && (typeof value.title !== 'string' || value.title.length > 160)) return null
+  const title = typeof value.title === 'string' ? value.title : undefined
+  if (value.type === 'plot') {
+    if (!hasOnlyKeys(value, ['type', 'title', 'spec']) || !isObject(value.spec)) return null
+    const spec = value.spec
+    if (!hasOnlyKeys(spec, ['functions', 'xRange', 'yRange'])) return null
+    const xRange = parseRange(spec.xRange)
+    const yRange = parseRange(spec.yRange)
+    if (!xRange || !yRange || !Array.isArray(spec.functions) || spec.functions.length < 1 || spec.functions.length > 8) return null
+    const functions: Array<{ expression: string; label?: string }> = []
+    for (const fn of spec.functions) {
+      if (!isObject(fn) || !hasOnlyKeys(fn, ['expression', 'label']) || typeof fn.expression !== 'string' || fn.expression.length > 160 || !fn.expression.trim()) return null
+      if (fn.label !== undefined && (typeof fn.label !== 'string' || fn.label.length > 80)) return null
+      try {
+        compileMathExpression(fn.expression)
+      } catch {
+        return null
+      }
+      functions.push({ expression: fn.expression, ...(typeof fn.label === 'string' ? { label: fn.label } : {}) })
+    }
+    return { type: 'plot', ...(title !== undefined ? { title } : {}), spec: { functions, xRange, yRange } }
+  }
+  if (value.type === 'mermaid') {
+    if (!hasOnlyKeys(value, ['type', 'title', 'source']) || typeof value.source !== 'string' || !isSafeMermaidSource(value.source)) return null
+    return { type: 'mermaid', ...(title !== undefined ? { title } : {}), source: value.source }
+  }
+  return null
+}
+
+export function parseCoachArtifacts(value: unknown): CoachArtifact[] {
+  if (!Array.isArray(value)) return []
+  const artifacts: CoachArtifact[] = []
+  const seen = new Set<string>()
+  for (const raw of value.slice(0, 12)) {
+    const artifact = parseCoachArtifact(raw)
+    if (!artifact) continue
+    const key = JSON.stringify(artifact)
+    if (seen.has(key)) continue
+    seen.add(key)
+    artifacts.push(artifact)
+  }
+  return artifacts
 }
 
 function parseFrame(raw: string): StreamFrame | null {
@@ -125,7 +195,7 @@ function extractMeta(frame: StreamFrame, headerRequestId: string | undefined): C
   }
 }
 
-async function streamLiveChat({ messages, signal, onDelta }: CoachStreamOptions): Promise<void> {
+async function streamLiveChat({ messages, signal, onDelta, onArtifact }: CoachStreamOptions): Promise<void> {
   let response: Response
   try {
     response = await fetch(CHAT_COMPLETIONS_PATH, {
@@ -145,11 +215,20 @@ async function streamLiveChat({ messages, signal, onDelta }: CoachStreamOptions)
   if (!response.ok) throw await parseApiError(response)
   if (!response.body) throw new ApiError('stream_unavailable', '响应不包含可读流', response.status)
   const headerRequestId = response.headers.get('X-AI-Request-Id') ?? undefined
+  const seenArtifacts = new Set<string>()
   await readSseStream(
     response.body,
     (raw) => {
       const frame = parseFrame(raw)
       if (frame === null) return
+      if (frame.type === 'coach_artifact') {
+        const artifact = parseCoachArtifact(frame.artifact)
+        if (artifact && !seenArtifacts.has(JSON.stringify(artifact)) && seenArtifacts.size < 12) {
+          seenArtifacts.add(JSON.stringify(artifact))
+          onArtifact?.(artifact)
+        }
+        return
+      }
       if (frame.error && typeof frame.error === 'object') {
         const code = typeof frame.error.code === 'string' && frame.error.code !== '' ? frame.error.code : 'stream_error'
         const message =
@@ -170,7 +249,7 @@ async function streamLiveChat({ messages, signal, onDelta }: CoachStreamOptions)
 }
 
 export async function streamCoachSessionChat(options: CoachSessionStreamOptions): Promise<void> {
-  const { sessionId, content, contextRef, pageContext, useMemory, signal, onDelta, onMeta } = options
+  const { sessionId, content, contextRef, pageContext, useMemory, signal, onDelta, onMeta, onArtifact } = options
   let response: Response
   try {
     response = await fetch(`${COACH_PATH}/sessions/${sessionId}/chat`, {
@@ -190,11 +269,20 @@ export async function streamCoachSessionChat(options: CoachSessionStreamOptions)
   if (!response.ok) throw await parseApiError(response)
   if (!response.body) throw new ApiError('stream_unavailable', '响应不包含可读流', response.status)
   const headerRequestId = response.headers.get('X-AI-Request-Id') ?? undefined
+  const seenArtifacts = new Set<string>()
   await readSseStream(
     response.body,
     (raw) => {
       const frame = parseFrame(raw)
       if (frame === null) return
+      if (frame.type === 'coach_artifact') {
+        const artifact = parseCoachArtifact(frame.artifact)
+        if (artifact && !seenArtifacts.has(JSON.stringify(artifact)) && seenArtifacts.size < 12) {
+          seenArtifacts.add(JSON.stringify(artifact))
+          onArtifact?.(artifact)
+        }
+        return
+      }
       const meta = extractMeta(frame, headerRequestId)
       if (meta !== null) {
         onMeta?.(meta)

@@ -8,6 +8,29 @@ export type CoachMessageStatus = 'pending' | 'streaming' | 'done' | 'error' | 'a
 
 export type CoachContextRefKind = 'composition_work' | 'word' | 'problem'
 
+export interface CoachPlotFunction {
+  expression: string
+  label?: string
+}
+
+export interface CoachPlotArtifact {
+  type: 'plot'
+  title?: string
+  spec: {
+    functions: CoachPlotFunction[]
+    xRange: [number, number]
+    yRange: [number, number]
+  }
+}
+
+export interface CoachMermaidArtifact {
+  type: 'mermaid'
+  title?: string
+  source: string
+}
+
+export type CoachArtifact = CoachPlotArtifact | CoachMermaidArtifact
+
 export interface CoachContextRef {
   kind: CoachContextRefKind
   id: number
@@ -31,6 +54,7 @@ export interface CoachMessage {
   requestId?: string
   serverId?: number
   memoryCount?: number
+  artifacts?: CoachArtifact[]
 }
 
 export interface CoachConversation {
@@ -55,6 +79,7 @@ export interface CoachStreamOptions {
   context?: CoachContext
   signal?: AbortSignal
   onDelta: (delta: string) => void
+  onArtifact?: (artifact: CoachArtifact) => void
 }
 
 export interface CoachStreamMeta {
@@ -101,4 +126,5 @@ export interface CoachSessionStreamOptions {
   signal?: AbortSignal
   onDelta: (delta: string) => void
   onMeta?: (meta: CoachStreamMeta) => void
+  onArtifact?: (artifact: CoachArtifact) => void
 }

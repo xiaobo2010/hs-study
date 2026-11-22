@@ -1,7 +1,8 @@
 import { onBeforeUnmount, ref } from 'vue'
 import { ApiError } from '@/api/client'
-import { defaultTtsVoice, requestTts, transcribeAudio, TTS_TEXT_LIMIT, type TtsVoice } from '@/api/voice'
+import { requestTts, transcribeAudio, TTS_TEXT_LIMIT, type TtsVoice } from '@/api/voice'
 import { useMock } from '@/lib/mode'
+import { preferredTtsVoice } from '@/stores/voicePreference'
 import { encodeWav16kMono, STT_MAX_SECONDS, STT_MIN_SECONDS } from './wav'
 
 export const browserTtsSupported =
@@ -38,9 +39,9 @@ export interface TtsPlayInput {
   rate?: '-20%' | '+0%' | '+20%'
 }
 
-function resolveVoice(input: TtsPlayInput, text: string): { lang: 'zh' | 'en'; voice: TtsVoice } {
+export function resolveVoice(input: TtsPlayInput, text: string): { lang: 'zh' | 'en'; voice: TtsVoice } {
   const lang = input.lang ?? detectTtsLang(text)
-  return { lang, voice: input.voice ?? defaultTtsVoice(lang) }
+  return { lang, voice: input.voice ?? preferredTtsVoice(lang) }
 }
 
 export function useTtsPlayer() {
@@ -118,7 +119,7 @@ export function useTtsPlayer() {
     fail(`文本超过 ${TTS_TEXT_LIMIT} 字，暂不支持整段朗读，请分段后重试`)
   }
 
-  function speakBrowser(text: string, lang: 'zh' | 'en') {
+  function speakBrowser(text: string, lang: 'zh' | 'en', key = `browser:${lang}:${text}`) {
     if (!browserTtsSupported) {
       fail('当前浏览器不支持语音朗读')
       return
@@ -138,7 +139,7 @@ export function useTtsPlayer() {
     utterance.onend = markDone
     utterance.onerror = markDone
     stopActivePlayback = externalStop
-    currentKey = `browser:${text}`
+    currentKey = key
     mode.value = 'browser'
     error.value = ''
     status.value = 'playing'
@@ -229,12 +230,16 @@ export function useTtsPlayer() {
       return
     }
     const { lang, voice } = resolveVoice(input, text)
+    const key = `${voice}:${input.rate ?? '+0%'}:${text}`
     if (useMock) {
+      if (currentKey === key && status.value === 'playing') {
+        stop()
+        return
+      }
       stop()
-      speakBrowser(text, lang)
+      speakBrowser(text, lang, key)
       return
     }
-    const key = `${voice}:${input.rate ?? '+0%'}:${text}`
     if (key === currentKey) {
       if (status.value === 'loading') return
       if (status.value === 'playing') {

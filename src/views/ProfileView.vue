@@ -7,24 +7,35 @@ import type { MasteryGroup, StudyStats } from '@/mock/types'
 import { fetchMastery, fetchStats } from '@/api/profile'
 import { uploadMathImage } from '@/api/math'
 import StudyCalendar from '@/components/StudyCalendar.vue'
+import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
+import SpeakButton from '@/components/audio/SpeakButton.vue'
 import { useAuthStore } from '@/stores/auth'
-import { useThemeStore } from '@/stores/theme'
 import { useUserStore } from '@/stores/user'
+import { useVoicePreferenceStore, voiceOptions, type VoiceLanguage } from '@/stores/voicePreference'
 import { useMock } from '@/lib/mode'
-import { themeOptions } from '@/lib/theme'
-import { PageHeader, subjectBg, subjectText } from 'xiaobo-ui'
+import { subjectBg, subjectText } from 'xiaobo-ui'
 
 const userStore = useUserStore()
 const { profile } = storeToRefs(userStore)
 const auth = useAuthStore()
-const theme = useThemeStore()
+const voicePreference = useVoicePreferenceStore()
+const voicePreviewErrors = ref<Record<VoiceLanguage, string>>({ zh: '', en: '' })
+const voiceLanguages = [
+  { value: 'zh', label: '中文', sample: '循序渐进，每天学一点，让每一次练习都有收获。' },
+  { value: 'en', label: '英文', sample: 'Step by step, a little practice every day makes a difference.' },
+] as const
 const route = useRoute()
 const preferencesHeading = ref<HTMLHeadingElement | null>(null)
+const statsHeading = ref<HTMLHeadingElement | null>(null)
 
-watch([() => route.hash, preferencesHeading], ([hash, heading]) => {
-  if (hash !== '#preferences' || !heading) return
-  heading.scrollIntoView({ block: 'start' })
-  heading.focus({ preventScroll: true })
+watch([() => route.hash, preferencesHeading, statsHeading], ([hash, preferences, stats], _, onCleanup) => {
+  const heading = hash === '#preferences' ? preferences : hash === '#stats' ? stats : null
+  if (!heading) return
+  const frame = requestAnimationFrame(() => {
+    heading.scrollIntoView({ block: 'start' })
+    heading.focus({ preventScroll: true })
+  })
+  onCleanup(() => cancelAnimationFrame(frame))
 }, { flush: 'post' })
 
 onMounted(() => {
@@ -49,6 +60,12 @@ const savedTip = ref(false)
 const saving = ref(false)
 const saveError = ref('')
 const profileError = ref('')
+
+function selectVoice(lang: VoiceLanguage, event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  const option = voiceOptions[lang].find((item) => item.value === value)
+  if (option) voicePreference.setVoice(lang, option.value)
+}
 
 function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -185,12 +202,17 @@ const statCards = computed(() => {
 
 <template>
   <div>
-    <PageHeader
+    <StudyWorkspaceHeader
+      class="mb-5"
       eyebrow="我的 · 学习档案"
       title="学习档案"
-      desc="配置、掌握度、统计与复习日历，都在这里。"
-      accent="brand"
-    />
+      description="查看练习情况和复习日历，管理个人配置。"
+    >
+      <nav class="mt-2 flex flex-wrap gap-x-4" aria-label="学习档案页面导航">
+        <RouterLink to="/profile#preferences" :aria-current-value="route.hash === '#preferences' ? 'location' : 'false'" class="inline-flex min-h-10 items-center rounded-lg text-sm font-medium text-brand underline underline-offset-4">个人配置</RouterLink>
+        <RouterLink to="/profile#stats" :aria-current-value="route.hash === '#stats' ? 'location' : 'false'" class="inline-flex min-h-10 items-center rounded-lg text-sm font-medium text-brand underline underline-offset-4">学习统计</RouterLink>
+      </nav>
+    </StudyWorkspaceHeader>
 
     <RouterLink
       v-if="auth.isOwner"
@@ -283,31 +305,44 @@ const statCards = computed(() => {
           </span>
           <button class="btn-brand" :disabled="saving || avatarBusy || !!profileError" @click="save">{{ saving ? '保存中…' : '保存配置' }}</button>
         </div>
-        <fieldset class="mt-5 min-w-0 border-t border-line pt-4">
-          <legend class="sr-only">外观</legend>
-          <p class="text-sm font-medium text-ink" aria-hidden="true">外观</p>
-          <div class="mt-2 inline-flex max-w-full rounded-xl border border-line bg-paper p-1">
-            <label v-for="option in themeOptions" :key="option.value" class="relative min-w-0 flex-auto cursor-pointer">
-              <input
-                class="peer sr-only"
-                type="radio"
-                name="appearance"
-                :value="option.value"
-                :checked="theme.preference === option.value"
-                @change="theme.setPreference(option.value)"
-              />
-              <span class="flex min-h-10 items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm text-ink-soft transition-colors hover:text-ink peer-checked:bg-brand/10 peer-checked:font-medium peer-checked:text-brand peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-focus">
-                {{ option.label }}
-              </span>
-            </label>
+        <div class="mt-5 border-t border-line pt-4" aria-labelledby="voice-preferences-heading">
+          <h3 id="voice-preferences-heading" class="font-body text-sm font-medium text-ink">朗读音色</h3>
+          <p id="voice-preferences-help" class="mt-1 text-[13px] leading-6 text-ink-faint">选择后自动保存在此设备的浏览器中，用于后续朗读，不会同步到其他设备。</p>
+          <div class="mt-4 grid gap-4 sm:grid-cols-2">
+            <div v-for="language in voiceLanguages" :key="language.value" class="min-w-0">
+              <label class="label" :for="`profile-voice-${language.value}`">{{ language.label }}音色</label>
+              <div class="flex min-w-0 items-center gap-2">
+                <select
+                  :id="`profile-voice-${language.value}`"
+                  class="input min-w-0 flex-1 pl-3 pr-1"
+                  :value="voicePreference.preferences[language.value]"
+                  :aria-describedby="`voice-preferences-help${useMock ? ' voice-preview-demo-help' : ''}`"
+                  @change="selectVoice(language.value, $event)"
+                >
+                  <option v-for="option in voiceOptions[language.value]" :key="option.value" :value="option.value">{{ option.label }}</option>
+                </select>
+                <SpeakButton
+                  class="shrink-0"
+                  :text="language.sample"
+                  :lang="language.value"
+                  :voice="voicePreference.preferences[language.value]"
+                  :label="`试听${language.label}音色`"
+                  accent="brand"
+                  @error="voicePreviewErrors[language.value] = $event"
+                />
+              </div>
+              <p v-if="voicePreviewErrors[language.value]" class="mt-2 text-[13px] text-danger" role="alert">{{ voicePreviewErrors[language.value] }}</p>
+            </div>
           </div>
-          <p class="mt-2 text-2xs text-ink-faint">跟随设备时间：07:00–18:00 浅色，其余时间深色。更改后立即生效，保存在此设备。</p>
-        </fieldset>
+          <p v-if="useMock" id="voice-preview-demo-help" class="mt-3 text-[13px] leading-6 text-ink-faint">演示模式的试听使用浏览器语音，无法保证与所选 AI 音色一致。正式朗读使用所选 AI 音色。</p>
+          <p class="mt-2 text-[13px]" :class="voicePreference.storageError ? 'text-danger' : 'text-success'" role="status">{{ voicePreference.storageError || (voicePreference.saved ? '音色已保存到此设备' : '') }}</p>
+        </div>
       </section>
 
       <div class="grid gap-4 lg:grid-cols-2">
+        <h2 id="stats" ref="statsHeading" tabindex="-1" class="scroll-mt-[calc(var(--shell-header-height)+1.25rem)] font-display text-xl font-medium text-ink lg:col-span-2">学习统计</h2>
         <div class="card p-5 md:p-6">
-          <h2 class="font-display text-xl font-medium text-ink">掌握度概览</h2>
+          <h3 class="font-display text-xl font-medium text-ink">掌握度概览</h3>
           <p class="mt-1 text-xs text-ink-faint">按近 30 天练习正确率估算，越低越薄弱</p>
           <p v-if="masteryError" class="mt-4 text-[13px] text-danger" aria-live="polite">掌握度加载失败：{{ masteryError }} <button class="btn-soft h-8 px-3" @click="loadMastery">重试</button></p>
           <p v-else-if="!mastery.some(group => group.items.length)" class="mt-5 text-sm leading-6 text-ink-faint">近 30 天暂无练习数据，完成练习后会展示掌握度。</p>
