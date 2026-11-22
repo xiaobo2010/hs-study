@@ -1,6 +1,6 @@
 # AI、共享资料与数学解答工作区
 
-本轮仅本地开发，版本保留 0.1.2。未提交、未推送、未部署，也未调用真实付费模型或修改生产配置。工作区包含上一轮累计学习统计和工作区改动，不能整包当作本轮新增。
+本轮已发布为 0.1.3（提交 `e6bbe51`，2026-11-22 部署到生产）。工作区包含上一轮累计学习统计和工作区改动，不能整包当作本轮新增。未调用真实付费模型。
 
 ## 功能边界
 
@@ -36,3 +36,12 @@
 - 最终前端快照：`node /tmp/opencode/hs-study-unified-smoke.mjs --url http://127.0.0.1:5593`，桌面和移动端共 10 项通过，覆盖首页、默写、英语、数学及教练 OCR。
 
 真实手机相机、云端音质、生产模型的工具与视觉能力、真实向量服务以及生产迁移仍需受控验收；本地 HTTP stub 和 fake provider 结果不能代替这些服务的可用性结论。
+
+## 生产发布记录（0.1.3，2026-11-22）
+
+- 提交 `e6bbe51` 已推送到 `origin/main`。
+- 数据库：迁移前备份 `/var/backups/hs-study/study-20261122T012253Z.dump`（含 sha256）；迁移由库属主 `postgres` 执行，应用角色 `hs_study` 不具备表属主权限，直接用应用账号会报 `must be owner of table`。库结构已到 `e4b7c2d8a901`（head），`reference_files` 已授予 `hs_study` 读写权限。
+- 后端：`oci-arm` 新 release `/opt/hs-study/releases/0.1.3-20261122-092253`，`hs-study.service` 的 `release.conf` 覆盖指向该目录，`/healthz` 返回 200，OpenAPI 版本为 0.1.3 并包含 `/admin/references*`、`/math/solutions/grade`、`/references/search`。回滚：恢复 `/etc/systemd/system/hs-study.service.d/release.conf.bak-20261122` 并重启。
+- 前端：`tencent-43` 静态产物 `/www/study/prepared/0.1.3-20261122-092253/dist`，nginx `study.conf` root 已切换并 reload，回滚用 `study.conf.bak-20261122` 指回 0.1.2 目录。
+- 生产数据现状：共享资料 2279 条，其中 2273 条 `quarantined + pending`、6 条 `active + pending`，向量分片 19554 条；共享资料检索只命中 active 且已建索引的条目，其余需管理员在 `/admin/references` 复核保留。
+- 生产 AI 上游仍未配置（`ai_providers` 为空，启动日志提示「AI 上游未配置」），这是本次发布前就存在的状态：生成、批改、教练工具与手写评分等依赖模型的端点在生产不可用，需在运营台配置可用供应商后才会生效。
