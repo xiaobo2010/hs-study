@@ -1,4 +1,4 @@
-import { ApiError, delay, notWiredError, parseApiError, requestJson } from './client'
+import { ApiError, delay, notWiredError, parseApiError, requestJson, requestJsonCached } from './client'
 import { invalidateTodayBundle } from './today'
 import { fetchJob, pollJob, type JobAcceptedWire, type JobWire } from '@/lib/job'
 import { useMock } from '@/lib/mode'
@@ -57,7 +57,11 @@ export async function fetchDailyMath(): Promise<DailyMath> {
     const { id, title, stem } = mockDailyProblem(date)
     return { date, problem: { id, title, stem } }
   }
-  return requestJson<DailyMath>(DAILY_PATH)
+  return requestJsonCached<DailyMath>(DAILY_PATH, {
+    ttlMs: 5 * 60_000,
+    fallbackToCache: true,
+    key: `${DAILY_PATH}#${currentDailyDate()}`,
+  })
 }
 
 export async function attemptDailyMath(input: DailyMathAttempt): Promise<DailyMathResult> {

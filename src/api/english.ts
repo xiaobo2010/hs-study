@@ -1,4 +1,4 @@
-import { ApiError, delay, requestJson } from './client'
+import { ApiError, delay, requestJson, requestJsonCached } from './client'
 import { invalidateTodayBundle } from './today'
 import { useMock } from '@/lib/mode'
 import { continuationTask, letterTask, practiceSet, words } from '@/mock/english'
@@ -167,8 +167,9 @@ export async function fetchWritingTask(type: 'continuation' | 'letter'): Promise
       ? { id: 'mock-continuation', type: 'continuation', ...continuationTask }
       : { id: 'mock-letter', type: 'letter', ...letterTask }
   }
-  const tasks = await requestJson<WritingTaskWire[]>(
+  const tasks = await requestJsonCached<WritingTaskWire[]>(
     `${WRITING_TASKS_PATH}?type=${type === 'letter' ? 'application' : 'continuation'}`,
+    { ttlMs: 5 * 60_000, fallbackToCache: true },
   )
   const task = tasks[0]
   if (!task) {

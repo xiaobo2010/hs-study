@@ -51,6 +51,20 @@ const entries = [
 
 <style scoped>
 .entry-art {
-  mask-image: linear-gradient(to right, transparent, black 55%);
+  -webkit-mask-image: linear-gradient(to right, transparent, rgba(0, 0, 0, 0.45) 32%, black 72%),
+    linear-gradient(to bottom, transparent, black 16%, black 84%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent, rgba(0, 0, 0, 0.45) 32%, black 72%),
+    linear-gradient(to bottom, transparent, black 16%, black 84%, transparent);
+  mask-composite: intersect;
+  filter: saturate(0.9);
+}
+
+:where([data-theme='dark']) .entry-art {
+  filter: saturate(0.5) brightness(0.6) contrast(0.92);
+  -webkit-mask-image: linear-gradient(to right, transparent, rgba(0, 0, 0, 0.4) 34%, black 76%),
+    linear-gradient(to bottom, transparent, black 18%, black 82%, transparent);
+  mask-image: linear-gradient(to right, transparent, rgba(0, 0, 0, 0.4) 34%, black 76%),
+    linear-gradient(to bottom, transparent, black 18%, black 82%, transparent);
 }
 </style>

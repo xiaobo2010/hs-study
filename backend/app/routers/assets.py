@@ -90,7 +90,7 @@ async def upload_asset(
         return JSONResponse(_asset_out(existing).model_dump(by_alias=True, mode="json"), status_code=200)
 
     usage = await storage_quota.storage_usage(db, user.id)
-    used_bytes = usage["assets"]["bytes"] + usage["texts"]["bytes"]
+    used_bytes = storage_quota.total_bytes(usage)
     limit_bytes = storage_quota.storage_limit_bytes(user.plan)
     if used_bytes + size > limit_bytes:
         return _storage_error_response(used_bytes, limit_bytes, uuid.uuid4().hex)

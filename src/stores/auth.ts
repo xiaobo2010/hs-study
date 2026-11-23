@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { authentikLogoutUrl, fetchSession, logoutSession } from '@/api/auth'
 import { invalidateTodayBundle } from '@/api/today'
+import { clearLocalCache, setCacheScope } from '@/lib/local-cache'
 import { useThemeStore } from '@/stores/theme'
 import type { SessionUser } from '@/types/admin'
 
@@ -23,6 +24,8 @@ export const useAuthStore = defineStore('auth', {
         await logoutSession()
         await this.pending?.catch(() => {})
         invalidateTodayBundle()
+        await clearLocalCache()
+        setCacheScope('anonymous')
         this.user = null
         this.loaded = false
         useThemeStore().setAccountPreference(null)
@@ -45,6 +48,7 @@ export const useAuthStore = defineStore('auth', {
         if (user === null || (this.loaded && this.user?.id !== user.id)) invalidateTodayBundle()
         this.user = user
         this.loaded = true
+        setCacheScope(user ? `user:${user.id}` : 'anonymous')
       } finally {
         this.loading = false
         this.pending = null

@@ -79,14 +79,26 @@ def test_models_seeded_and_listed_with_usage(client: TestClient) -> None:
     assert seeded["usage"]["units"] == 6
 
 
-def test_model_crud_and_gateway_rejects_disabled(client: TestClient) -> None:
+def test_model_crud_and_gateway_rejects_disabled(client: TestClient, master_key: str) -> None:
     ensure_owner(client)
     name = "test-model-admin-ai"
+    provider = client.post(
+        f"{BASE}/providers",
+        headers=OWNER,
+        json={"name": "model-crud-provider", "baseUrl": "https://api.example.com/v1", "apiKey": "sk-test"},
+    ).json()["provider"]
 
     created = client.post(
         f"{BASE}/models",
         headers=OWNER,
-        json={"name": name, "rate": 2.5, "minPlan": "premium", "displayName": "测试模型"},
+        json={
+            "name": name,
+            "rate": 2.5,
+            "minPlan": "premium",
+            "displayName": "测试模型",
+            "providerId": provider["id"],
+            "upstreamName": name,
+        },
     )
     assert created.status_code == 201, created.text
     row = created.json()["model"]
@@ -94,7 +106,16 @@ def test_model_crud_and_gateway_rejects_disabled(client: TestClient) -> None:
     assert row["minPlan"] == "premium"
     assert row["displayName"] == "测试模型"
 
-    duplicate = client.post(f"{BASE}/models", headers=OWNER, json={"name": name, "rate": 1})
+    duplicate = client.post(
+        f"{BASE}/models",
+        headers=OWNER,
+        json={
+            "name": name,
+            "rate": 1,
+            "providerId": provider["id"],
+            "upstreamName": "other-upstream",
+        },
+    )
     assert duplicate.status_code == 409
 
     patched = client.patch(

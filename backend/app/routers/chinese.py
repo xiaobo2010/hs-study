@@ -102,7 +102,7 @@ def _storage_error_response(used_bytes: int, limit_bytes: int) -> JSONResponse:
 
 async def _used_bytes(db: AsyncSession, user_id: int) -> int:
     usage = await storage_quota.storage_usage(db, user_id)
-    return usage["assets"]["bytes"] + usage["texts"]["bytes"]
+    return storage_quota.total_bytes(usage)
 
 
 def _versions_grouped(versions: list[WritingVersion]) -> dict[int, list[WritingVersion]]:

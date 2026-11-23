@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -11,9 +12,12 @@ from sqlalchemy import func, select
 from app.ai.config import ai_settings
 from app.ai.provider_crypto import ProviderKeyError, decrypt_key
 from app.db.engine import SessionLocal
-from app.models.ai import AiProvider
+from app.models.ai import AiModel, AiProvider
 
 RETRYABLE_CODES = {"AI_UPSTREAM_TIMEOUT", "AI_UPSTREAM_UNAVAILABLE", "AI_UPSTREAM_RATE_LIMITED"}
+DISCOVERY_TIMEOUT_S = 15.0
+DISCOVERY_MAX_BYTES = 1024 * 1024
+DISCOVERY_MAX_ITEMS = 500
 
 _ERROR_MESSAGES = {
     "AI_UPSTREAM_TIMEOUT": "upstream timeout",
@@ -22,6 +26,8 @@ _ERROR_MESSAGES = {
     "AI_UPSTREAM_REJECTED": "upstream rejected the request",
     "AI_UPSTREAM_ERROR": "upstream error",
     "AI_NO_PROVIDER": "no upstream configured",
+    "AI_MODEL_NOT_BOUND": "model is not bound to an enabled upstream",
+    "AI_REASONING_UNSUPPORTED": "model does not support the requested reasoning effort",
 }
 
 
@@ -40,12 +46,31 @@ class ProviderCandidate:
     api_key: str
 
 
+@dataclass(frozen=True)
+class ModelRoute:
+    candidates: tuple[ProviderCandidate, ...]
+    upstream_model: str
+    capabilities: frozenset[str] = frozenset()
+    reasoning_efforts: tuple[str, ...] = ()
+    default_reasoning_effort: str | None = None
+
+
 def _client(candidate: ProviderCandidate) -> httpx.AsyncClient:
     settings = ai_settings()
     return httpx.AsyncClient(
         base_url=candidate.base_url.rstrip("/"),
         headers={"Authorization": f"Bearer {candidate.api_key}"},
         timeout=httpx.Timeout(settings.request_timeout_s, connect=10.0),
+    )
+
+
+def _discovery_client(candidate: ProviderCandidate) -> httpx.AsyncClient:
+    timeout = min(max(ai_settings().request_timeout_s, 1.0), DISCOVERY_TIMEOUT_S)
+    return httpx.AsyncClient(
+        base_url=candidate.base_url.rstrip("/"),
+        headers={"Authorization": f"Bearer {candidate.api_key}"},
+        timeout=httpx.Timeout(timeout, connect=min(timeout, 5.0)),
+        follow_redirects=False,
     )
 
 
@@ -67,42 +92,131 @@ def _translate_exception(exc: Exception) -> UpstreamError:
     return UpstreamError("AI_UPSTREAM_ERROR", 502)
 
 
-async def _candidates() -> list[ProviderCandidate]:
+def _env_candidate() -> ProviderCandidate | None:
+    settings = ai_settings()
+    if not settings.upstream_api_key:
+        return None
+    return ProviderCandidate(
+        id=None,
+        base_url=settings.upstream_base_url,
+        api_key=settings.upstream_api_key,
+    )
+
+
+def _candidate_from_row(row: AiProvider) -> ProviderCandidate | None:
+    try:
+        api_key = decrypt_key(row.key_encrypted)
+    except ProviderKeyError:
+        return None
+    return ProviderCandidate(id=row.id, base_url=row.base_url, api_key=api_key)
+
+
+async def _resolve_model_route(model: str) -> ModelRoute:
+    """Resolve a platform model id to exactly one bound upstream.
+
+    A model bound to a provider never fails over to another provider: an outage must
+    surface instead of silently sending traffic to an upstream that was not bound.
+    Unbound legacy rows keep working only for the historical single-upstream/env setup.
+    """
     async with SessionLocal() as db:
-        total = await db.scalar(select(func.count()).select_from(AiProvider))
-        if not total:
-            settings = ai_settings()
-            if not settings.upstream_api_key:
-                return []
-            return [
-                ProviderCandidate(
-                    id=None,
-                    base_url=settings.upstream_base_url,
-                    api_key=settings.upstream_api_key,
-                )
-            ]
-        rows = list(
-            (
-                await db.scalars(
-                    select(AiProvider)
-                    .where(AiProvider.enabled.is_(True))
-                    .order_by(AiProvider.priority, AiProvider.id)
-                )
-            ).all()
-        )
-        result = []
-        for row in rows:
-            try:
-                result.append(
-                    ProviderCandidate(
-                        id=row.id,
-                        base_url=row.base_url,
-                        api_key=decrypt_key(row.key_encrypted),
+        row = await db.scalar(select(AiModel).where(AiModel.name == model))
+        total = int(await db.scalar(select(func.count()).select_from(AiProvider)) or 0)
+        enabled_rows = (
+            list(
+                (
+                    await db.scalars(
+                        select(AiProvider)
+                        .where(AiProvider.enabled.is_(True))
+                        .order_by(AiProvider.priority, AiProvider.id)
                     )
-                )
-            except ProviderKeyError:
-                continue
-        return result
+                ).all()
+            )
+            if total
+            else []
+        )
+
+        if row is not None and row.provider_id is not None:
+            provider = next((item for item in enabled_rows if item.id == row.provider_id), None)
+            candidate = _candidate_from_row(provider) if provider is not None else None
+            if candidate is None:
+                raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
+            return _route_from_row(row, (candidate,), row.upstream_name)
+
+        if row is not None:
+            if (row.upstream_name or "").strip():
+                raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
+            if total == 0:
+                env = _env_candidate()
+                if env is None:
+                    raise UpstreamError("AI_NO_PROVIDER", 503)
+                return _route_from_row(row, (env,), row.name)
+            if total == 1 and len(enabled_rows) == 1:
+                candidate = _candidate_from_row(enabled_rows[0])
+                if candidate is None:
+                    raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
+                return _route_from_row(row, (candidate,), row.name)
+            raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
+
+        if total == 0:
+            env = _env_candidate()
+            if env is None:
+                raise UpstreamError("AI_NO_PROVIDER", 503)
+            return ModelRoute(candidates=(env,), upstream_model=model)
+        raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
+
+
+def _route_from_row(
+    row: AiModel, candidates: tuple[ProviderCandidate, ...], upstream: str | None
+) -> ModelRoute:
+    capabilities = row.capabilities if isinstance(row.capabilities, list) else []
+    efforts = row.reasoning_efforts if isinstance(row.reasoning_efforts, list) else []
+    default_effort = row.default_reasoning_effort
+    if default_effort is not None and efforts and default_effort not in efforts:
+        default_effort = None
+    return ModelRoute(
+        candidates=candidates,
+        upstream_model=(upstream or "").strip() or row.name,
+        capabilities=frozenset(str(item) for item in capabilities),
+        reasoning_efforts=tuple(str(item) for item in efforts),
+        default_reasoning_effort=default_effort,
+    )
+
+
+def _requested_reasoning_effort(payload: dict[str, Any]) -> str | None:
+    for key in ("reasoning_effort", "reasoningEffort"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    reasoning = payload.get("reasoning")
+    if isinstance(reasoning, dict):
+        value = reasoning.get("effort")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _apply_route(payload: dict[str, Any], route: ModelRoute) -> dict[str, Any]:
+    body = dict(payload)
+    body.pop("reasoningEffort", None)
+    requested = _requested_reasoning_effort(payload)
+    supports_reasoning = "reasoning" in route.capabilities
+    if requested is not None:
+        if not supports_reasoning:
+            raise UpstreamError("AI_REASONING_UNSUPPORTED", 400)
+        if route.reasoning_efforts and requested not in route.reasoning_efforts:
+            raise UpstreamError("AI_REASONING_UNSUPPORTED", 400)
+        body["reasoning_effort"] = requested
+    elif supports_reasoning and route.default_reasoning_effort:
+        body["reasoning_effort"] = route.default_reasoning_effort
+    if isinstance(body.get("reasoning"), dict):
+        reasoning = dict(body["reasoning"])
+        reasoning.pop("effort", None)
+        if reasoning:
+            body["reasoning"] = reasoning
+        else:
+            body.pop("reasoning", None)
+    body["model"] = route.upstream_model
+    return body
 
 
 async def validate_provider_configuration() -> None:
@@ -116,7 +230,22 @@ async def validate_provider_configuration() -> None:
 
 
 async def upstream_configured() -> bool:
-    return bool(await _candidates())
+    async with SessionLocal() as db:
+        total = int(await db.scalar(select(func.count()).select_from(AiProvider)) or 0)
+        rows = (
+            list(
+                (
+                    await db.scalars(
+                        select(AiProvider).where(AiProvider.enabled.is_(True))
+                    )
+                ).all()
+            )
+            if total
+            else []
+        )
+    if total:
+        return any(_candidate_from_row(row) is not None for row in rows)
+    return bool(ai_settings().upstream_api_key)
 
 
 async def provider_counts() -> tuple[int, int]:
@@ -156,19 +285,18 @@ async def _record(
 
 
 async def chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
-    candidates = await _candidates()
-    if not candidates:
-        raise UpstreamError("AI_NO_PROVIDER", 503)
+    route = await _resolve_model_route(str(payload.get("model") or ai_settings().default_model))
+    body = _apply_route(payload, route)
     last_error: UpstreamError | None = None
-    for candidate in candidates:
+    for candidate in route.candidates:
         used_at = datetime.now(timezone.utc)
         try:
             async with _client(candidate) as client:
-                response = await client.post("/chat/completions", json=payload)
+                response = await client.post("/chat/completions", json=body)
             if response.status_code != 200:
                 raise _translate_http(response.status_code)
-            body = response.json()
-            if not isinstance(body, dict):
+            result = response.json()
+            if not isinstance(result, dict):
                 raise UpstreamError("AI_UPSTREAM_ERROR", 502)
         except Exception as exc:
             error = exc if isinstance(exc, UpstreamError) else _translate_exception(exc)
@@ -178,17 +306,15 @@ async def chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
             last_error = error
             continue
         await _record(candidate.id, used_at=used_at, ok=True)
-        return body
+        return result
     raise last_error or UpstreamError("AI_NO_PROVIDER", 503)
 
 
 async def chat_completion_stream(
     payload: dict[str, Any], meta: dict[str, Any]
 ) -> AsyncGenerator[bytes, None]:
-    candidates = await _candidates()
-    if not candidates:
-        raise UpstreamError("AI_NO_PROVIDER", 503)
-    body = dict(payload)
+    route = await _resolve_model_route(str(payload.get("model") or ai_settings().default_model))
+    body = _apply_route(payload, route)
     body["stream"] = True
     options = dict(body.get("stream_options") or {})
     options["include_usage"] = True
@@ -200,7 +326,7 @@ async def chat_completion_stream(
     stream_context = None
     response: httpx.Response | None = None
     used_at = datetime.now(timezone.utc)
-    for candidate in candidates:
+    for candidate in route.candidates:
         used_at = datetime.now(timezone.utc)
         client = _client(candidate)
         stream_context = client.stream("POST", "/chat/completions", json=body)
@@ -245,6 +371,124 @@ async def chat_completion_stream(
 
     async for piece in _generate():
         yield piece
+
+
+def _discovery_int(entry: dict[str, Any], *keys: str) -> int | None:
+    for key in keys:
+        value = entry.get(key)
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int) and value > 0:
+            return value
+        if isinstance(value, float) and value > 0 and value.is_integer():
+            return int(value)
+    return None
+
+
+def _discovery_capabilities(entry: dict[str, Any]) -> list[str]:
+    allowed = ("text", "vision", "reasoning")
+    result: list[str] = []
+    raw = entry.get("capabilities")
+    if isinstance(raw, list):
+        for item in raw:
+            if isinstance(item, str) and item.lower() in allowed and item.lower() not in result:
+                result.append(item.lower())
+    for flag, capability in (
+        ("supports_text", "text"),
+        ("supports_vision", "vision"),
+        ("supports_reasoning", "reasoning"),
+    ):
+        if entry.get(flag) is True and capability not in result:
+            result.append(capability)
+    return result
+
+
+def _discovery_efforts(entry: dict[str, Any]) -> list[str]:
+    raw = entry.get("reasoning_efforts") or entry.get("reasoningEfforts")
+    if not isinstance(raw, list):
+        return []
+    result: list[str] = []
+    for item in raw:
+        if isinstance(item, str) and item.strip() and item.strip() not in result:
+            result.append(item.strip())
+    return result
+
+
+def _discovery_rate(entry: dict[str, Any]) -> float | None:
+    value = entry.get("rate")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        return None
+    return float(value)
+
+
+def _parse_discovery_payload(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, list):
+        rows = payload
+    elif isinstance(payload, dict):
+        for key in ("data", "models"):
+            if isinstance(payload.get(key), list):
+                rows = payload[key]
+                break
+        else:
+            rows = []
+    else:
+        rows = []
+    items: list[dict[str, Any]] = []
+    for entry in rows:
+        if not isinstance(entry, dict):
+            continue
+        upstream = entry.get("id") or entry.get("model")
+        if not isinstance(upstream, str) or not upstream.strip():
+            continue
+        display = entry.get("display_name") or entry.get("displayName")
+        name = display.strip() if isinstance(display, str) and display.strip() else None
+        items.append(
+            {
+                "upstreamName": upstream.strip(),
+                "name": name,
+                "contextWindow": _discovery_int(
+                    entry, "context_window", "context_length", "max_context_length"
+                ),
+                "maxOutputTokens": _discovery_int(
+                    entry, "max_output_tokens", "max_completion_tokens"
+                ),
+                "capabilities": _discovery_capabilities(entry),
+                "reasoningEfforts": _discovery_efforts(entry),
+                "rate": _discovery_rate(entry),
+            }
+        )
+        if len(items) >= DISCOVERY_MAX_ITEMS:
+            break
+    return items
+
+
+async def discover_models(provider: AiProvider) -> list[dict[str, Any]]:
+    """Read GET {base_url}/models and return only metadata the upstream actually exposes."""
+    candidate = _candidate_from_row(provider)
+    if candidate is None:
+        raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
+    used_at = datetime.now(timezone.utc)
+    try:
+        async with _discovery_client(candidate) as client:
+            async with client.stream("GET", "/models") as response:
+                if response.status_code != 200:
+                    raise _translate_http(response.status_code)
+                raw = bytearray()
+                async for chunk in response.aiter_bytes():
+                    raw.extend(chunk)
+                    if len(raw) > DISCOVERY_MAX_BYTES:
+                        raise UpstreamError("AI_UPSTREAM_ERROR", 502)
+        payload = json.loads(bytes(raw).decode("utf-8"))
+        items = _parse_discovery_payload(payload)
+    except UpstreamError as exc:
+        await _record(provider.id, used_at=used_at, ok=False, error_code=exc.code)
+        raise
+    except Exception as exc:
+        error = exc if isinstance(exc, UpstreamError) else _translate_exception(exc)
+        await _record(provider.id, used_at=used_at, ok=False, error_code=error.code)
+        raise error from None
+    await _record(provider.id, used_at=used_at, ok=True)
+    return items
 
 
 async def test_provider(provider: AiProvider) -> dict[str, Any]:

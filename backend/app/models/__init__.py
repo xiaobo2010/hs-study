@@ -3,6 +3,7 @@ from app.models.asset import Asset
 from app.models.asset_blob import AssetBlob
 from app.models.coach import CoachMessage, CoachSession
 from app.models.jobs import Job
+from app.models.library import Courseware, LibraryResource
 from app.models.memory import MemoryChunk, MemoryItem
 from app.models.note import MathNote
 from app.models.reference import ReferenceChunk, ReferenceDocument, ReferenceFile
@@ -30,8 +31,10 @@ __all__ = [
     "CoachMessage",
     "CoachSession",
     "ContentItem",
+    "Courseware",
     "Job",
     "KnowledgePoint",
+    "LibraryResource",
     "Mastery",
     "Misconception",
     "RedeemCode",

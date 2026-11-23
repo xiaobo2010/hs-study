@@ -1,6 +1,17 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -66,6 +77,15 @@ class AiModel(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
     display_name: Mapped[str | None] = mapped_column(String(128))
+    provider_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ai_providers.id", ondelete="SET NULL"), index=True
+    )
+    upstream_name: Mapped[str | None] = mapped_column(String(128))
+    context_window: Mapped[int | None] = mapped_column(Integer)
+    max_output_tokens: Mapped[int | None] = mapped_column(Integer)
+    capabilities: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    reasoning_efforts: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    default_reasoning_effort: Mapped[str | None] = mapped_column(String(32))
     rate: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
     min_plan: Mapped[str | None] = mapped_column(String(16))
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

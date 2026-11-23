@@ -30,6 +30,7 @@ import {
   createAdminAiModel,
   createAdminAiProvider,
   deleteAdminAiProvider,
+  discoverAdminAiProviderModels,
   fetchAdminAiKeys,
   fetchAdminAiModels,
   fetchAdminAiOverview,
@@ -45,6 +46,8 @@ import {
 import { ApiError } from '@/api/client'
 import AdminDataTable from '@/components/admin/AdminDataTable.vue'
 import AdminDrawer from '@/components/admin/AdminDrawer.vue'
+import AiModelWorkflow, { type SaveWorkflowModelInput, type WorkflowAiModel } from '@/components/admin/AiModelWorkflow.vue'
+import { useMock } from '@/lib/mode'
 import type { AdminTableColumn } from '@/components/admin/table'
 import { formatDate, formatDateTime, inputText, isExpired, periodLabel, periodOf, shiftPeriod } from '@/components/admin/format'
 import { pushToast } from '@/components/admin/toast'
@@ -56,12 +59,13 @@ function failToast(e: unknown) {
 }
 
 const tabs: TabItem[] = [
+  { key: 'workflow', title: '配置流程', icon: Activity },
   { key: 'overview', title: '概览', icon: Gauge },
-  { key: 'models', title: '模型', icon: Boxes },
+  { key: 'models', title: '模型库存', icon: Boxes },
   { key: 'keys', title: '密钥', icon: KeyRound },
-  { key: 'providers', title: '上游', icon: Server },
+  { key: 'providers', title: '上游维护', icon: Server },
 ]
-const tab = ref('overview')
+const tab = ref('workflow')
 
 const currentPeriod = periodOf(new Date())
 
@@ -163,7 +167,8 @@ async function loadModels() {
 
 const modelColumns: AdminTableColumn[] = [
   { key: 'name', label: '模型' },
-  { key: 'rate', label: '倍率', class: 'w-20' },
+  { key: 'providerName', label: '所属上游', class: 'w-40' },
+  { key: 'rate', label: 'AF / 千 tokens', class: 'w-28' },
   { key: 'minPlan', label: '档位门', class: 'w-32' },
   { key: 'enabled', label: '状态', class: 'w-52' },
   { key: 'calls', label: '本月调用', class: 'w-24' },
@@ -218,6 +223,7 @@ const editing = ref<AdminAiModel | null>(null)
 const editRate = ref('')
 const editMinPlan = ref<AdminAiPlanGate | ''>('')
 const editDisplayName = ref('')
+const editProviderId = ref<number | ''>('')
 const editSaving = ref(false)
 
 function openEdit(m: AdminAiModel) {
@@ -225,6 +231,7 @@ function openEdit(m: AdminAiModel) {
   editRate.value = String(m.rate)
   editMinPlan.value = m.minPlan ?? ''
   editDisplayName.value = m.displayName ?? ''
+  editProviderId.value = m.providerId ?? ''
   editOpen.value = true
 }
 
@@ -245,6 +252,8 @@ async function saveEdit() {
       rate: Number(inputText(editRate.value)),
       minPlan: editMinPlan.value === '' ? null : editMinPlan.value,
       displayName: displayName === '' ? null : displayName,
+      providerId: editProviderId.value === '' ? null : editProviderId.value,
+      upstreamName: m.upstreamName ?? m.name,
     })
     Object.assign(m, model)
     editOpen.value = false
@@ -253,51 +262,6 @@ async function saveEdit() {
     failToast(e)
   } finally {
     editSaving.value = false
-  }
-}
-
-const createOpen = ref(false)
-const newName = ref('')
-const newRate = ref('1')
-const newMinPlan = ref<AdminAiPlanGate | ''>('')
-const newDisplayName = ref('')
-const creating = ref(false)
-
-function openCreate() {
-  newName.value = ''
-  newRate.value = '1'
-  newMinPlan.value = ''
-  newDisplayName.value = ''
-  createOpen.value = true
-}
-
-const newNameInvalid = computed(() => inputText(newName.value).trim() === '')
-const newRateInvalid = computed(() => {
-  const raw = inputText(newRate.value).trim()
-  if (raw === '') return true
-  const n = Number(raw)
-  return !Number.isFinite(n) || n <= 0
-})
-const createInvalid = computed(() => newNameInvalid.value || newRateInvalid.value)
-
-async function createModel() {
-  if (createInvalid.value || creating.value) return
-  creating.value = true
-  try {
-    const displayName = inputText(newDisplayName.value).trim()
-    const { model } = await createAdminAiModel({
-      name: inputText(newName.value).trim(),
-      rate: Number(inputText(newRate.value)),
-      minPlan: newMinPlan.value === '' ? null : newMinPlan.value,
-      ...(displayName !== '' ? { displayName } : {}),
-    })
-    models.value = [model, ...models.value]
-    createOpen.value = false
-    pushToast(`模型「${model.name}」已创建`)
-  } catch (e) {
-    failToast(e)
-  } finally {
-    creating.value = false
   }
 }
 
@@ -461,6 +425,46 @@ async function createProvider() {
   }
 }
 
+async function workflowCreateProvider(input: { name: string; baseUrl: string; apiKey: string }) {
+  const { provider } = await createAdminAiProvider(input)
+  providers.value = [...providers.value, provider]
+  void loadStatus(true)
+  pushToast(`上游「${provider.name}」已接入，可继续发现模型`)
+  return provider
+}
+
+async function workflowDiscoverModels(provider: AdminAiProvider) {
+  const result = await discoverAdminAiProviderModels(provider.id)
+  return result.items
+}
+
+async function workflowSaveModel(input: SaveWorkflowModelInput) {
+  const payload = {
+    providerId: input.providerId,
+    upstreamName: input.upstreamName,
+    displayName: input.displayName,
+    contextWindow: input.contextWindow,
+    maxOutputTokens: input.maxOutputTokens,
+    capabilities: input.capabilities,
+    reasoningEfforts: input.reasoningEfforts,
+    defaultReasoningEffort: input.defaultReasoningEffort,
+    rate: input.rate,
+    minPlan: input.minPlan,
+    enabled: input.enabled,
+  }
+  const { model } = input.id
+    ? await updateAdminAiModel(input.id, payload)
+    : await createAdminAiModel({ ...payload, name: input.name })
+  return model
+}
+
+function workflowSaved(model: WorkflowAiModel) {
+  const index = models.value.findIndex((item) => item.id === model.id)
+  if (index >= 0) models.value[index] = model
+  else models.value.unshift(model)
+  void loadStatus(true)
+}
+
 const testingId = ref<number | null>(null)
 const testResults = ref<Record<number, AdminAiProviderTestResult>>({})
 
@@ -571,6 +575,11 @@ async function doDelete(p: AdminAiProvider) {
 let keysLoaded = false
 
 watch(tab, (t) => {
+  if (t === 'workflow') {
+    if (!modelsLoaded) { modelsLoaded = true; void loadModels() }
+    if (!provLoaded) { provLoaded = true; void loadProviders() }
+    return
+  }
   if (t === 'overview') {
     void loadStatus(true)
     return
@@ -590,6 +599,10 @@ watch(tab, (t) => {
 })
 
 onMounted(() => {
+  modelsLoaded = true
+  provLoaded = true
+  void loadModels()
+  void loadProviders()
   void loadOverview()
   void loadStatus()
 })
@@ -607,10 +620,21 @@ onBeforeUnmount(() => {
     <PageHeader
       eyebrow="运营台"
       title="AI 服务"
-      desc="模型计价、用户密钥与上游转发的集中管理；停用与吊销对新调用立即生效。"
+      desc="按“上游 → 发现模型 → 能力 → 定价”完成配置；另保留用量、密钥与运行维护。"
     />
 
     <SegmentedTabs v-model="tab" :tabs="tabs" class="mb-4" aria-label="AI 服务子页" />
+
+    <AiModelWorkflow
+      v-show="tab === 'workflow'"
+      :providers="providers"
+      :models="models as WorkflowAiModel[]"
+      :demo="useMock"
+      :create-provider="workflowCreateProvider"
+      :discover-models="workflowDiscoverModels"
+      :save-model="workflowSaveModel"
+      @saved="workflowSaved"
+    />
 
     <div v-show="tab === 'overview'" class="space-y-4">
       <div class="flex items-center gap-2">
@@ -772,9 +796,9 @@ onBeforeUnmount(() => {
           <h2 class="font-display text-lg font-medium text-ink">模型列表</h2>
           <p class="mt-0.5 text-2xs text-ink-faint">倍率决定 AF 计价，档位门以下的用户无法选用对应模型。</p>
         </div>
-        <button class="btn-ink min-h-11" @click="openCreate">
+        <button class="btn-ink min-h-11" @click="tab = 'workflow'">
           <Plus class="h-4 w-4" aria-hidden="true" />
-          新建模型
+          用配置流程添加
         </button>
       </div>
       <div class="mt-4">
@@ -788,8 +812,12 @@ onBeforeUnmount(() => {
               <p class="truncate text-2xs text-ink-faint">{{ row.displayName ?? '—' }}</p>
             </div>
           </template>
+          <template #cell-providerName="{ row }">
+            <span v-if="row.providerId && row.providerName" class="text-ink-soft">{{ row.providerName }}</span>
+            <span v-else class="text-warn">待绑定上游</span>
+          </template>
           <template #cell-rate="{ row }">
-            <span class="tabular-nums text-ink">×{{ row.rate }}</span>
+            <span class="tabular-nums text-ink">{{ row.rate }}</span>
           </template>
           <template #cell-minPlan="{ row }">
             <span class="text-ink-soft">{{ row.minPlan ? planGateLabel[row.minPlan] : '不限' }}</span>
@@ -947,7 +975,7 @@ onBeforeUnmount(() => {
       <div class="card min-w-0 p-4 md:p-5">
         <div class="flex items-baseline justify-between gap-3">
           <h2 class="font-display text-lg font-medium text-ink">上游列表</h2>
-          <p class="text-2xs text-ink-faint">删光后回落环境变量上游</p>
+          <p class="text-2xs text-ink-faint">删除后，关联模型需在模型库存中重新绑定</p>
         </div>
         <div class="mt-4">
           <Skeleton v-if="provLoading" :lines="3" />
@@ -1067,48 +1095,18 @@ onBeforeUnmount(() => {
             :disabled="editSaving"
           >
         </div>
+        <div>
+          <label class="label" :for="`model-provider-${editing.id}`">所属上游</label>
+          <select :id="`model-provider-${editing.id}`" v-model="editProviderId" class="input" :disabled="editSaving">
+            <option value="">待绑定，不指定上游</option>
+            <option v-for="provider in providers" :key="provider.id" :value="provider.id">{{ provider.name }} · {{ provider.baseUrlHost }}</option>
+          </select>
+          <p v-if="!editing.providerId" class="mt-1.5 text-2xs leading-5 text-warn">旧模型尚未绑定上游。选择后使用模型名作为上游标识，保存即完成重绑。</p>
+        </div>
         <button class="btn-ink min-h-11 w-full" :disabled="editSaving || editRateInvalid" @click="saveEdit">
           {{ editSaving ? '保存中…' : '保存修改' }}
         </button>
       </div>
-    </AdminDrawer>
-
-    <AdminDrawer :open="createOpen" title="新建模型" desc="新模型默认启用，本月用量从创建后开始累计" @close="createOpen = false">
-      <form class="space-y-5" @submit.prevent="createModel">
-        <div>
-          <label class="label" for="new-model-name">模型名（与上游一致）</label>
-          <input
-            id="new-model-name"
-            v-model="newName"
-            class="input font-mono"
-            type="text"
-            maxlength="60"
-            placeholder="如 deepseek-v3"
-          >
-          <p v-if="newNameInvalid" class="mt-1.5 text-2xs text-warn">模型名不能为空</p>
-        </div>
-        <div>
-          <label class="label" for="new-model-rate">倍率（正数，可带小数）</label>
-          <input id="new-model-rate" v-model="newRate" class="input" type="number" min="0.1" step="0.1" inputmode="decimal">
-          <p v-if="newRateInvalid" class="mt-1.5 text-2xs text-warn">倍率需为正数</p>
-        </div>
-        <div>
-          <label class="label" for="new-model-plan">档位门</label>
-          <select id="new-model-plan" v-model="newMinPlan" class="input">
-            <option value="">不限</option>
-            <option value="free">免费档及以上</option>
-            <option value="premium">赞助档及以上</option>
-            <option value="owner">仅 owner</option>
-          </select>
-        </div>
-        <div>
-          <label class="label" for="new-model-display">展示名（可选）</label>
-          <input id="new-model-display" v-model="newDisplayName" class="input" type="text" maxlength="60" placeholder="如 DeepSeek V3 · 通用">
-        </div>
-        <button type="submit" class="btn-ink min-h-11 w-full" :disabled="creating || createInvalid">
-          {{ creating ? '创建中…' : '创建模型' }}
-        </button>
-      </form>
     </AdminDrawer>
 
     <AdminDrawer

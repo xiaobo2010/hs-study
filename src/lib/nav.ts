@@ -7,6 +7,9 @@ import {
   GraduationCap,
   Languages,
   Library,
+  LineChart,
+  FolderOpen,
+  Presentation,
   ListChecks,
   NotebookPen,
   PenLine,
@@ -30,6 +33,14 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    label: '学习工具',
+    key: 'brand',
+    items: [
+      { to: '/courseware', title: '我的课件', icon: Presentation },
+      { to: '/library', title: '个人空间', icon: FolderOpen },
+    ],
+  },
+  {
     label: '语文',
     key: 'chinese',
     items: [
@@ -42,6 +53,7 @@ export const navGroups: NavGroup[] = [
     label: '数学',
     key: 'math',
     items: [
+      { to: '/math/lab', title: '数学探究', icon: LineChart },
       { to: '/math/daily', title: '每日一题', icon: CalendarDays },
       { to: '/math/diagnose', title: '拍题诊断与讲解', icon: Camera },
       { to: '/math/solve', title: '手写解答评分', icon: PenLine },

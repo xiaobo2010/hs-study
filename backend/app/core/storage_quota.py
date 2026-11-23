@@ -5,6 +5,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.asset import Asset
+from app.models.coach import CoachMessage
+from app.models.library import LibraryResource
+from app.models.memory import MemoryItem
+from app.models.note import MathNote
 from app.models.writing import WritingMaterial, WritingVersion, WritingWork
 
 MB = 1024 * 1024
@@ -38,6 +42,14 @@ def max_upload_bytes(plan: str | None) -> int:
     return int(max_upload_mb(plan)) * MB
 
 
+def total_bytes(usage: dict) -> int:
+    return (
+        int(usage["assets"]["bytes"])
+        + int(usage["texts"]["bytes"])
+        + int(usage.get("library", {}).get("bytes", 0))
+    )
+
+
 def _dialect_name(db: AsyncSession) -> str:
     bind = db.get_bind()
     return getattr(getattr(bind, "dialect", None), "name", "sqlite")
@@ -49,6 +61,19 @@ def _text_bytes(column: object, dialect: str) -> object:
     return func.length(func.cast(column, LargeBinary))
 
 
+async def _sum_text_bytes(
+    db: AsyncSession,
+    column: object,
+    user_column: object,
+    user_id: int,
+    dialect: str,
+) -> int:
+    value = await db.scalar(
+        select(func.coalesce(func.sum(_text_bytes(column, dialect)), 0)).where(user_column == user_id)
+    )
+    return int(value or 0)
+
+
 async def storage_usage(db: AsyncSession, user_id: int) -> dict:
     dialect = _dialect_name(db)
     asset_row = (
@@ -58,10 +83,8 @@ async def storage_usage(db: AsyncSession, user_id: int) -> dict:
             )
         )
     ).one()
-    material_bytes = await db.scalar(
-        select(func.coalesce(func.sum(_text_bytes(WritingMaterial.content, dialect)), 0)).where(
-            WritingMaterial.user_id == user_id
-        )
+    material_bytes = await _sum_text_bytes(
+        db, WritingMaterial.content, WritingMaterial.user_id, user_id, dialect
     )
     version_bytes = await db.scalar(
         select(func.coalesce(func.sum(_text_bytes(WritingVersion.text, dialect)), 0))
@@ -69,7 +92,25 @@ async def storage_usage(db: AsyncSession, user_id: int) -> dict:
         .join(WritingWork, WritingWork.id == WritingVersion.work_id)
         .where(WritingWork.user_id == user_id)
     )
+    note_bytes = await _sum_text_bytes(db, MathNote.content, MathNote.user_id, user_id, dialect)
+    memory_bytes = await _sum_text_bytes(db, MemoryItem.content, MemoryItem.user_id, user_id, dialect)
+    coach_bytes = await _sum_text_bytes(db, CoachMessage.content, CoachMessage.user_id, user_id, dialect)
+    library_row = (
+        await db.execute(
+            select(
+                func.count(LibraryResource.id),
+                func.coalesce(func.sum(LibraryResource.size_bytes), 0),
+            ).where(LibraryResource.user_id == user_id)
+        )
+    ).one()
     return {
         "assets": {"count": int(asset_row[0] or 0), "bytes": int(asset_row[1] or 0)},
-        "texts": {"bytes": int(material_bytes or 0) + int(version_bytes or 0)},
+        "texts": {
+            "bytes": int(material_bytes)
+            + int(version_bytes or 0)
+            + int(note_bytes)
+            + int(memory_bytes)
+            + int(coach_bytes)
+        },
+        "library": {"count": int(library_row[0] or 0), "bytes": int(library_row[1] or 0)},
     }
