@@ -83,6 +83,7 @@ def test_me_storage_empty_user(client, storage_dir: Path):
         "limitBytes": settings.storage_mb_free * 1024 * 1024,
         "assets": {"count": 0, "bytes": 0},
         "texts": {"bytes": 0},
+        "library": {"count": 0, "bytes": 0},
     }
 
 

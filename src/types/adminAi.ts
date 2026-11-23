@@ -1,4 +1,6 @@
 export type AdminAiPlanGate = 'free' | 'premium' | 'owner'
+export type AdminAiModelCapability = 'text' | 'vision' | 'reasoning'
+export type AdminAiModelBindingStatus = 'bound' | 'pending'
 
 export interface AdminAiUsage {
   calls: number
@@ -9,12 +11,35 @@ export interface AdminAiModel {
   id: number
   name: string
   displayName: string | null
+  providerId?: number | null
+  providerName?: string | null
+  upstreamName?: string | null
+  bindingStatus?: AdminAiModelBindingStatus
+  contextWindow?: number | null
+  maxOutputTokens?: number | null
+  capabilities?: AdminAiModelCapability[]
+  reasoningEfforts?: string[]
+  defaultReasoningEffort?: string | null
   rate: number
   minPlan: AdminAiPlanGate | null
   enabled: boolean
   updatedBy: number | null
   updatedAt: string
   usage: AdminAiUsage | null
+}
+
+export interface AdminAiDiscoveredModel {
+  upstreamName: string
+  name: string | null
+  contextWindow: number | null
+  maxOutputTokens: number | null
+  capabilities: AdminAiModelCapability[]
+  reasoningEfforts: string[]
+  rate: number | null
+}
+
+export interface AdminAiDiscoveredModels {
+  items: AdminAiDiscoveredModel[]
 }
 
 export interface AdminAiProvider {

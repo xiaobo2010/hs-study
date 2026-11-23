@@ -19,6 +19,7 @@ from app.models import CoachMessage, CoachSession
 from app.models import AdminAuditLog
 from app.models.ai import AiApiKey, AiModel, AiProvider, AiQuota, AiUsageLog
 from app.models.asset import Asset
+from app.models.library import Courseware, LibraryResource
 from app.models.redeem import RedeemCode, Redemption, UserPlanGrant
 from app.routers import (
     account,
@@ -32,9 +33,12 @@ from app.routers import (
     auth,
     chinese,
     coach,
+    courseware,
     english,
     jobs,
+    library,
     math,
+    math_lab,
     memory,
     profile,
     references,
@@ -62,8 +66,10 @@ MODELS = (
     CoachMessage,
     CoachSession,
     ContentItem,
+    Courseware,
     Job,
     KnowledgePoint,
+    LibraryResource,
     Mastery,
     Misconception,
     RedeemCode,
@@ -111,9 +117,9 @@ async def lifespan(app: FastAPI):
                 await task
 
 
-app = FastAPI(title="拾级 (The Stairs)", version="0.1.3", lifespan=lifespan)
+app = FastAPI(title="拾级 (The Stairs)", version="0.1.4", lifespan=lifespan)
 
-for router in (auth.router, profile.router, account.router, today.router, chinese.router, math.router, english.router, jobs.router, assets.router, ai.router, sponsor.router, admin.router, admin_ai.router, admin_library.router, admin_resources.router, admin_references.router, memory.router, coach.router, voice.router, references.router):
+for router in (auth.router, profile.router, account.router, library.router, courseware.router, today.router, chinese.router, math.router, math_lab.router, english.router, jobs.router, assets.router, ai.router, sponsor.router, admin.router, admin_ai.router, admin_library.router, admin_resources.router, admin_references.router, memory.router, coach.router, voice.router, references.router):
     app.include_router(router, prefix="/api/v1")
 
 install_error_handlers(app)

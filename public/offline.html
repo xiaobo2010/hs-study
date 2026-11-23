@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>拾级 · 暂时离线</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --paper: #f5f4ed;
+        --surface: #faf9f5;
+        --line: #e8e6dc;
+        --ink: #141413;
+        --ink-soft: #5e5d59;
+        --brand: #ad5334;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #141413;
+          --surface: #30302e;
+          --line: #494742;
+          --ink: #faf9f5;
+          --ink-soft: #c0bdb3;
+          --brand: #dc9073;
+        }
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        padding: 2rem;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: Georgia, 'Songti SC', 'STSong', 'SimSun', 'Noto Serif SC', serif;
+        line-height: 1.7;
+      }
+      main {
+        max-width: 26rem;
+        padding: 2rem;
+        border: 1px solid var(--line);
+        border-radius: 1rem;
+        background: var(--surface);
+      }
+      h1 {
+        margin: 0 0 0.75rem;
+        font-size: 1.5rem;
+        font-weight: 500;
+      }
+      p {
+        margin: 0 0 1rem;
+        color: var(--ink-soft);
+        font-size: 0.95rem;
+      }
+      button {
+        min-height: 2.5rem;
+        padding: 0 1rem;
+        border: 1px solid var(--line);
+        border-radius: 0.5rem;
+        background: var(--brand);
+        color: var(--paper);
+        font: inherit;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>网络暂时不可用</h1>
+      <p>页面资源已缓存在本地，恢复网络后可以继续学习。已经加载过的界面仍可离线查看。</p>
+      <button type="button" onclick="location.reload()">重新连接</button>
+    </main>
+  </body>
+</html>

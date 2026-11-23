@@ -1,4 +1,4 @@
-import { delay, notWiredError, parseApiError, requestJson } from './client'
+import { delay, notWiredError, parseApiError, requestJson, requestJsonCached } from './client'
 import { invalidateTodayBundle } from './today'
 import { useMock } from '@/lib/mode'
 import { pollJob, type JobAcceptedWire } from '@/lib/job'
@@ -252,7 +252,10 @@ export async function fetchCompositionTopics(): Promise<CompositionTopic[]> {
     await delay()
     return compositionTopics
   }
-  const topics = await requestJson<CompositionTopicWire[]>(COMPOSITION_TOPICS_PATH)
+  const topics = await requestJsonCached<CompositionTopicWire[]>(COMPOSITION_TOPICS_PATH, {
+    ttlMs: 10 * 60_000,
+    fallbackToCache: true,
+  })
   return topics.map((t) => ({
     id: t.id,
     material: t.material,

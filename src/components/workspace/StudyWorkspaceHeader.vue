@@ -40,14 +40,15 @@ withDefaults(defineProps<{
       <slot />
     </div>
 
-    <img
-      v-if="artwork"
-      :src="artwork"
-      alt=""
-      loading="lazy"
-      decoding="async"
-      class="workspace-header__art hidden aspect-video w-full rounded-lg border border-line object-cover sm:block"
-    />
+    <div v-if="artwork" class="workspace-header__art-frame hidden sm:block">
+      <img
+        :src="artwork"
+        alt=""
+        loading="lazy"
+        decoding="async"
+        class="workspace-header__art"
+      />
+    </div>
   </header>
 </template>
 
@@ -73,8 +74,33 @@ withDefaults(defineProps<{
   color: rgb(var(--workspace-accent));
 }
 
+.workspace-header__art-frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+  border-radius: 0.5rem;
+  background: linear-gradient(180deg, rgb(var(--c-paper) / 0.85), rgb(var(--c-surface)));
+}
+
+.workspace-header__art {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  -webkit-mask-image: radial-gradient(128% 138% at 50% 42%, #000 42%, rgba(0, 0, 0, 0.78) 62%, rgba(0, 0, 0, 0.28) 80%, transparent 100%),
+    linear-gradient(to bottom, transparent, black 10%, black 90%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: radial-gradient(128% 138% at 50% 42%, #000 42%, rgba(0, 0, 0, 0.78) 62%, rgba(0, 0, 0, 0.28) 80%, transparent 100%),
+    linear-gradient(to bottom, transparent, black 10%, black 90%, transparent);
+  mask-composite: intersect;
+}
+
 .workspace-header__art:where([data-theme='dark'] *) {
-  opacity: 0.78;
+  filter: saturate(0.42) brightness(0.5) contrast(0.92);
+  -webkit-mask-image: radial-gradient(118% 128% at 50% 42%, #000 34%, rgba(0, 0, 0, 0.7) 56%, rgba(0, 0, 0, 0.2) 76%, transparent 100%),
+    linear-gradient(to bottom, transparent, black 12%, black 88%, transparent);
+  mask-image: radial-gradient(118% 128% at 50% 42%, #000 34%, rgba(0, 0, 0, 0.7) 56%, rgba(0, 0, 0, 0.2) 76%, transparent 100%),
+    linear-gradient(to bottom, transparent, black 12%, black 88%, transparent);
 }
 
 @media (min-width: 640px) {

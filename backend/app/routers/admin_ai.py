@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import math
 import re
+import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +17,7 @@ from app.ai.config import ai_settings
 from app.ai.keys import ApiKeyError
 from app.ai.ocr import OcrError, resolve_engine
 from app.ai.provider_crypto import ProviderKeyError, encrypt_key, provider_key_hint
+from app.ai.providers import UpstreamError
 from app.core.deps import require_owner
 from app.db.engine import get_db
 from app.models.ai import AiApiKey, AiModel, AiProvider, AiUsageLog
@@ -57,11 +59,23 @@ def _usage_view(row) -> dict:
     return {"calls": int(row.calls), "units": int(row.units)}
 
 
-def _model_view(row: AiModel, usage: dict | None = None) -> dict:
+def _model_view(
+    row: AiModel, usage: dict | None = None, provider: AiProvider | None = None
+) -> dict:
+    provider = provider if row.provider_id is not None else None
     return {
         "id": row.id,
         "name": row.name,
         "displayName": row.display_name,
+        "providerId": row.provider_id,
+        "providerName": provider.name if provider is not None else None,
+        "upstreamName": row.upstream_name,
+        "bindingStatus": "bound" if provider is not None else "pending",
+        "contextWindow": row.context_window,
+        "maxOutputTokens": row.max_output_tokens,
+        "capabilities": list(row.capabilities or []),
+        "reasoningEfforts": list(row.reasoning_efforts or []),
+        "defaultReasoningEffort": row.default_reasoning_effort,
         "rate": float(row.rate),
         "minPlan": row.min_plan,
         "enabled": row.enabled,
@@ -225,6 +239,8 @@ async def list_models(
 ):
     _, start, end = _period_range(period)
     rows = list((await db.scalars(select(AiModel).order_by(AiModel.name))).all())
+    provider_rows = list((await db.scalars(select(AiProvider))).all())
+    providers_by_id = {row.id: row for row in provider_rows}
     usage_rows = (
         await db.execute(
             select(
@@ -238,7 +254,14 @@ async def list_models(
     ).all()
     usages = {row.model: _usage_view(row) for row in usage_rows}
     return {
-        "items": [_model_view(row, usages.get(row.name)) for row in rows],
+        "items": [
+            _model_view(
+                row,
+                usages.get(row.name),
+                providers_by_id.get(row.provider_id) if row.provider_id is not None else None,
+            )
+            for row in rows
+        ],
         "nextCursor": None,
     }
 
@@ -249,6 +272,9 @@ async def create_model(
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
+    provider = await db.get(AiProvider, body.provider_id)
+    if provider is None:
+        raise HTTPException(status_code=422, detail="provider_not_found")
     row = AiModel(**body.model_dump(), updated_by=owner.id)
     db.add(row)
     try:
@@ -257,7 +283,26 @@ async def create_model(
         await db.rollback()
         raise HTTPException(status_code=409, detail="model_already_exists") from None
     await db.refresh(row)
-    return {"model": _model_view(row)}
+    return {"model": _model_view(row, provider=provider)}
+
+
+def _validate_model_state(
+    *,
+    provider_id: int | None,
+    upstream_name: str | None,
+    capabilities: list[str] | None,
+    reasoning_efforts: list[str] | None,
+    default_reasoning_effort: str | None,
+) -> None:
+    if (provider_id is None) != (upstream_name is None):
+        raise HTTPException(status_code=422, detail="binding_incomplete")
+    if provider_id is not None and not upstream_name.strip():
+        raise HTTPException(status_code=422, detail="binding_incomplete")
+    if default_reasoning_effort is not None:
+        if "reasoning" not in (capabilities or []):
+            raise HTTPException(status_code=422, detail="reasoning_capability_required")
+        if reasoning_efforts and default_reasoning_effort not in reasoning_efforts:
+            raise HTTPException(status_code=422, detail="default_reasoning_effort_not_allowed")
 
 
 @router.patch("/models/{model_id}")
@@ -273,13 +318,30 @@ async def update_model(
     row = await db.get(AiModel, model_id)
     if row is None:
         raise HTTPException(status_code=404, detail="model_not_found")
+    provider_id = fields.get("provider_id", row.provider_id)
+    upstream_name = fields.get("upstream_name", row.upstream_name)
+    capabilities = fields.get("capabilities", row.capabilities)
+    reasoning_efforts = fields.get("reasoning_efforts", row.reasoning_efforts)
+    default_effort = fields.get("default_reasoning_effort", row.default_reasoning_effort)
+    _validate_model_state(
+        provider_id=provider_id,
+        upstream_name=upstream_name,
+        capabilities=capabilities,
+        reasoning_efforts=reasoning_efforts,
+        default_reasoning_effort=default_effort,
+    )
+    provider = None
+    if provider_id is not None:
+        provider = await db.get(AiProvider, provider_id)
+        if provider is None:
+            raise HTTPException(status_code=422, detail="provider_not_found")
     for key, value in fields.items():
         setattr(row, key, value)
     row.updated_by = owner.id
     row.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(row)
-    return {"model": _model_view(row)}
+    return {"model": _model_view(row, provider=provider)}
 
 
 @router.get("/providers")
@@ -377,6 +439,22 @@ async def check_provider(
     return await providers.test_provider(row)
 
 
+@router.post("/providers/{provider_id}/discover-models")
+async def discover_provider_models(
+    provider_id: int,
+    owner=Depends(require_owner),
+    db: AsyncSession = Depends(get_db),
+):
+    row = await db.get(AiProvider, provider_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="provider_not_found")
+    try:
+        items = await providers.discover_models(row)
+    except UpstreamError as exc:
+        return gateway.error_response(exc, uuid.uuid4().hex)
+    return {"items": items}
+
+
 @router.delete("/providers/{provider_id}", status_code=204)
 async def delete_provider(
     provider_id: int,
@@ -386,6 +464,9 @@ async def delete_provider(
     row = await db.get(AiProvider, provider_id)
     if row is None:
         raise HTTPException(status_code=404, detail="provider_not_found")
+    await db.execute(
+        update(AiModel).where(AiModel.provider_id == provider_id).values(provider_id=None)
+    )
     await db.delete(row)
     await db.commit()
 

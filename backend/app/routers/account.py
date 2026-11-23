@@ -52,10 +52,11 @@ async def my_storage(
     texts = usage["texts"]
     return {
         "plan": user.plan,
-        "usedBytes": assets["bytes"] + texts["bytes"],
+        "usedBytes": storage_quota.total_bytes(usage),
         "limitBytes": storage_quota.storage_limit_bytes(user.plan),
         "assets": {"count": assets["count"], "bytes": assets["bytes"]},
         "texts": {"bytes": texts["bytes"]},
+        "library": usage["library"],
     }
 
 

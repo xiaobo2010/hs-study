@@ -3,8 +3,10 @@ import { requestJson } from './client'
 import { useMock } from '@/lib/mode'
 import type { CursorPage } from '@/types/admin'
 import type {
+  AdminAiDiscoveredModels,
   AdminAiKey,
   AdminAiModel,
+  AdminAiModelCapability,
   AdminAiOverview,
   AdminAiPlanGate,
   AdminAiProvider,
@@ -24,8 +26,15 @@ export interface AdminAiKeysQuery {
 export interface CreateAdminAiModelInput {
   name: string
   rate: number
+  providerId: number
+  upstreamName: string
   minPlan?: AdminAiPlanGate | null
   displayName?: string
+  contextWindow?: number | null
+  maxOutputTokens?: number | null
+  capabilities?: AdminAiModelCapability[]
+  reasoningEfforts?: string[]
+  defaultReasoningEffort?: string | null
   enabled?: boolean
 }
 
@@ -34,6 +43,13 @@ export interface UpdateAdminAiModelInput {
   minPlan?: AdminAiPlanGate | null
   displayName?: string | null
   enabled?: boolean
+  providerId?: number | null
+  upstreamName?: string | null
+  contextWindow?: number | null
+  maxOutputTokens?: number | null
+  capabilities?: AdminAiModelCapability[]
+  reasoningEfforts?: string[]
+  defaultReasoningEffort?: string | null
 }
 
 export interface CreateAdminAiProviderInput {
@@ -160,6 +176,11 @@ export async function testAdminAiProvider(id: number): Promise<AdminAiProviderTe
     return mock.testMockAdminAiProvider(id)
   }
   return requestJson<AdminAiProviderTestResult>(`${BASE}/providers/${id}/test`, { method: 'POST' })
+}
+
+export async function discoverAdminAiProviderModels(id: number): Promise<AdminAiDiscoveredModels> {
+  if (useMock) return { items: [] }
+  return requestJson<AdminAiDiscoveredModels>(`${BASE}/providers/${id}/discover-models`, { method: 'POST' })
 }
 
 export async function deleteAdminAiProvider(id: number): Promise<void> {

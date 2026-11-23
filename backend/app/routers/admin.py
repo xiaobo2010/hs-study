@@ -477,7 +477,7 @@ async def user_detail(
         {
             "fuel": snap["fuel"],
             "storage": {
-                "usedBytes": usage_store["assets"]["bytes"] + usage_store["texts"]["bytes"],
+                "usedBytes": storage_quota.total_bytes(usage_store),
                 "limitBytes": storage_quota.storage_limit_bytes(merged),
             },
             "usage": {

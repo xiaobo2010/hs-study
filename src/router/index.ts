@@ -76,6 +76,21 @@ const router = createRouter({
           component: preloadableRoute(() => import('@/views/CoachView.vue')),
         },
         {
+          path: 'courseware',
+          name: 'courseware',
+          component: preloadableRoute(() => import('@/views/courseware/CoursewareLibraryView.vue')),
+        },
+        {
+          path: 'courseware/:id',
+          name: 'courseware-detail',
+          component: preloadableRoute(() => import('@/views/courseware/CoursewareView.vue')),
+        },
+        {
+          path: 'library',
+          name: 'library',
+          component: preloadableRoute(() => import('@/views/library/PersonalSpaceView.vue')),
+        },
+        {
           path: 'chinese/composition',
           name: 'chinese-composition',
           component: loadComposition,
@@ -118,6 +133,11 @@ const router = createRouter({
           name: 'chinese-dictation-due',
           component: preloadableRoute(() => import('@/views/chinese/DictationView.vue')),
           props: { mode: 'due' },
+        },
+        {
+          path: 'math/lab',
+          name: 'math-lab',
+          component: preloadableRoute(() => import('@/views/math/MathLabView.vue')),
         },
         {
           path: 'math/solve',

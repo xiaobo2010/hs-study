@@ -7,6 +7,9 @@
     @apply bg-paper font-body text-ink antialiased;
     font-size: 18px;
     line-height: 1.7;
+    font-weight: 500;
+    letter-spacing: 0.012em;
+    -webkit-text-stroke: 0.01em currentColor;
     text-rendering: optimizeLegibility;
   }
   h1,

@@ -24,3 +24,11 @@ app.config.errorHandler = (err, _instance, info) => {
 app.use(router).mount('#app')
 const stopRoutePreload = installRoutePreload(router)
 import.meta.hot?.dispose(stopRoutePreload)
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .catch((error) => console.error('[sw] 注册失败:', error))
+  })
+}

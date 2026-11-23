@@ -25,7 +25,7 @@ function cycle() {
   <div class="flex shrink-0 items-center">
     <button
       type="button"
-      class="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-line bg-surface text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink motion-reduce:transition-none"
+      class="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-surface text-ink-soft shadow-pop transition-[background-color,color,box-shadow] hover:bg-sand/60 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
       :aria-label="description"
       :title="description"
       @click="cycle"

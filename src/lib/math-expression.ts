@@ -4,28 +4,51 @@ type Node =
   | { kind: 'variable'; depth: number }
   | { kind: 'unary'; operator: string; operand: Node; depth: number }
   | { kind: 'binary'; operator: string; left: Node; right: Node; depth: number }
-  | { kind: 'call'; fn: (value: number) => number; argument: Node; depth: number }
+  | { kind: 'call'; fn: string; argument: Node; depth: number }
+  | { kind: 'factorial'; operand: Node; depth: number }
+
+export type MathAngleMode = 'rad' | 'deg'
 
 const MAX_LENGTH = 160
 const MAX_TOKENS = 128
 const MAX_DEPTH = 24
 const MAX_EXPONENT = 1024
-const functions = new Map<string, (value: number) => number>([
-  ['sin', Math.sin],
-  ['cos', Math.cos],
-  ['tan', Math.tan],
-  ['asin', Math.asin],
-  ['acos', Math.acos],
-  ['atan', Math.atan],
-  ['sqrt', Math.sqrt],
-  ['abs', Math.abs],
-  ['ln', Math.log],
-  ['log', Math.log10],
-  ['exp', Math.exp],
-  ['floor', Math.floor],
-  ['ceil', Math.ceil],
-  ['round', Math.round],
+const MAX_FACTORIAL = 170
+
+function toRadians(value: number, mode: MathAngleMode): number {
+  return mode === 'deg' ? value * Math.PI / 180 : value
+}
+
+function fromRadians(value: number, mode: MathAngleMode): number {
+  return mode === 'deg' ? value * 180 / Math.PI : value
+}
+
+const functions = new Map<string, (value: number, mode: MathAngleMode) => number>([
+  ['sin', (value, mode) => Math.sin(toRadians(value, mode))],
+  ['cos', (value, mode) => Math.cos(toRadians(value, mode))],
+  ['tan', (value, mode) => {
+    const radians = toRadians(value, mode)
+    return Math.abs(Math.cos(radians)) <= 1e-12 ? NaN : Math.tan(radians)
+  }],
+  ['asin', (value, mode) => fromRadians(Math.asin(value), mode)],
+  ['acos', (value, mode) => fromRadians(Math.acos(value), mode)],
+  ['atan', (value, mode) => fromRadians(Math.atan(value), mode)],
+  ['sqrt', (value) => Math.sqrt(value)],
+  ['abs', (value) => Math.abs(value)],
+  ['ln', (value) => Math.log(value)],
+  ['log', (value) => Math.log10(value)],
+  ['exp', (value) => Math.exp(value)],
+  ['floor', (value) => Math.floor(value)],
+  ['ceil', (value) => Math.ceil(value)],
+  ['round', (value) => Math.round(value)],
 ])
+
+function factorial(value: number): number {
+  if (!Number.isInteger(value) || value < 0 || value > MAX_FACTORIAL) return NaN
+  let result = 1
+  for (let index = 2; index <= value; index += 1) result *= index
+  return result
+}
 
 function tokenize(expression: string): Token[] {
   const tokens: Token[] = []
@@ -45,7 +68,7 @@ function tokenize(expression: string): Token[] {
       token = { kind: 'number', value: number[0] }
     } else if (identifier) {
       token = { kind: 'identifier', value: identifier[0] }
-    } else if ('+-*/^()'.includes(rest[0])) {
+    } else if ('+-*/^()!'.includes(rest[0])) {
       token = { kind: 'symbol', value: rest[0] }
     } else {
       throw new Error(`数学表达式含有非法字符：${rest[0]}`)
@@ -58,18 +81,22 @@ function tokenize(expression: string): Token[] {
   return tokens
 }
 
-function evaluate(node: Node, x: number): number {
+function evaluate(node: Node, x: number, angleMode: MathAngleMode): number {
   switch (node.kind) {
     case 'number': return node.value
     case 'variable': return x
     case 'unary': {
-      const value = evaluate(node.operand, x)
+      const value = evaluate(node.operand, x, angleMode)
       return node.operator === '-' ? -value : value
     }
-    case 'call': return node.fn(evaluate(node.argument, x))
+    case 'call': {
+      const fn = functions.get(node.fn)
+      return fn ? fn(evaluate(node.argument, x, angleMode), angleMode) : NaN
+    }
+    case 'factorial': return factorial(evaluate(node.operand, x, angleMode))
     case 'binary': {
-      const left = evaluate(node.left, x)
-      const right = evaluate(node.right, x)
+      const left = evaluate(node.left, x, angleMode)
+      const right = evaluate(node.right, x, angleMode)
       switch (node.operator) {
         case '+': return left + right
         case '-': return left - right
@@ -84,7 +111,17 @@ function evaluate(node: Node, x: number): number {
   }
 }
 
-export function compileMathExpression(expression: string): (x: number) => number {
+export interface MathExpressionOptions {
+  angleMode?: MathAngleMode
+  allowVariable?: boolean
+}
+
+export function compileMathExpressionWithOptions(
+  expression: string,
+  options: MathExpressionOptions = {},
+): (x?: number) => number {
+  const angleMode = options.angleMode ?? 'rad'
+  const allowVariable = options.allowVariable ?? true
   if (typeof expression !== 'string') throw new Error('数学表达式必须是字符串')
   if (expression.length > MAX_LENGTH) throw new Error('数学表达式长度不能超过160个字符')
   if (!expression.trim()) throw new Error('数学表达式不能为空')
@@ -129,21 +166,30 @@ export function compileMathExpression(expression: string): (x: number) => number
     }
     if (token.kind === 'identifier') {
       position += 1
-      if (token.value === 'x') return { kind: 'variable', depth: 1 }
+      if (token.value === 'x') {
+        if (!allowVariable) throw new Error('科学计算器不支持变量 x')
+        return { kind: 'variable', depth: 1 }
+      }
       if (token.value === 'pi' || token.value === 'e') {
         return { kind: 'number', value: token.value === 'pi' ? Math.PI : Math.E, depth: 1 }
       }
-      const fn = functions.get(token.value)
-      if (!fn) throw new Error(`数学表达式含有非法标识符：${token.value}`)
+      if (!functions.has(token.value)) throw new Error(`数学表达式含有非法标识符：${token.value}`)
       if (!consume('(')) throw new Error('数学函数的参数必须放在括号内')
       const argument = nested(sum)
       expectClosing()
-      return checked({ kind: 'call', fn, argument, depth: argument.depth + 1 })
+      return checked({ kind: 'call', fn: token.value, argument, depth: argument.depth + 1 })
     }
     throw new Error('数学表达式缺少数值、变量或函数参数')
   }
+  function postfix(): Node {
+    let node = primary()
+    while (consume('!')) {
+      node = checked({ kind: 'factorial', operand: node, depth: node.depth + 1 })
+    }
+    return node
+  }
   function power(): Node {
-    const left = primary()
+    const left = postfix()
     return consume('^') ? binary('^', left, nested(unary)) : left
   }
   function unary(): Node {
@@ -172,5 +218,13 @@ export function compileMathExpression(expression: string): (x: number) => number
   }
   const root = sum()
   if (peek().kind !== 'end') throw new Error('数学表达式存在多余内容或缺少运算符')
-  return (x: number) => evaluate(root, x)
+  return (x = 0) => evaluate(root, x, angleMode)
+}
+
+export function compileMathExpression(expression: string): (x: number) => number {
+  const compiled = compileMathExpressionWithOptions(expression, {
+    angleMode: 'rad',
+    allowVariable: true,
+  })
+  return (x: number) => compiled(x)
 }

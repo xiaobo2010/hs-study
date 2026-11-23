@@ -41,6 +41,14 @@ export async function parseApiError(response: Response): Promise<ApiError> {
   return new ApiError(code, message, response.status, requestId)
 }
 
+import { readLocalCache, writeLocalCache } from '../lib/local-cache'
+
+export interface LocalCachePolicy {
+  ttlMs: number
+  fallbackToCache?: boolean
+  key?: string
+}
+
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: 'include', ...init })
   if (!response.ok) throw await parseApiError(response)
@@ -48,4 +56,30 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
   const text = await response.text()
   if (text.trim() === '') return undefined as T
   return JSON.parse(text) as T
+}
+
+function canFallback(error: unknown): boolean {
+  if (error instanceof DOMException && error.name === 'AbortError') return false
+  if (error instanceof ApiError) return error.status >= 500
+  return true
+}
+
+export async function requestJsonCached<T>(
+  path: string,
+  policy: LocalCachePolicy,
+  init?: RequestInit,
+): Promise<T> {
+  const method = (init?.method ?? 'GET').toUpperCase()
+  const cacheable = method === 'GET'
+  const cacheKey = policy.key ?? path
+  const entry = cacheable ? await readLocalCache<T>(cacheKey) : undefined
+  if (entry && Date.now() - entry.storedAt < policy.ttlMs) return entry.value
+  try {
+    const value = await requestJson<T>(path, init)
+    if (cacheable) await writeLocalCache(cacheKey, value)
+    return value
+  } catch (error) {
+    if (cacheable && policy.fallbackToCache && entry && canFallback(error)) return entry.value
+    throw error
+  }
 }

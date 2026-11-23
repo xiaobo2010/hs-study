@@ -118,6 +118,17 @@ async def list_models(
         "models": [row.name for row in rows],
         "default": ai_settings().default_model,
         "modelGate": {row.name: row.min_plan for row in rows if row.min_plan is not None},
+        "modelInfo": {
+            row.name: {
+                "displayName": row.display_name,
+                "contextWindow": getattr(row, "context_window", None),
+                "maxOutputTokens": getattr(row, "max_output_tokens", None),
+                "capabilities": list(getattr(row, "capabilities", None) or []),
+                "reasoningEfforts": list(getattr(row, "reasoning_efforts", None) or []),
+                "defaultReasoningEffort": getattr(row, "default_reasoning_effort", None),
+            }
+            for row in rows
+        },
     }
 
 
