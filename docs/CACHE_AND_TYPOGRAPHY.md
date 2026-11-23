@@ -26,7 +26,7 @@
 
 ## 字体与背景
 
-- 标题走楷体气质（`Kaiti SC`/`KaiTi`/`AR PL UKai CN`），西文仍用 Georgia；正文中文落到宋体（`Songti SC`/`SimSun`/`Noto Serif SC`），西文保持系统无衬线。全部是系统字体，不新增字体文件下载。
+- 标题已按后续验收反馈恢复 Claude 风格宋体，西文仍用 Georgia；正文中文保留宋体（`Songti SC`/`SimSun`/`Noto Serif SC`），西文保持系统无衬线。全部是系统字体，不新增字体文件下载。
 - 宋体笔画偏细，正文统一加 `font-weight: 500`、`letter-spacing: 0.012em` 与 `-webkit-text-stroke: 0.01em currentColor`，只加粗不换字体。
 - 工作区插画改为「图片 + 遮罩淡出」：径向遮罩加上下边缘渐变，浅色模式下米色插画融进米白卡片，暗色模式下压暗降饱和后融进黑色卡片，不再是硬边矩形。
 - 语文作文入口卡片的插画改成左右加上下双向渐变遮罩（`mask-composite: intersect`），暗色下同步压暗。

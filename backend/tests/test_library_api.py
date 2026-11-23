@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import xml.etree.ElementTree as ET
 
 import pytest
 from sqlalchemy import func, select
@@ -162,6 +163,72 @@ def test_svg_is_sanitized_and_executable_svg_rejected(client):
     )
     assert safe.status_code == 201, safe.text
     assert "onclick" not in safe.json()["payload"]["svg"]
+
+
+PNG_DATA_URI = (
+    "data:image/png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+
+def _svg_with_image(href: str, *, extra: str = "", xlink: bool = False) -> str:
+    xlink_attr = ' xmlns:xlink="http://www.w3.org/1999/xlink"' if xlink else ""
+    href_attr = "xlink:href" if xlink else "href"
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg"{xlink_attr} width="760" height="440">'
+        '<rect width="760" height="440" fill="#faf9f5"/>'
+        f'<image {href_attr}="{href}" x="0" y="0" width="760" height="440" opacity="0.8"{extra}/>'
+        "</svg>"
+    )
+
+
+def _local_tag(element: ET.Element) -> str:
+    return element.tag.rsplit("}", 1)[-1]
+
+
+def test_function_plot_svg_keeps_embedded_png_annotation(client):
+    svg = _svg_with_image(PNG_DATA_URI, extra=' onload="alert(1)"')
+    created = _create_plot(client, title="带笔迹图层", svg=svg)
+    assert created.status_code == 201, created.text
+    body = created.json()
+    stored = body["payload"]["svg"]
+    assert "<image" in stored
+    assert PNG_DATA_URI in stored
+    assert "onload" not in stored
+
+    download = client.get(f"{API}/{body['id']}/download", headers=STUDENT)
+    assert download.status_code == 200, download.text
+    assert download.headers["content-type"].startswith("image/svg+xml")
+    root = ET.fromstring(download.text)
+    images = [element for element in root.iter() if _local_tag(element) == "image"]
+    assert len(images) == 1
+    assert images[0].get("href") == PNG_DATA_URI
+    assert images[0].get("width") == "760"
+    assert all(not name.lower().startswith("on") for name in images[0].attrib)
+
+
+def test_function_plot_svg_removes_unsafe_image_hrefs(client):
+    unsafe_svgs = [
+        _svg_with_image("https://evil.example/track.png"),
+        _svg_with_image("javascript:alert(1)"),
+        _svg_with_image("data:image/svg+xml;base64,PHN2Zy8+"),
+        _svg_with_image("https://evil.example/xlink.png", xlink=True),
+    ]
+    for index, svg in enumerate(unsafe_svgs):
+        created = _create_plot(client, title=f"外链批注 {index}", svg=svg)
+        assert created.status_code == 201, created.text
+        stored = created.json()["payload"]["svg"]
+        assert "<image" not in stored
+        assert "evil.example" not in stored
+        assert "javascript" not in stored
+        assert "image/svg+xml" not in stored
+
+    body = created.json()
+    download = client.get(f"{API}/{body['id']}/download", headers=STUDENT)
+    assert download.status_code == 200
+    root = ET.fromstring(download.text)
+    assert [element for element in root.iter() if _local_tag(element) == "image"] == []
+    assert "evil.example" not in download.text
 
 
 def test_list_filters_and_cursor_pagination(client):
@@ -508,3 +575,189 @@ def test_plot_state_must_match_legacy_fields(client):
         },
     )
     assert bad_color.status_code == 422
+
+
+def _annotation_document() -> dict:
+    return {
+        "version": 1,
+        "width": 760,
+        "height": 440,
+        "items": [
+            {
+                "id": "stroke-1",
+                "kind": "stroke",
+                "tool": "pen",
+                "style": {"color": "#30302e", "width": 4.5, "lineDash": "solid"},
+                "points": [
+                    {"x": 12.5, "y": 18, "pressure": 0.42, "time": 1680000000000, "pointerType": "pen"},
+                    {"x": 34, "y": 56.25, "pressure": 0.78, "time": 1680000000016, "pointerType": "pen"},
+                    {"x": 60, "y": 90, "pressure": 0.6, "time": 1680000000032, "pointerType": "touch"},
+                ],
+            },
+            {
+                "id": "shape-1",
+                "kind": "shape",
+                "shape": "rect",
+                "style": {"color": "#a54732", "width": 3, "lineDash": "dashed"},
+                "start": {"x": 100, "y": 120, "pressure": 0.5, "time": 1680000000100},
+                "end": {"x": 300, "y": 260, "pressure": 0.5, "time": 1680000000101},
+            },
+            {
+                "id": "axes-1",
+                "kind": "axes",
+                "axes": "cartesian",
+                "style": {"color": "#326d76", "width": 2, "lineDash": "dotted"},
+                "x": 380,
+                "y": 220,
+                "width": 260,
+                "height": 180,
+                "step": 20,
+            },
+        ],
+    }
+
+
+def _annotation_state(**overrides) -> dict:
+    state = {
+        "functions": [{"expression": "x^2", "color": "#12abef", "visible": True}],
+        "xRange": [-5, 5],
+        "yRange": [-2, 10],
+        "annotation": _annotation_document(),
+    }
+    state.update(overrides)
+    return state
+
+
+def test_function_plot_annotation_round_trip(client):
+    annotation = _annotation_document()
+    state = _annotation_state()
+    created = _create_plot(client, title="带批注函数图", functions=["x^2"], state=state)
+    assert created.status_code == 201, created.text
+    body = created.json()
+    stored = body["payload"]["state"]["annotation"]
+    assert stored["version"] == 1
+    assert stored["width"] == 760
+    assert stored["height"] == 440
+    assert len(stored["items"]) == 3
+    stroke = stored["items"][0]
+    assert stroke["kind"] == "stroke"
+    assert len(stroke["points"]) == 3
+    assert stroke["points"][0]["pressure"] == 0.42
+    assert stroke["points"][0]["pointerType"] == "pen"
+    assert stored["items"][1]["shape"] == "rect"
+    assert stored["items"][2]["axes"] == "cartesian"
+    assert "pointerType" not in stored["items"][1]["start"]
+    assert stored["items"][2]["step"] == 20
+
+    detail = client.get(f"{API}/{body['id']}", headers=STUDENT)
+    assert detail.status_code == 200
+    detail_annotation = detail.json()["payload"]["state"]["annotation"]
+    assert detail_annotation == annotation
+    assert detail_annotation["items"][2]["step"] == 20
+
+
+def test_legacy_plot_state_without_annotation_is_accepted(client):
+    legacy = {
+        "functions": [{"expression": "x", "visible": True}],
+        "xRange": [-5, 5],
+        "yRange": [-2, 10],
+    }
+    created = _create_plot(client, title="旧状态函数图", functions=["x"], state=legacy)
+    assert created.status_code == 201, created.text
+    assert "annotation" not in created.json()["payload"]["state"]
+
+    payload = _plot_payload(functions=["x"], xRange=[-5, 5], yRange=[-2, 10])
+    created_legacy = client.post(
+        API,
+        headers=STUDENT,
+        json={"kind": "function_plot", "title": "无状态旧图", "payload": payload},
+    )
+    assert created_legacy.status_code == 201, created_legacy.text
+    assert created_legacy.json()["payload"]["state"] is None
+
+
+def test_invalid_annotation_is_rejected(client):
+    def mutate(path, value):
+        document = _annotation_document()
+        target = document
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+        return document
+
+    invalid_documents = [
+        mutate(["version"], 2),
+        mutate(["width"], 800),
+        mutate(["height"], 400),
+        mutate(["unexpected"], True),
+        mutate(["items", 0, "style", "color"], "red"),
+        mutate(["items", 0, "style", "width"], 100),
+        mutate(["items", 0, "style", "lineDash"], "wavy"),
+        mutate(["items", 0, "points", 0, "x"], 10001),
+        mutate(["items", 0, "points", 0, "pressure"], 1.5),
+        mutate(["items", 0, "points", 0, "time"], -1),
+        mutate(["items", 0, "points", 0, "pointerType"], "eraser"),
+        mutate(["items", 0, "points", 0, "unknown"], 1),
+        mutate(["items", 0, "tool"], "eraser"),
+        mutate(["items", 0, "points"], []),
+        mutate(["items", 0, "id"], ""),
+        mutate(["items", 1, "start", "y"], 10001),
+        mutate(["items", 2, "width"], 0),
+        mutate(["items"], [{"id": "x", "kind": "stroke", "tool": "pen", "style": {}, "points": [], "extra": 1}]),
+    ]
+    for index, annotation in enumerate(invalid_documents):
+        response = _create_plot(
+            client,
+            title=f"非法批注 {index}",
+            functions=["x^2"],
+            state=_annotation_state(annotation=annotation),
+        )
+        assert response.status_code == 422, (index, response.text)
+        assert response.json()["error"]["code"] == "library_payload_invalid"
+
+
+def test_annotation_payload_size_limit(client):
+    points = [
+        {"x": index % 760, "y": index % 440, "pressure": 0.5, "time": 1680000000000 + index}
+        for index in range(12000)
+    ]
+    annotation = {
+        "version": 1,
+        "width": 760,
+        "height": 440,
+        "items": [
+            {
+                "id": "long-stroke",
+                "kind": "stroke",
+                "tool": "pen",
+                "style": {"color": "#30302e", "width": 4, "lineDash": "solid"},
+                "points": points,
+            }
+        ],
+    }
+    response = _create_plot(
+        client,
+        title="超大笔迹",
+        functions=["x^2"],
+        state=_annotation_state(annotation=annotation),
+    )
+    assert response.status_code == 413, response.text
+    assert response.json()["error"]["code"] == "library_annotation_too_large"
+
+
+def test_math_lab_plot_state_strips_annotation_from_prompt():
+    import json
+
+    from app.routers.math_lab import _user_content
+    from app.schemas.math_lab import MathLabAskIn
+
+    payload = MathLabAskIn.model_validate(
+        {
+            "mode": "plot",
+            "question": "这条线对吗",
+            "state": _annotation_state(),
+        }
+    )
+    content = json.loads(_user_content(payload))
+    assert "annotation" not in content["state"]
+    assert content["state"]["functions"][0]["expression"] == "x^2"

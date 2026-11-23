@@ -1,5 +1,6 @@
 import { parseApiError, requestJson } from './client'
 import type { CoursewareMeta, CoursewarePage } from './courseware'
+import type { InkDocument } from '@/lib/ink'
 
 const LIBRARY_PATH = '/api/v1/me/library'
 
@@ -72,6 +73,7 @@ export interface FunctionPlotStatePayload {
   functions: Array<{ expression: string; color?: string | null; visible?: boolean }>
   xRange: [number, number]
   yRange: [number, number]
+  annotation?: InkDocument | null
 }
 
 export interface FunctionPlotPayload {

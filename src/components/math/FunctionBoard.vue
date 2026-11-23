@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { Download, Minus, Plus, RotateCcw, Trash2 } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { Download, Minus, PenLine, Plus, RotateCcw, Trash2, Move } from 'lucide-vue-next'
+import InkCanvas from '@/components/ink/InkCanvas.vue'
+import { createInkDocument, renderInkDocument, sanitizeInkDocument, type InkDocument } from '@/lib/ink'
 import { buildPlotSvg, createDefaultPlotState, isPlotRange, PLOT_COLORS, samplePlotFunction, sanitizePlotState, type PlotState } from '@/lib/math-lab'
 
 export type FunctionPlotSpec = PlotState
@@ -39,24 +41,115 @@ const svgRef = ref<SVGSVGElement | null>(null)
 const dragging = ref(false)
 let drag: { pointerId: number; x: number; y: number; width: number; height: number; xr: [number, number]; yr: [number, number] } | null = null
 const clipId = `math-board-${Math.random().toString(36).slice(2, 9)}`
+const PLOT_BACKGROUND = '#faf8f2'
+const mode = ref<'plot' | 'ink'>('plot')
+const annotation = ref<InkDocument>(createInkDocument(W, H))
+const inkKey = ref(0)
+const plotPhoto = ref<HTMLImageElement | null>(null)
+let photoUrl: string | null = null
+let photoToken = 0
+const powerBase = ref('x')
+const powerExponent = ref('2')
+const powerError = ref('')
+const trigChoice = ref('sin')
+const trigError = ref('')
+const trigGroups = [
+  { label: '基本三角函数（弧度）', options: ['sin', 'cos', 'tan', 'sec', 'csc', 'cot'] },
+  { label: '反三角函数（弧度）', options: ['asin', 'acos', 'atan'] },
+  { label: '双曲函数', options: ['sinh', 'cosh', 'tanh', 'asinh', 'acosh', 'atanh'] },
+]
 
 function load(spec?: FunctionPlotSpec) {
   const source = (spec ? sanitizePlotState(spec) : null) ?? createDefaultPlotState()
   rows.value = source.functions.slice(0, 8).map((fn, index) => ({ id: nextId++, expression: fn.expression, draft: fn.expression, color: fn.color ?? colors[index % colors.length] ?? colors[0]!, visible: fn.visible !== false, error: '' }))
   if (!rows.value.length) rows.value = [{ id: nextId++, expression: 'x', draft: 'x', color: colors[0]!, visible: true, error: '' }]
+  if (spec && Object.prototype.hasOwnProperty.call(spec, 'annotation')) {
+    annotation.value = sanitizeInkDocument(spec.annotation) ?? createInkDocument(W, H)
+    inkKey.value += 1
+  }
   setRange(source.xRange, source.yRange, false)
   feedback.value = ''
 }
 
 watch(() => props.initial, load, { immediate: true, deep: true })
 
+watch(
+  () => [
+    rows.value.map((row) => `${row.expression}|${row.visible}|${row.color}`).join('~'),
+    xRange.value.join(','),
+    yRange.value.join(','),
+  ],
+  () => {
+    if (mode.value === 'ink') void refreshPhoto()
+  },
+)
+
 function snapshot(): FunctionPlotSpec {
   return {
     functions: rows.value.map((row) => ({ expression: row.expression, color: row.color, visible: row.visible })),
     xRange: [...xRange.value],
     yRange: [...yRange.value],
+    ...(annotation.value.items.length ? { annotation: annotation.value } : {}),
   }
 }
+
+function plotOnly(): PlotState {
+  const { functions, xRange, yRange } = snapshot()
+  return { functions, xRange, yRange }
+}
+
+async function refreshPhoto() {
+  const token = ++photoToken
+  const svg = buildPlotSvg(plotOnly(), {
+    width: W,
+    height: H,
+    samples: 1200,
+    padding: { left: L, right: R, top: T, bottom: B },
+    background: PLOT_BACKGROUND,
+  }).svg
+  const objectUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }))
+  const image = new Image()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve()
+      image.onerror = () => reject(new Error('图表格线底图生成失败'))
+      image.src = objectUrl
+    })
+  } catch {
+    URL.revokeObjectURL(objectUrl)
+    if (token === photoToken) {
+      plotPhoto.value = null
+      feedback.value = '图表格线底图生成失败，仍可继续批注。'
+    }
+    return
+  }
+  if (token !== photoToken) {
+    URL.revokeObjectURL(objectUrl)
+    return
+  }
+  if (photoUrl) URL.revokeObjectURL(photoUrl)
+  photoUrl = objectUrl
+  plotPhoto.value = image
+}
+
+function setMode(next: 'plot' | 'ink') {
+  if (mode.value === next) return
+  mode.value = next
+  feedback.value = next === 'ink' ? '批注固定在当前画布坐标，移动图像后笔迹不会跟随曲线。' : ''
+  if (next === 'ink') void refreshPhoto()
+}
+
+function onInkChange(document: InkDocument) {
+  annotation.value = document
+  feedback.value = '有尚未保存的更改'
+  emit('change', snapshot())
+}
+
+onBeforeUnmount(() => {
+  photoToken += 1
+  if (photoUrl) URL.revokeObjectURL(photoUrl)
+  photoUrl = null
+})
 
 function changed() {
   feedback.value = '有尚未保存的更改'
@@ -85,6 +178,29 @@ function removeFunction(index: number) {
   if (rows.value.length <= 1) return
   rows.value.splice(index, 1)
   changed()
+}
+
+function pushExpression(expression: string): string | null {
+  if (rows.value.length >= 8) return '最多 8 个函数，请先删除一个再添加。'
+  const sampled = samplePlotFunction(expression, [-1, 1], 2)
+  if (sampled.error) return sampled.error
+  rows.value.push({ id: nextId++, expression, draft: expression, color: colors[rows.value.length % colors.length], visible: true, error: '' })
+  changed()
+  return null
+}
+
+function addPowerFunction() {
+  const base = powerBase.value.trim()
+  const exponent = powerExponent.value.trim()
+  if (!base || !exponent) {
+    powerError.value = '底数和幂次都不能为空。'
+    return
+  }
+  powerError.value = pushExpression(`(${base})^(${exponent})`) ?? ''
+}
+
+function addTrigFunction() {
+  trigError.value = pushExpression(`${trigChoice.value}(x)`) ?? ''
 }
 
 function format(value: number) {
@@ -184,12 +300,33 @@ function resetView() {
   setRange([-6, 6], [-4, 4])
 }
 
-function svgText() {
-  return buildPlotSvg(snapshot(), { width: W, height: H, samples: 1200 }).svg
+function annotationPng(): string | null {
+  const doc = annotation.value
+  if (!doc.items.length) return null
+  const output = window.document.createElement('canvas')
+  output.width = W
+  output.height = H
+  const context = output.getContext('2d')
+  if (!context) return null
+  renderInkDocument(context, doc, { width: W, height: H, devicePixelRatio: 1 })
+  return output.toDataURL('image/png')
 }
 
-function downloadSvg() {
-  const text = svgText()
+async function svgText() {
+  const plot = buildPlotSvg(plotOnly(), {
+    width: W,
+    height: H,
+    samples: 1200,
+    padding: { left: L, right: R, top: T, bottom: B },
+    background: PLOT_BACKGROUND,
+  }).svg
+  const png = annotationPng()
+  if (!plot || !png) return plot
+  return plot.replace('</svg>', `<image href="${png}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"/></svg>`)
+}
+
+async function downloadSvg() {
+  const text = await svgText()
   if (!text) return
   const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml;charset=utf-8' }))
   const anchor = document.createElement('a')
@@ -212,14 +349,19 @@ defineExpose({ applyProposal, snapshot, svgText })
 <template>
   <div class="min-w-0" data-od-id="function-board">
     <div class="flex flex-wrap items-center gap-2">
-      <button type="button" class="btn-ghost min-h-10 px-3" aria-label="放大图像" @click="zoom(1 / 1.4)"><Plus class="size-4" aria-hidden="true" />放大</button>
-      <button type="button" class="btn-ghost min-h-10 px-3" aria-label="缩小图像" @click="zoom(1.4)"><Minus class="size-4" aria-hidden="true" />缩小</button>
-      <button type="button" class="btn-ghost min-h-10 px-3" @click="resetView"><RotateCcw class="size-4" aria-hidden="true" />重置视图</button>
+      <div class="flex rounded-lg border border-line bg-surface p-0.5" role="group" aria-label="函数画板模式">
+        <button type="button" class="min-h-9 rounded-md px-3 text-xs inline-flex items-center gap-1" :class="mode === 'plot' ? 'bg-math/10 font-medium text-math' : 'text-ink-soft'" :aria-pressed="mode === 'plot'" @click="setMode('plot')"><Move class="size-3.5" aria-hidden="true" />移动图像</button>
+        <button type="button" class="min-h-9 rounded-md px-3 text-xs inline-flex items-center gap-1" :class="mode === 'ink' ? 'bg-math/10 font-medium text-math' : 'text-ink-soft'" :aria-pressed="mode === 'ink'" @click="setMode('ink')"><PenLine class="size-3.5" aria-hidden="true" />涂鸦批注</button>
+      </div>
+      <button type="button" class="btn-ghost min-h-10 px-3" aria-label="放大图像" :disabled="mode === 'ink'" @click="zoom(1 / 1.4)"><Plus class="size-4" aria-hidden="true" />放大</button>
+      <button type="button" class="btn-ghost min-h-10 px-3" aria-label="缩小图像" :disabled="mode === 'ink'" @click="zoom(1.4)"><Minus class="size-4" aria-hidden="true" />缩小</button>
+      <button type="button" class="btn-ghost min-h-10 px-3" :disabled="mode === 'ink'" @click="resetView"><RotateCcw class="size-4" aria-hidden="true" />重置视图</button>
       <button type="button" class="btn-ghost ml-auto min-h-10 px-3" @click="downloadSvg"><Download class="size-4" aria-hidden="true" />下载 SVG</button>
     </div>
 
     <svg
       ref="svgRef"
+      v-show="mode === 'plot'"
       :viewBox="`0 0 ${W} ${H}`"
       role="img"
       aria-label="交互式函数图像。方向键平移，加减键缩放。"
@@ -261,20 +403,64 @@ defineExpose({ applyProposal, snapshot, svgText })
       <text :x="W - R" :y="H - 10" fill="rgb(var(--c-ink-soft))" font-size="16" text-anchor="end">x</text>
       <text :x="L - 30" y="18" fill="rgb(var(--c-ink-soft))" font-size="16">y</text>
     </svg>
-    <p class="mt-2 text-xs leading-6 text-ink-soft">拖动平移，滚轮缩放；也可聚焦图像后使用方向键与加减键。</p>
+    <div v-if="mode === 'ink'" class="mt-3">
+      <InkCanvas
+        :key="inkKey"
+        :photo="plotPhoto"
+        photo-fit="stretch"
+        :document-width="W"
+        :document-height="H"
+        :initial-document="annotation"
+        label="函数图像涂鸦批注画布"
+        @change="onInkChange"
+      />
+      <p class="mt-2 text-xs leading-6 text-ink-soft">批注固定在当前画布坐标；切回“移动图像”改变视图后，笔迹不会跟随曲线。</p>
+    </div>
+    <p v-if="mode === 'plot'" class="mt-2 text-xs leading-6 text-ink-soft">拖动平移，滚轮缩放；也可聚焦图像后使用方向键与加减键。</p>
 
     <div class="mt-5 space-y-3">
       <form v-for="(row, index) in rows" :key="row.id" @submit.prevent="apply(row)">
-        <div class="flex min-w-0 items-center gap-2">
-          <input v-model="row.visible" type="checkbox" class="size-4 shrink-0 accent-math" :aria-label="`显示函数 ${index + 1}`" @change="changed" />
-          <span class="shrink-0 font-display text-base" :style="{ color: row.color }">y =</span>
-          <input v-model="row.draft" class="input min-w-0 flex-1 font-mono text-sm" maxlength="160" spellcheck="false" :aria-label="`函数 ${index + 1} 表达式`" :aria-invalid="Boolean(row.error)" />
-          <button type="submit" class="btn-soft min-h-11 shrink-0 px-3">应用</button>
-          <button type="button" class="btn-ghost size-11 shrink-0 p-0" :disabled="rows.length <= 1" :aria-label="`删除函数 ${index + 1}`" @click="removeFunction(index)"><Trash2 class="size-4" aria-hidden="true" /></button>
+        <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+          <div class="flex min-w-0 items-center gap-2">
+            <input v-model="row.visible" type="checkbox" class="size-4 shrink-0 accent-math" :aria-label="`显示函数 ${index + 1}`" @change="changed" />
+            <span class="shrink-0 font-display text-base" :style="{ color: row.color }">y =</span>
+            <input v-model="row.draft" class="input min-w-0 flex-1 font-mono text-sm" maxlength="160" spellcheck="false" :aria-label="`函数 ${index + 1} 表达式`" :aria-invalid="Boolean(row.error)" />
+          </div>
+          <div class="flex shrink-0 items-center justify-end gap-2 sm:justify-start">
+            <button type="submit" class="btn-soft min-h-11 shrink-0 whitespace-nowrap px-3">应用</button>
+            <button type="button" class="btn-ghost size-11 shrink-0 p-0" :disabled="rows.length <= 1" :aria-label="`删除函数 ${index + 1}`" @click="removeFunction(index)"><Trash2 class="size-4" aria-hidden="true" /></button>
+          </div>
         </div>
         <p v-if="row.error" class="mt-1 text-xs leading-6 text-danger" role="alert">{{ row.error }}</p>
       </form>
       <button type="button" class="btn-ghost min-h-10" :disabled="rows.length >= 8" @click="addFunction"><Plus class="size-4" aria-hidden="true" />添加函数</button>
+    </div>
+
+    <div class="mt-5 space-y-3 rounded-xl border border-line bg-paper/60 p-3">
+      <form @submit.prevent="addPowerFunction">
+        <p class="text-xs font-medium text-ink">幂函数</p>
+        <div class="mt-2 flex flex-wrap items-end gap-2">
+          <label class="min-w-0 flex-1 basis-24 text-xs leading-6 text-ink-soft">底数<input v-model="powerBase" class="input mt-1 font-mono text-sm" maxlength="160" spellcheck="false" aria-label="幂函数底数" /></label>
+          <label class="min-w-0 flex-1 basis-24 text-xs leading-6 text-ink-soft">幂次<input v-model="powerExponent" class="input mt-1 font-mono text-sm" maxlength="160" spellcheck="false" aria-label="幂函数幂次" /></label>
+          <button type="submit" class="btn-soft min-h-10 shrink-0" :disabled="rows.length >= 8">添加幂函数</button>
+        </div>
+        <p v-if="powerError" class="mt-2 text-xs leading-6 text-danger" role="alert">{{ powerError }}</p>
+      </form>
+      <form class="border-t border-line pt-3" @submit.prevent="addTrigFunction">
+        <p class="text-xs font-medium text-ink">三角函数</p>
+        <div class="mt-2 flex flex-wrap items-end gap-2">
+          <label class="min-w-0 flex-1 basis-40 text-xs leading-6 text-ink-soft">函数
+            <select v-model="trigChoice" class="input mt-1 font-mono text-sm">
+              <optgroup v-for="group in trigGroups" :key="group.label" :label="group.label">
+                <option v-for="name in group.options" :key="name" :value="name">{{ name }}</option>
+              </optgroup>
+            </select>
+          </label>
+          <button type="submit" class="btn-soft min-h-10 shrink-0" :disabled="rows.length >= 8">添加三角函数</button>
+        </div>
+        <p class="mt-2 text-xs leading-6 text-ink-soft">三角函数按弧度计算，可直接使用 pi；反三角返回弧度。</p>
+        <p v-if="trigError" class="mt-2 text-xs leading-6 text-danger" role="alert">{{ trigError }}</p>
+      </form>
     </div>
 
     <form class="mt-5 border-t border-line pt-4" @submit.prevent="applyWindow">

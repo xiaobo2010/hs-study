@@ -258,6 +258,8 @@ def test_discover_models_reads_real_upstream_and_marks_unknown_metadata(
     assert rich["maxOutputTokens"] == 4096
     assert rich["capabilities"] == ["text", "reasoning"]
     assert rich["reasoningEfforts"] == ["low", "high"]
+    assert rich["reasoningEffortsKnown"] is True
+    assert rich["defaultReasoningEffort"] is None
     assert rich["rate"] == 1.5
 
     assert bare["upstreamName"] == "vendor-bare"
@@ -266,7 +268,129 @@ def test_discover_models_reads_real_upstream_and_marks_unknown_metadata(
     assert bare["maxOutputTokens"] is None
     assert bare["capabilities"] == []
     assert bare["reasoningEfforts"] == []
+    assert bare["reasoningEffortsKnown"] is False
+    assert bare["defaultReasoningEffort"] is None
     assert bare["rate"] is None
+
+
+def test_discover_models_parses_explicit_effort_metadata_only(
+    client: TestClient, master_key: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = create_provider(client, "metadata-provider", "https://metadata.example/v1")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "data": [
+                    {
+                        "id": "m-camel",
+                        "reasoningEfforts": ["low", "high"],
+                        "defaultReasoningEffort": "high",
+                    },
+                    {"id": "m-thinking", "thinking_efforts": ["fast", "deep"]},
+                    {
+                        "id": "m-nested",
+                        "reasoning": {"efforts": ["minimal", "full"], "default": "full"},
+                    },
+                    {
+                        "id": "m-schema",
+                        "schema": {
+                            "properties": {
+                                "reasoning_effort": {
+                                    "type": "string",
+                                    "enum": ["low", "medium"],
+                                }
+                            }
+                        },
+                    },
+                    {
+                        "id": "m-namespaced-level",
+                        "schema": {
+                            "properties": {
+                                "reasoning": {
+                                    "properties": {
+                                        "level": {
+                                            "type": "string",
+                                            "enum": ["low", "high"],
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    },
+                    {"id": "m-supported", "supported_parameters": ["reasoning"]},
+                    {
+                        "id": "m-supported-effort",
+                        "supported_parameters": ["reasoning_effort"],
+                    },
+                    {"id": "m-empty", "reasoning_efforts": []},
+                    {
+                        "id": "m-invalid-enum",
+                        "schema": {"properties": {"reasoning_effort": {"enum": [1, 2]}}},
+                    },
+                    {
+                        "id": "m-log-level",
+                        "schema": {
+                            "properties": {
+                                "log_level": {"type": "string", "enum": ["debug", "info"]}
+                            }
+                        },
+                    },
+                    {"id": "demo-reasoner"},
+                ]
+            },
+        )
+
+    def factory(candidate: providers.ProviderCandidate) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url=candidate.base_url, transport=httpx.MockTransport(handler)
+        )
+
+    monkeypatch.setattr(providers, "_discovery_client", factory)
+    response = client.post(f"{BASE}/providers/{provider['id']}/discover-models", headers=OWNER)
+    assert response.status_code == 200, response.text
+    items = {item["upstreamName"]: item for item in response.json()["items"]}
+
+    assert items["m-camel"]["reasoningEfforts"] == ["low", "high"]
+    assert items["m-camel"]["reasoningEffortsKnown"] is True
+    assert items["m-camel"]["defaultReasoningEffort"] == "high"
+    assert "reasoning" in items["m-camel"]["capabilities"]
+
+    assert items["m-thinking"]["reasoningEfforts"] == ["fast", "deep"]
+    assert items["m-thinking"]["reasoningEffortsKnown"] is True
+
+    assert items["m-nested"]["reasoningEfforts"] == ["minimal", "full"]
+    assert items["m-nested"]["reasoningEffortsKnown"] is True
+    assert items["m-nested"]["defaultReasoningEffort"] == "full"
+
+    assert items["m-schema"]["reasoningEfforts"] == ["low", "medium"]
+    assert items["m-schema"]["reasoningEffortsKnown"] is True
+
+    assert items["m-namespaced-level"]["reasoningEfforts"] == ["low", "high"]
+    assert items["m-namespaced-level"]["reasoningEffortsKnown"] is True
+
+    assert items["m-supported"]["reasoningEfforts"] == []
+    assert items["m-supported"]["reasoningEffortsKnown"] is False
+    assert items["m-supported"]["capabilities"] == ["reasoning"]
+
+    assert items["m-supported-effort"]["reasoningEfforts"] == []
+    assert items["m-supported-effort"]["reasoningEffortsKnown"] is False
+    assert items["m-supported-effort"]["capabilities"] == ["reasoning"]
+
+    assert items["m-empty"]["reasoningEfforts"] == []
+    assert items["m-empty"]["reasoningEffortsKnown"] is True
+
+    assert items["m-invalid-enum"]["reasoningEfforts"] == []
+    assert items["m-invalid-enum"]["reasoningEffortsKnown"] is False
+
+    assert items["m-log-level"]["reasoningEfforts"] == []
+    assert items["m-log-level"]["reasoningEffortsKnown"] is False
+    assert items["m-log-level"]["capabilities"] == []
+
+    assert items["demo-reasoner"]["reasoningEfforts"] == []
+    assert items["demo-reasoner"]["reasoningEffortsKnown"] is False
+    assert items["demo-reasoner"]["capabilities"] == []
 
 
 def test_discover_models_errors_are_sanitized(

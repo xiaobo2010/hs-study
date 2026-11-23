@@ -54,6 +54,7 @@ RENAMABLE_KINDS = frozenset({"courseware", "function_plot", "calculation"})
 DELETABLE_KINDS = frozenset({"courseware", "function_plot", "calculation"})
 DOWNLOADABLE_KINDS = frozenset({"asset", "function_plot"})
 MAX_RESOURCE_PAYLOAD_BYTES = 1024 * 1024
+MAX_ANNOTATION_BYTES = 512 * 1024
 
 
 def encode_library_id(kind: str, row_id: int) -> str:
@@ -820,6 +821,27 @@ def _payload_summary(kind: str, payload: dict[str, Any]) -> str:
     return f"{payload.get('expression', '')} = {payload.get('result', '')}"
 
 
+def _canonical_annotation(document: dict[str, Any]) -> dict[str, Any]:
+    items = document.get("items")
+    if not isinstance(items, list):
+        return document
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        if item.get("step") is None:
+            item.pop("step", None)
+        for key in ("start", "end"):
+            point = item.get(key)
+            if isinstance(point, dict) and point.get("pointerType") is None:
+                point.pop("pointerType", None)
+        points = item.get("points")
+        if isinstance(points, list):
+            for point in points:
+                if isinstance(point, dict) and point.get("pointerType") is None:
+                    point.pop("pointerType", None)
+    return document
+
+
 @router.post("", status_code=201)
 async def create_library_item(
     body: LibraryCreateIn,
@@ -829,6 +851,19 @@ async def create_library_item(
 ) -> Any:
     payload_model = _payload_model(body.kind, body.payload)
     payload = payload_model.model_dump(by_alias=True, mode="json")
+    if body.kind == "function_plot":
+        state = payload.get("state")
+        if isinstance(state, dict) and state.get("annotation") is None:
+            state.pop("annotation", None)
+        annotation = state.get("annotation") if isinstance(state, dict) else None
+        if annotation is not None:
+            annotation = _canonical_annotation(annotation)
+            state["annotation"] = annotation
+            annotation_bytes = len(
+                json.dumps(annotation, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            )
+            if annotation_bytes > MAX_ANNOTATION_BYTES:
+                raise HTTPException(status_code=413, detail="library_annotation_too_large")
     if body.kind == "function_plot" and payload.get("svg"):
         try:
             payload["svg"] = sanitize_svg(payload["svg"])
