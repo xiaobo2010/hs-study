@@ -14,6 +14,7 @@ export interface DiscoveredAiModel {
   maxOutputTokens?: number | null
   capabilities?: AiCapability[]
   reasoningEfforts?: string[]
+  reasoningEffortsKnown?: boolean
   defaultReasoningEffort?: string | null
   rate?: number | null
   minPlan?: AdminAiPlanGate | null
@@ -59,7 +60,7 @@ const discoverError = ref('')
 const discovered = ref<DiscoveredAiModel[]>([])
 const created = ref<WorkflowAiModel[]>([])
 const selectedName = ref('')
-const selected = computed(() => [...discovered.value, ...configured.value].find((item) => item.upstreamName === selectedName.value || item.name === selectedName.value) ?? null)
+const selected = computed(() => [...configured.value, ...discovered.value].find((item) => item.upstreamName === selectedName.value || item.name === selectedName.value) ?? null)
 const configured = computed(() => [...new Map([...props.models, ...created.value].filter((item) => item.providerId === providerId.value).map((item) => [item.id, item])).values()])
 const displayName = ref('')
 const platformName = ref('')
@@ -68,6 +69,9 @@ const maxOutputTokens = ref('8192')
 const capabilities = ref<AiCapability[]>(['text'])
 const reasoningOptions = ref<string[]>([])
 const reasoningEfforts = ref<string[]>([])
+const reasoningCustom = ref('')
+const reasoningKnown = ref(false)
+const useUpstreamDefaultReasoning = ref(false)
 const defaultReasoningEffort = ref('')
 const rate = ref('1')
 const minPlan = ref<AdminAiPlanGate | ''>('')
@@ -77,6 +81,11 @@ const savedName = ref('')
 const planLabels: Record<AdminAiPlanGate, string> = { free: '免费档及以上', premium: '赞助档及以上', owner: '仅 owner' }
 const validNumbers = computed(() => Number.isInteger(Number(contextWindow.value)) && Number(contextWindow.value) > 0 && Number.isInteger(Number(maxOutputTokens.value)) && Number(maxOutputTokens.value) > 0 && Number(maxOutputTokens.value) <= Number(contextWindow.value))
 const validPrice = computed(() => Number.isFinite(Number(rate.value)) && Number(rate.value) > 0)
+const effectiveReasoningEfforts = computed(() => {
+  if (!capabilities.value.includes('reasoning') || useUpstreamDefaultReasoning.value) return []
+  const custom = reasoningCustom.value.split(/[,，]/).map((item) => item.trim()).filter(Boolean)
+  return [...new Set([...reasoningEfforts.value, ...custom])]
+})
 const priceExample = computed(() => validPrice.value ? Number((Number(rate.value) * 10).toFixed(4)) : 0)
 const canDiscover = computed(() => props.demo === true || typeof props.discoverModels === 'function')
 const canSave = computed(() => props.demo === true || typeof props.saveModel === 'function')
@@ -127,9 +136,9 @@ async function discoverModels() {
   try {
     discovered.value = props.demo
       ? [
-          { upstreamName: 'demo-chat', displayName: '演示通用模型', contextWindow: 128000, maxOutputTokens: 8192, capabilities: ['text'], reasoningEfforts: [], rate: 1 },
-          { upstreamName: 'demo-reasoner', displayName: '演示推理模型', contextWindow: 200000, maxOutputTokens: 16384, capabilities: ['text', 'reasoning'], reasoningEfforts: ['low', 'medium', 'high'], defaultReasoningEffort: 'medium', rate: 3 },
-          { upstreamName: 'demo-vision', displayName: '演示视觉模型', contextWindow: 65536, maxOutputTokens: 4096, capabilities: ['text', 'vision'], reasoningEfforts: [], rate: 2 },
+          { upstreamName: 'demo-chat', displayName: '演示通用模型', contextWindow: 128000, maxOutputTokens: 8192, capabilities: ['text'], reasoningEfforts: [], reasoningEffortsKnown: false, rate: 1 },
+          { upstreamName: 'demo-reasoner', displayName: '演示推理模型', contextWindow: 200000, maxOutputTokens: 16384, capabilities: ['text', 'reasoning'], reasoningEfforts: ['low', 'medium', 'high'], reasoningEffortsKnown: true, defaultReasoningEffort: 'medium', rate: 3 },
+          { upstreamName: 'demo-vision', displayName: '演示视觉模型', contextWindow: 65536, maxOutputTokens: 4096, capabilities: ['text', 'vision'], reasoningEfforts: [], reasoningEffortsKnown: false, rate: 2 },
         ]
       : await props.discoverModels!(current)
   } catch (cause) {
@@ -149,7 +158,10 @@ function selectModel(model: DiscoveredAiModel | WorkflowAiModel) {
   capabilities.value = [...(model.capabilities?.length ? model.capabilities : defaultCapabilities)]
   reasoningOptions.value = [...(model.reasoningEfforts ?? [])]
   reasoningEfforts.value = [...(model.reasoningEfforts ?? [])]
-  defaultReasoningEffort.value = model.defaultReasoningEffort ?? model.reasoningEfforts?.[0] ?? ''
+  reasoningCustom.value = ''
+  useUpstreamDefaultReasoning.value = false
+  reasoningKnown.value = model.reasoningEffortsKnown ?? Boolean(model.reasoningEfforts?.length)
+  defaultReasoningEffort.value = model.defaultReasoningEffort && (model.reasoningEfforts ?? []).includes(model.defaultReasoningEffort) ? model.defaultReasoningEffort : model.reasoningEfforts?.[0] ?? ''
   rate.value = String(model.rate ?? 1)
   minPlan.value = model.minPlan ?? ''
   savedName.value = ''
@@ -162,6 +174,8 @@ function toggleCapability(capability: AiCapability) {
   capabilities.value = capabilities.value.includes(capability) ? capabilities.value.filter((item) => item !== capability) : [...capabilities.value, capability]
   if (!capabilities.value.includes('reasoning')) {
     reasoningEfforts.value = []
+    reasoningCustom.value = ''
+    useUpstreamDefaultReasoning.value = false
     defaultReasoningEffort.value = ''
   } else {
     reasoningEfforts.value = [...reasoningOptions.value]
@@ -175,9 +189,15 @@ function goPrice() {
     saveError.value = '模型标识必填；上下文和最大输出需为正整数，且最大输出不能超过上下文。'
     return
   }
-  if (capabilities.value.includes('reasoning') && !reasoningEfforts.value.length) {
-    saveError.value = '推理模型至少保留一种思考强度；不支持时请取消推理能力。'
-    return
+  if (capabilities.value.includes('reasoning') && !useUpstreamDefaultReasoning.value) {
+    if (!effectiveReasoningEfforts.value.length) {
+      saveError.value = '请填写或选择思考强度，或勾选“使用上游默认思考设置”。'
+      return
+    }
+    if (defaultReasoningEffort.value && !effectiveReasoningEfforts.value.includes(defaultReasoningEffort.value)) {
+      saveError.value = '默认强度必须属于已填写的思考强度列表。'
+      return
+    }
   }
   step.value = 4
 }
@@ -192,6 +212,9 @@ async function saveModel() {
   }
   saving.value = true
   saveError.value = ''
+  const hasReasoning = capabilities.value.includes('reasoning')
+  const savedEfforts = hasReasoning ? effectiveReasoningEfforts.value : []
+  const savedDefaultEffort = hasReasoning && savedEfforts.length && savedEfforts.includes(defaultReasoningEffort.value) ? defaultReasoningEffort.value : null
   const input: SaveWorkflowModelInput = {
     ...(typeof currentModel.id === 'number' ? { id: currentModel.id } : {}),
     providerId: currentProvider.id,
@@ -201,8 +224,8 @@ async function saveModel() {
     contextWindow: Number(contextWindow.value),
     maxOutputTokens: Number(maxOutputTokens.value),
     capabilities: capabilities.value,
-    reasoningEfforts: capabilities.value.includes('reasoning') ? reasoningEfforts.value : [],
-    defaultReasoningEffort: capabilities.value.includes('reasoning') ? defaultReasoningEffort.value || null : null,
+    reasoningEfforts: savedEfforts,
+    defaultReasoningEffort: savedDefaultEffort,
     rate: Number(rate.value),
     minPlan: minPlan.value || null,
     enabled: true,
@@ -211,9 +234,16 @@ async function saveModel() {
     const model = props.saveModel ? await props.saveModel(input) : {
       ...input, id: currentModel.id ?? Date.now(), updatedBy: 1, updatedAt: new Date().toISOString(), usage: null, providerName: currentProvider.name,
     } as WorkflowAiModel
-    if (!props.saveModel) created.value = [...created.value.filter((item) => item.id !== model.id), model]
-    savedName.value = model.displayName ?? model.name
-    emit('saved', model)
+    const savedModel = {
+      ...model,
+      ...input,
+      id: model.id,
+      providerId: model.providerId ?? currentProvider.id,
+      upstreamName: model.upstreamName ?? input.upstreamName,
+    } as WorkflowAiModel
+    created.value = [...created.value.filter((item) => item.id !== savedModel.id), savedModel]
+    savedName.value = savedModel.displayName ?? savedModel.name
+    emit('saved', savedModel)
   } catch (cause) {
     saveError.value = cause instanceof Error ? cause.message : '模型保存失败，请重试。'
   } finally {
@@ -263,7 +293,17 @@ async function saveModel() {
         <h3 class="mt-2 font-display text-lg font-medium text-ink">能力与上下文</h3><p class="mt-1 break-all font-mono text-xs text-ink-faint">{{ selected?.upstreamName }}</p>
         <div class="mt-4 grid gap-3 md:grid-cols-2"><label class="text-xs font-medium text-ink">平台模型标识<input v-model="platformName" class="input mt-1 font-mono text-xs" maxlength="128" :disabled="Boolean(selected?.id)" required /></label><label class="text-xs font-medium text-ink">对学生展示名<input v-model="displayName" class="input mt-1" maxlength="128" /></label><label class="text-xs font-medium text-ink">上下文 tokens<input v-model="contextWindow" type="number" min="1" step="1" class="input mt-1" /></label><label class="text-xs font-medium text-ink">最大输出 tokens<input v-model="maxOutputTokens" type="number" min="1" step="1" class="input mt-1" /></label></div>
         <fieldset class="mt-5"><legend class="text-xs font-medium text-ink">模型能力</legend><div class="mt-2 flex flex-wrap gap-2"><label v-for="item in [{key:'text',label:'文本'},{key:'vision',label:'图像理解'},{key:'reasoning',label:'推理'}]" :key="item.key" class="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-line px-3 text-sm text-ink-soft"><input type="checkbox" class="size-4 accent-brand" :checked="capabilities.includes(item.key as AiCapability)" :disabled="item.key === 'text'" @change="toggleCapability(item.key as AiCapability)" />{{ item.label }}</label></div></fieldset>
-        <div v-if="capabilities.includes('reasoning')" class="mt-5 rounded-xl border border-line bg-paper p-4"><h4 class="text-xs font-medium text-ink">思考强度</h4><p class="mt-1 text-xs text-ink-faint">只使用上游实际支持的档位，不把推理能力默认套给所有模型。</p><div class="mt-3 grid gap-3 sm:grid-cols-2"><label class="text-xs font-medium text-ink">开放档位<select v-model="reasoningEfforts" multiple class="input mt-1 min-h-28"><option v-for="option in reasoningOptions" :key="option" :value="option">{{ option }}</option></select></label><label class="text-xs font-medium text-ink">默认强度<select v-model="defaultReasoningEffort" class="input mt-1"><option value="">由平台默认</option><option v-for="option in reasoningEfforts" :key="option" :value="option">{{ option }}</option></select></label></div><p class="mt-2 text-2xs text-ink-faint">多选框可按 Ctrl / Command 选择多个档位。</p></div>
+        <div v-if="capabilities.includes('reasoning')" class="mt-5 rounded-xl border border-line bg-paper p-4">
+          <h4 class="text-xs font-medium text-ink">思考强度</h4>
+          <p class="mt-1 text-xs text-ink-faint">{{ reasoningKnown ? (reasoningOptions.length ? '只使用上游声明的档位，也可按上游文档手工补充。' : '上游明确声明没有开放档位，可手工填写或使用上游默认设置。') : '上游未声明思考强度档位；可手工填写上游文档中的值，或使用上游默认设置。' }}</p>
+          <div v-if="reasoningOptions.length" class="mt-3 grid gap-3 sm:grid-cols-2">
+            <label class="text-xs font-medium text-ink">上游声明的档位<select v-model="reasoningEfforts" multiple class="input mt-1 min-h-28"><option v-for="option in reasoningOptions" :key="option" :value="option">{{ option }}</option></select></label>
+            <label class="text-xs font-medium text-ink">默认强度<select v-model="defaultReasoningEffort" class="input mt-1" :disabled="useUpstreamDefaultReasoning"><option value="">由平台默认</option><option v-for="option in effectiveReasoningEfforts" :key="option" :value="option">{{ option }}</option></select></label>
+          </div>
+          <label class="mt-3 block text-xs font-medium text-ink">思考强度（以逗号分隔）<input v-model="reasoningCustom" class="input mt-1 font-mono text-xs" :disabled="useUpstreamDefaultReasoning" placeholder="如 low, medium, high，以上游文档为准" /></label>
+          <label class="mt-3 flex min-h-11 cursor-pointer items-center gap-2 text-sm text-ink-soft"><input v-model="useUpstreamDefaultReasoning" type="checkbox" class="size-4 accent-brand" />使用上游默认思考设置（不发送自定义 effort）</label>
+          <p v-if="reasoningOptions.length" class="mt-2 text-2xs text-ink-faint">多选框可按 Ctrl / Command 选择多个档位。</p>
+        </div>
         <p v-if="saveError" class="mt-3 text-xs text-danger" role="alert">{{ saveError }}</p>
         <button type="submit" class="btn-brand mt-5 min-h-11">下一步：设置价格<ArrowRight class="size-4" /></button>
       </form>

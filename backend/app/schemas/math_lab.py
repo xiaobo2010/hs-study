@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from pydantic import ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from app.schemas.common import APIModel
+from app.schemas.library import InkDocumentIn
 
 MAX_PLOT_FUNCTIONS = 8
 MAX_PLOT_RANGE = 1_000_000.0
@@ -43,6 +44,7 @@ class PlotStateIn(APIModel):
     )
     x_range: list[float] = Field(default_factory=lambda: [-10.0, 10.0], min_length=2, max_length=2)
     y_range: list[float] = Field(default_factory=lambda: [-10.0, 10.0], min_length=2, max_length=2)
+    annotation: InkDocumentIn | None = None
 
     @field_validator("x_range", "y_range", mode="before")
     @classmethod

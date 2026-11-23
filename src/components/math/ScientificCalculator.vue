@@ -98,19 +98,24 @@ defineExpose({ applyProposal, evaluateExpression, restoreHistory, snapshot: (): 
         </div>
       </div>
       <label for="calculator-expression" class="sr-only">计算式</label>
-      <textarea id="calculator-expression" v-model="expression" rows="2" class="mt-4 block min-h-20 w-full resize-y rounded-xl border border-line bg-surface px-3 py-2 text-right font-mono text-lg leading-8 text-ink focus:border-math focus:outline-none" maxlength="160" spellcheck="false" placeholder="例如 sin(pi/6)+log(100)" @input="changed" @keydown.ctrl.enter.prevent="evaluateExpression()" />
+      <textarea id="calculator-expression" v-model="expression" rows="2" class="mt-4 block min-h-20 w-full resize-y rounded-xl border border-line bg-surface px-3 py-2 text-right font-mono text-lg leading-8 text-ink focus:border-math focus:outline-none" maxlength="160" spellcheck="false" placeholder="例如 sin(pi/6)+2i" @input="changed" @keydown.ctrl.enter.prevent="evaluateExpression()" />
       <output class="mt-3 block min-h-10 break-all text-right font-display text-3xl font-medium leading-[1.4] tabular-nums text-ink" aria-live="polite" aria-label="计算结果">{{ display }}</output>
       <p v-if="error" class="mt-2 text-right text-xs leading-6 text-danger" role="alert">{{ error }}</p>
-      <p v-else class="mt-2 text-right text-xs leading-6 text-ink-faint">支持 + − × ÷、幂、括号、三角函数、对数与根式</p>
+      <p v-else class="mt-2 text-right text-xs leading-6 text-ink-faint">支持 + − × ÷、幂、三角、对数、根式与复数主值（如 2i）；Ctrl / Command + Enter 计算</p>
     </div>
 
-    <div class="mt-4 grid grid-cols-4 gap-2" aria-label="计算器键盘">
-      <template v-for="row in keys" :key="row.join('-')">
-        <button v-for="key in row" :key="key" type="button" class="min-h-11 rounded-lg border border-line bg-surface px-1 font-mono text-sm text-ink transition-colors hover:bg-sand/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-math" @click="append(key)">{{ key }}</button>
-      </template>
-      <button type="button" class="btn-ghost min-h-11 px-1" @click="backspace"><Delete class="size-4" aria-hidden="true" /><span>退格</span></button>
-      <button type="button" class="btn-ghost min-h-11 px-1" @click="clear"><RotateCcw class="size-4" aria-hidden="true" /><span>清空</span></button>
-      <button type="button" class="btn-brand col-span-2 min-h-11 bg-math text-on-accent hover:bg-math/90" @click="evaluateExpression()">计算 <span class="text-xs opacity-80">Ctrl ↵</span></button>
+    <div class="mt-4" role="group" aria-label="计算器键盘">
+      <div class="grid grid-cols-4 gap-2">
+        <template v-for="row in keys" :key="row.join('-')">
+          <button v-for="key in row" :key="key" type="button" class="min-h-11 whitespace-nowrap rounded-lg border border-line bg-surface px-1 font-mono text-sm text-ink transition-colors hover:bg-sand/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-math" @click="append(key)">{{ key }}</button>
+        </template>
+      </div>
+      <div class="mt-2 grid grid-cols-3 gap-2">
+        <button type="button" class="min-h-11 whitespace-nowrap rounded-lg border border-line bg-surface px-1 font-mono text-sm text-ink transition-colors hover:bg-sand/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-math" @click="append('i')">i</button>
+        <button type="button" class="btn-ghost min-h-11 whitespace-nowrap px-1" @click="backspace"><Delete class="size-4" aria-hidden="true" /><span>退格</span></button>
+        <button type="button" class="btn-ghost min-h-11 whitespace-nowrap px-1" @click="clear"><RotateCcw class="size-4" aria-hidden="true" /><span>清空</span></button>
+      </div>
+      <button type="button" class="btn-brand mt-2 min-h-11 w-full whitespace-nowrap bg-math text-on-accent hover:bg-math/90" aria-label="计算（Ctrl 或 Command 加 Enter）" @click="evaluateExpression()">计算 <span class="hidden text-xs opacity-80 sm:inline">Ctrl / Cmd ↵</span></button>
     </div>
 
     <section class="mt-6 border-t border-line pt-4" aria-labelledby="calculator-history-title">

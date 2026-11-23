@@ -152,6 +152,7 @@ _SVG_TAGS = frozenset(
         "desc",
         "ellipse",
         "g",
+        "image",
         "line",
         "linearGradient",
         "marker",
@@ -378,7 +379,7 @@ def _local_name(name: str) -> str:
     return name.rsplit("}", 1)[-1]
 
 
-def _safe_svg_attr(name: str, value: str) -> bool:
+def _safe_svg_attr(name: str, value: str, tag: str = "") -> bool:
     local = _local_name(name).lower()
     if local.startswith("on"):
         return False
@@ -389,7 +390,18 @@ def _safe_svg_attr(name: str, value: str) -> bool:
             for marker in ("url(", "javascript:", "expression", "@import", "behavior:")
         )
     if local in {"href", "src"}:
-        return value.startswith("#") or bool(re.fullmatch(r"data:image/(?:png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=\s]+", value))
+        if value.startswith("#"):
+            return True
+        if tag != "image" or local != "href":
+            return False
+        match = _DATA_IMAGE_RE.fullmatch(value)
+        if not match or len(value) > MAX_DATA_IMAGE_CHARS:
+            return False
+        try:
+            base64.b64decode(match.group(1), validate=True)
+        except (ValueError, binascii.Error):
+            return False
+        return True
     if local in _SVG_URL_ATTRS:
         lowered = value.strip().lower()
         if lowered == "none":
@@ -397,6 +409,18 @@ def _safe_svg_attr(name: str, value: str) -> bool:
         if lowered.startswith("url("):
             return bool(_LOCAL_URL_RE.fullmatch(lowered))
     return True
+
+
+def _svg_image_href(element: ET.Element) -> str | None:
+    for name, value in element.attrib.items():
+        if _local_name(name).lower() == "href":
+            return value
+    return None
+
+
+def _safe_svg_image(element: ET.Element) -> bool:
+    href = _svg_image_href(element)
+    return href is not None and _safe_svg_attr("href", href, "image")
 
 
 def sanitize_svg(value: str) -> str:
@@ -421,11 +445,16 @@ def sanitize_svg(value: str) -> str:
         node_count += 1
         if node_count > 5000:
             raise SanitizeError("svg is too complex")
+        tag = _local_name(element.tag)
         for name in list(element.attrib):
-            if not _safe_svg_attr(name, element.attrib[name]):
+            if not _safe_svg_attr(name, element.attrib[name], tag):
                 del element.attrib[name]
         for child in list(element):
-            if _local_name(child.tag) not in _SVG_TAGS:
+            child_tag = _local_name(child.tag)
+            if child_tag not in _SVG_TAGS:
+                element.remove(child)
+                continue
+            if child_tag == "image" and not _safe_svg_image(child):
                 element.remove(child)
                 continue
             clean(child)

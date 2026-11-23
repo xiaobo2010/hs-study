@@ -3,13 +3,27 @@ from __future__ import annotations
 import math
 from typing import Annotated, Any, Literal
 
-from pydantic import ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from app.schemas.common import APIModel, to_camel
 
 TitleText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 QuestionText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+
+INK_DOCUMENT_VERSION = 1
+INK_MAX_DIMENSION = 10_000.0
+INK_MAX_ITEMS = 5000
+INK_MAX_POINTS = 20_000
+PLOT_ANNOTATION_WIDTH = 760.0
+PLOT_ANNOTATION_HEIGHT = 440.0
 
 
 class StrictAPIModel(APIModel):
@@ -76,10 +90,98 @@ class PlotStateFunction(StrictAPIModel):
         return _plot_expression(value)
 
 
+def _ink_number(value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("ink numbers must be real numbers")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("ink numbers must be finite")
+    return number
+
+
+InkNumber = Annotated[float, BeforeValidator(_ink_number)]
+
+
+class InkPointIn(StrictAPIModel):
+    x: InkNumber = Field(ge=-INK_MAX_DIMENSION, le=INK_MAX_DIMENSION)
+    y: InkNumber = Field(ge=-INK_MAX_DIMENSION, le=INK_MAX_DIMENSION)
+    pressure: InkNumber = Field(ge=0.0, le=1.0)
+    time: InkNumber = Field(ge=0.0, le=1e15)
+    pointer_type: Literal["pen", "touch", "mouse"] | None = None
+
+
+class InkStyleIn(StrictAPIModel):
+    color: Annotated[
+        str,
+        StringConstraints(
+            strict=True,
+            pattern=r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+        ),
+    ]
+    width: InkNumber = Field(ge=0.5, le=64.0)
+    line_dash: Literal["solid", "dashed", "dotted"]
+
+
+InkId = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+InkCoordinate = Annotated[InkNumber, Field(ge=-INK_MAX_DIMENSION, le=INK_MAX_DIMENSION)]
+InkPositive = Annotated[InkNumber, Field(gt=0.0, le=INK_MAX_DIMENSION)]
+
+
+class InkStrokeIn(StrictAPIModel):
+    id: InkId
+    kind: Literal["stroke"]
+    tool: Literal["pen", "highlighter"]
+    style: InkStyleIn
+    points: list[InkPointIn] = Field(min_length=1, max_length=INK_MAX_POINTS)
+
+
+class InkShapeIn(StrictAPIModel):
+    id: InkId
+    kind: Literal["shape"]
+    shape: Literal["line", "rect", "circle", "ellipse", "triangle"]
+    style: InkStyleIn
+    start: InkPointIn
+    end: InkPointIn
+
+
+class InkAxesIn(StrictAPIModel):
+    id: InkId
+    kind: Literal["axes"]
+    axes: Literal["cartesian", "polar"]
+    style: InkStyleIn
+    x: InkCoordinate
+    y: InkCoordinate
+    width: InkPositive
+    height: InkPositive
+    step: InkNumber | None = Field(default=None, ge=1.0, le=1000.0)
+
+
+InkItemIn = Annotated[InkStrokeIn | InkShapeIn | InkAxesIn, Field(discriminator="kind")]
+
+
+class InkDocumentIn(StrictAPIModel):
+    version: int = Field(strict=True, ge=INK_DOCUMENT_VERSION, le=INK_DOCUMENT_VERSION)
+    width: InkNumber = Field(gt=0.0, le=INK_MAX_DIMENSION)
+    height: InkNumber = Field(gt=0.0, le=INK_MAX_DIMENSION)
+    items: list[InkItemIn] = Field(max_length=INK_MAX_ITEMS)
+
+    @model_validator(mode="after")
+    def validate_document(self) -> InkDocumentIn:
+        if self.width != PLOT_ANNOTATION_WIDTH or self.height != PLOT_ANNOTATION_HEIGHT:
+            raise ValueError("annotation canvas must be 760x440")
+        total = 0
+        for item in self.items:
+            total += len(item.points) if isinstance(item, InkStrokeIn) else 2
+            if total > INK_MAX_POINTS:
+                raise ValueError("annotation has too many points")
+        return self
+
+
 class PlotStatePayload(StrictAPIModel):
     functions: list[PlotStateFunction] = Field(min_length=1, max_length=8)
     x_range: list[float] = Field(min_length=2, max_length=2)
     y_range: list[float] = Field(min_length=2, max_length=2)
+    annotation: InkDocumentIn | None = None
 
     @field_validator("x_range", "y_range")
     @classmethod

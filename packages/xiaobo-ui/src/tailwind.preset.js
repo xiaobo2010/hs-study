@@ -26,15 +26,10 @@ export default {
         white: 'rgb(var(--c-ivory) / <alpha-value>)',
       },
       fontFamily: {
-        // 标题走楷体气质，西文保留 Georgia，缺字时逐字回退到宋体
+        // 标题回到宋体衬线栈，西文保留 Georgia，缺字时逐字回退到宋体
         display: [
           'Georgia',
           '"Times New Roman"',
-          '"Kaiti SC"',
-          'STKaiti',
-          'KaiTi',
-          '楷体',
-          '"AR PL UKai CN"',
           '"Songti SC"',
           'STSong',
           'SimSun',

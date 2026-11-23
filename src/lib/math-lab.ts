@@ -1,11 +1,25 @@
-import { compileMathExpressionWithOptions, type MathAngleMode } from './math-expression'
+import {
+  compileComplexMathExpressionWithOptions,
+  compileMathExpressionWithOptions,
+  type MathAngleMode,
+} from './math-expression'
+import { isComplexFinite, type Complex } from './complex-number'
+import {
+  INK_MAX_ITEMS,
+  INK_MAX_POINTS,
+  sanitizeInkDocument,
+  type InkDocument,
+} from './ink'
 
 export type AngleMode = MathAngleMode
+export type ComplexValue = Complex
 
 export const MAX_PLOT_FUNCTIONS = 8
 export const MAX_PLOT_RANGE = 1_000_000
 export const MAX_EXPRESSION_LENGTH = 160
 export const MAX_CALCULATION_HISTORY = 50
+export const PLOT_ANNOTATION_WIDTH = 760
+export const PLOT_ANNOTATION_HEIGHT = 440
 
 const DEFAULT_SAMPLES = 1200
 const MAX_SAMPLES = 4000
@@ -22,6 +36,7 @@ export interface CalculationResult {
   value: number | null
   display: string
   error: string | null
+  complex?: ComplexValue
 }
 
 export interface CalculationHistoryEntry {
@@ -30,6 +45,7 @@ export interface CalculationHistoryEntry {
   display: string
   value: number | null
   createdAt: number
+  complex?: ComplexValue
 }
 
 export function formatMathValue(value: number): string {
@@ -40,6 +56,64 @@ export function formatMathValue(value: number): string {
     return value.toExponential(8).replace(/\.?0+e/, 'e').replace('e+', 'e')
   }
   return String(Number(value.toPrecision(12)))
+}
+
+function snapComponent(value: number, scale: number): number {
+  return Math.abs(value) <= 1e-12 * scale ? 0 : value
+}
+
+function normalizeComplex(value: ComplexValue): ComplexValue {
+  const scale = Math.max(1, Math.abs(value.re), Math.abs(value.im))
+  return {
+    re: snapComponent(value.re, scale) + 0,
+    im: snapComponent(value.im, scale) + 0,
+  }
+}
+
+export function formatComplexValue(value: ComplexValue): string {
+  if (!isComplexFinite(value)) return ''
+  const { re, im } = normalizeComplex(value)
+  if (im === 0) return formatMathValue(re)
+  const coefficient = formatMathValue(Math.abs(im))
+  const term = `${coefficient === '1' ? '' : coefficient}i`
+  if (re === 0) return im < 0 ? `-${term}` : term
+  return `${formatMathValue(re)}${im < 0 ? '-' : '+'}${term}`
+}
+
+const NON_FINITE_ERROR = '结果不是有限数，请检查定义域或除数'
+
+export function evaluateComplexCalculation(expression: string, angleMode: AngleMode = 'rad'): CalculationResult {
+  const trimmed = typeof expression === 'string' ? expression.trim() : ''
+  const mode: AngleMode = angleMode === 'deg' ? 'deg' : 'rad'
+  const result: CalculationResult = {
+    ok: false,
+    expression: trimmed,
+    angleMode: mode,
+    value: null,
+    display: '',
+    error: null,
+  }
+  if (!trimmed) return { ...result, error: '请输入算式' }
+  try {
+    const value = compileComplexMathExpressionWithOptions(trimmed, {
+      angleMode: mode,
+      allowVariable: false,
+    })()
+    if (!isComplexFinite(value)) return { ...result, error: NON_FINITE_ERROR }
+    const normalized = normalizeComplex(value)
+    if (normalized.im === 0) {
+      return { ...result, ok: true, value: normalized.re, display: formatMathValue(normalized.re) }
+    }
+    return {
+      ...result,
+      ok: true,
+      value: null,
+      display: formatComplexValue(normalized),
+      complex: normalized,
+    }
+  } catch (error) {
+    return { ...result, error: error instanceof Error ? error.message : '算式无法解析' }
+  }
 }
 
 export function evaluateCalculation(expression: string, angleMode: AngleMode = 'rad'): CalculationResult {
@@ -54,17 +128,41 @@ export function evaluateCalculation(expression: string, angleMode: AngleMode = '
     error: null,
   }
   if (!trimmed) return { ...result, error: '请输入算式' }
+  let realError: string | null = null
   try {
     const value = compileMathExpressionWithOptions(trimmed, {
       angleMode: mode,
       allowVariable: false,
     })()
-    if (!Number.isFinite(value)) {
-      return { ...result, error: '结果不是有限数，请检查定义域或除数' }
+    if (Number.isFinite(value)) {
+      return { ...result, ok: true, value, display: formatMathValue(value) }
     }
-    return { ...result, ok: true, value, display: formatMathValue(value) }
+    realError = NON_FINITE_ERROR
   } catch (error) {
-    return { ...result, error: error instanceof Error ? error.message : '算式无法解析' }
+    realError = error instanceof Error ? error.message : '算式无法解析'
+  }
+  try {
+    const value = compileComplexMathExpressionWithOptions(trimmed, {
+      angleMode: mode,
+      allowVariable: false,
+    })()
+    if (!isComplexFinite(value)) return { ...result, error: NON_FINITE_ERROR }
+    const normalized = normalizeComplex(value)
+    if (normalized.im === 0) {
+      return { ...result, ok: true, value: normalized.re, display: formatMathValue(normalized.re) }
+    }
+    return {
+      ...result,
+      ok: true,
+      value: null,
+      display: formatComplexValue(normalized),
+      complex: normalized,
+    }
+  } catch (error) {
+    return {
+      ...result,
+      error: realError ?? (error instanceof Error ? error.message : '算式无法解析'),
+    }
   }
 }
 
@@ -72,14 +170,17 @@ export function createCalculationHistoryEntry(
   result: CalculationResult,
   createdAt = Date.now(),
 ): CalculationHistoryEntry | null {
-  if (!result.ok || result.value === null) return null
-  return {
+  if (!result.ok) return null
+  if (result.value === null && !result.complex) return null
+  const entry: CalculationHistoryEntry = {
     expression: result.expression,
     angleMode: result.angleMode,
     display: result.display,
     value: result.value,
     createdAt,
   }
+  if (result.complex) entry.complex = { re: result.complex.re, im: result.complex.im }
+  return entry
 }
 
 export function pushCalculationHistory(
@@ -103,6 +204,7 @@ export interface PlotState {
   functions: PlotFunctionSpec[]
   xRange: [number, number]
   yRange: [number, number]
+  annotation?: InkDocument
 }
 
 export type PlotRange = [number, number]
@@ -157,6 +259,110 @@ export function sanitizePlotFunction(input: unknown): PlotFunctionSpec | null {
   return fn
 }
 
+const ANNOTATION_KEYS = ['version', 'width', 'height', 'items'] as const
+const ANNOTATION_STYLE_KEYS = ['color', 'width', 'lineDash'] as const
+const ANNOTATION_POINT_KEYS = ['x', 'y', 'pressure', 'time', 'pointerType'] as const
+const ANNOTATION_ITEM_KEYS: Record<string, readonly string[]> = {
+  stroke: ['id', 'kind', 'tool', 'style', 'points'],
+  shape: ['id', 'kind', 'shape', 'style', 'start', 'end'],
+  axes: ['id', 'kind', 'axes', 'style', 'x', 'y', 'width', 'height', 'step'],
+}
+const ANNOTATION_POINTER_TYPES = new Set(['pen', 'touch', 'mouse'])
+const ANNOTATION_TOOLS = new Set(['pen', 'highlighter'])
+const ANNOTATION_SHAPES = new Set(['line', 'rect', 'circle', 'ellipse', 'triangle'])
+const ANNOTATION_AXES = new Set(['cartesian', 'polar'])
+const ANNOTATION_DASHES = new Set(['solid', 'dashed', 'dotted'])
+const ANNOTATION_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
+const ANNOTATION_MAX_DIMENSION = 10000
+const ANNOTATION_MAX_TIME = 1e15
+
+function annotationNumber(value: unknown, min?: number, max?: number): boolean {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false
+  if (min !== undefined && value < min) return false
+  if (max !== undefined && value > max) return false
+  return true
+}
+
+function hasOnlyAnnotationKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(value).every((key) => keys.includes(key))
+}
+
+function isStrictAnnotationPoint(input: unknown): boolean {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false
+  const raw = input as Record<string, unknown>
+  if (!hasOnlyAnnotationKeys(raw, ANNOTATION_POINT_KEYS)) return false
+  if (!annotationNumber(raw.x, -ANNOTATION_MAX_DIMENSION, ANNOTATION_MAX_DIMENSION)) return false
+  if (!annotationNumber(raw.y, -ANNOTATION_MAX_DIMENSION, ANNOTATION_MAX_DIMENSION)) return false
+  if (!annotationNumber(raw.pressure, 0, 1)) return false
+  if (!annotationNumber(raw.time, 0, ANNOTATION_MAX_TIME)) return false
+  return raw.pointerType === undefined
+    || raw.pointerType === null
+    || ANNOTATION_POINTER_TYPES.has(raw.pointerType as string)
+}
+
+function isStrictAnnotationStyle(input: unknown): boolean {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false
+  const raw = input as Record<string, unknown>
+  if (!hasOnlyAnnotationKeys(raw, ANNOTATION_STYLE_KEYS)) return false
+  if (typeof raw.color !== 'string' || !ANNOTATION_COLOR_PATTERN.test(raw.color)) return false
+  if (!annotationNumber(raw.width, 0.5, 64)) return false
+  return ANNOTATION_DASHES.has(raw.lineDash as string)
+}
+
+function isStrictAnnotationItem(input: unknown): boolean {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false
+  const raw = input as Record<string, unknown>
+  if (typeof raw.kind !== 'string') return false
+  const keys = ANNOTATION_ITEM_KEYS[raw.kind]
+  if (!keys || !hasOnlyAnnotationKeys(raw, keys)) return false
+  if (typeof raw.id !== 'string' || !raw.id.trim() || raw.id.trim().length > 80) return false
+  if (!isStrictAnnotationStyle(raw.style)) return false
+  if (raw.kind === 'stroke') {
+    if (!ANNOTATION_TOOLS.has(raw.tool as string)) return false
+    if (!Array.isArray(raw.points) || raw.points.length === 0 || raw.points.length > INK_MAX_POINTS) return false
+    return raw.points.every(isStrictAnnotationPoint)
+  }
+  if (raw.kind === 'shape') {
+    if (!ANNOTATION_SHAPES.has(raw.shape as string)) return false
+    return isStrictAnnotationPoint(raw.start) && isStrictAnnotationPoint(raw.end)
+  }
+  if (!ANNOTATION_AXES.has(raw.axes as string)) return false
+  if (!annotationNumber(raw.x, -ANNOTATION_MAX_DIMENSION, ANNOTATION_MAX_DIMENSION)) return false
+  if (!annotationNumber(raw.y, -ANNOTATION_MAX_DIMENSION, ANNOTATION_MAX_DIMENSION)) return false
+  if (!annotationNumber(raw.width, 0, ANNOTATION_MAX_DIMENSION) || (raw.width as number) <= 0) return false
+  if (!annotationNumber(raw.height, 0, ANNOTATION_MAX_DIMENSION) || (raw.height as number) <= 0) return false
+  return raw.step === undefined || raw.step === null || annotationNumber(raw.step, 1, 1000)
+}
+
+export function sanitizePlotAnnotation(input: unknown): InkDocument | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null
+  const raw = input as Record<string, unknown>
+  if (!hasOnlyAnnotationKeys(raw, ANNOTATION_KEYS)) return null
+  if (raw.version !== 1) return null
+  if (!annotationNumber(raw.width) || !annotationNumber(raw.height)) return null
+  if (raw.width !== PLOT_ANNOTATION_WIDTH || raw.height !== PLOT_ANNOTATION_HEIGHT) return null
+  if (!Array.isArray(raw.items) || raw.items.length > INK_MAX_ITEMS) return null
+  if (!raw.items.every(isStrictAnnotationItem)) return null
+  const document = sanitizeInkDocument(raw)
+  if (!document) return null
+  if (document.width !== PLOT_ANNOTATION_WIDTH || document.height !== PLOT_ANNOTATION_HEIGHT) return null
+  if (document.items.length !== raw.items.length) return null
+  let total = 0
+  for (let index = 0; index < raw.items.length; index += 1) {
+    const source = raw.items[index] as Record<string, unknown>
+    const item = document.items[index]
+    if (!item || item.kind !== source.kind) return null
+    if (item.kind === 'stroke') {
+      if (!Array.isArray(source.points) || item.points.length !== source.points.length) return null
+      total += item.points.length
+    } else if (item.kind === 'shape') {
+      total += 2
+    }
+    if (total > INK_MAX_POINTS) return null
+  }
+  return document
+}
+
 export function sanitizePlotState(input: unknown): PlotState | null {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null
   const raw = input as Record<string, unknown>
@@ -168,11 +374,17 @@ export function sanitizePlotState(input: unknown): PlotState | null {
     if (!fn) return null
     functions.push(fn)
   }
-  return {
+  const state: PlotState = {
     functions,
     xRange: [raw.xRange[0], raw.xRange[1]],
     yRange: [raw.yRange[0], raw.yRange[1]],
   }
+  if (raw.annotation !== undefined && raw.annotation !== null) {
+    const annotation = sanitizePlotAnnotation(raw.annotation)
+    if (!annotation) return null
+    state.annotation = annotation
+  }
+  return state
 }
 
 export function serializePlotState(state: PlotState): string {

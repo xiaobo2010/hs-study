@@ -286,6 +286,68 @@ def test_reasoning_on_model_without_capability_is_rejected(monkeypatch):
         run(scenario(mp))
 
 
+def test_explicit_effort_without_confirmed_list_is_rejected(monkeypatch):
+    _configure_master_key(monkeypatch)
+
+    async def scenario(mp):
+        engine, Session = make_session()
+        await prepare(engine)
+        mp.setattr(providers, "SessionLocal", Session)
+        async with Session() as db:
+            only = await _add_provider(db, "only", "https://only.example/v1")
+            db.add(_bind_model(only.id, capabilities=["text", "reasoning"], reasoning_efforts=[]))
+            await db.commit()
+
+            calls: list[dict] = []
+            mp.setattr(providers, "_client", _factory(_ok, calls))
+            with pytest.raises(providers.UpstreamError) as excinfo:
+                await providers.chat_completion(_chat_payload(reasoning_effort="low"))
+            assert excinfo.value.code == "AI_REASONING_UNSUPPORTED"
+            assert calls == []
+
+            await providers.chat_completion(_chat_payload())
+            assert len(calls) == 1
+            assert "reasoning_effort" not in calls[-1]["body"]
+        await engine.dispose()
+
+    with pytest.MonkeyPatch.context() as mp:
+        run(scenario(mp))
+
+
+def test_existing_default_effort_without_declared_list_is_preserved(monkeypatch):
+    _configure_master_key(monkeypatch)
+
+    async def scenario(mp):
+        engine, Session = make_session()
+        await prepare(engine)
+        mp.setattr(providers, "SessionLocal", Session)
+        async with Session() as db:
+            only = await _add_provider(db, "only", "https://only.example/v1")
+            db.add(
+                _bind_model(
+                    only.id,
+                    capabilities=["text", "reasoning"],
+                    reasoning_efforts=[],
+                    default_reasoning_effort="medium",
+                )
+            )
+            await db.commit()
+
+            calls: list[dict] = []
+            mp.setattr(providers, "_client", _factory(_ok, calls))
+            await providers.chat_completion(_chat_payload())
+            assert calls[-1]["body"]["reasoning_effort"] == "medium"
+
+            with pytest.raises(providers.UpstreamError) as excinfo:
+                await providers.chat_completion(_chat_payload(reasoning_effort="max"))
+            assert excinfo.value.code == "AI_REASONING_UNSUPPORTED"
+            assert len(calls) == 1
+        await engine.dispose()
+
+    with pytest.MonkeyPatch.context() as mp:
+        run(scenario(mp))
+
+
 def test_stream_uses_bound_upstream_name_and_reasoning(monkeypatch):
     _configure_master_key(monkeypatch)
 

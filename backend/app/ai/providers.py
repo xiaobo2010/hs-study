@@ -203,7 +203,7 @@ def _apply_route(payload: dict[str, Any], route: ModelRoute) -> dict[str, Any]:
     if requested is not None:
         if not supports_reasoning:
             raise UpstreamError("AI_REASONING_UNSUPPORTED", 400)
-        if route.reasoning_efforts and requested not in route.reasoning_efforts:
+        if requested not in route.reasoning_efforts:
             raise UpstreamError("AI_REASONING_UNSUPPORTED", 400)
         body["reasoning_effort"] = requested
     elif supports_reasoning and route.default_reasoning_effort:
@@ -385,6 +385,84 @@ def _discovery_int(entry: dict[str, Any], *keys: str) -> int | None:
     return None
 
 
+_EFFORT_LIST_KEYS = (
+    "reasoning_efforts",
+    "reasoningEfforts",
+    "thinking_efforts",
+    "thinkingEfforts",
+    "thinking_levels",
+    "thinkingLevels",
+    "reasoning_levels",
+    "reasoningLevels",
+)
+_NESTED_EFFORT_PATHS = (
+    ("reasoning", "efforts"),
+    ("reasoning", "levels"),
+    ("reasoning", "reasoning_efforts"),
+    ("reasoning", "supported_efforts"),
+    ("thinking", "efforts"),
+    ("thinking", "levels"),
+    ("thinking", "thinking_efforts"),
+    ("thinking", "thinking_levels"),
+)
+_DEFAULT_EFFORT_KEYS = (
+    "default_reasoning_effort",
+    "defaultReasoningEffort",
+    "default_thinking_effort",
+    "defaultThinkingEffort",
+    "default_thinking_level",
+    "defaultThinkingLevel",
+)
+_NESTED_DEFAULT_EFFORT_PATHS = (
+    ("reasoning", "default"),
+    ("reasoning", "default_effort"),
+    ("reasoning", "defaultEffort"),
+    ("thinking", "default"),
+    ("thinking", "default_level"),
+    ("thinking", "defaultLevel"),
+)
+_SCHEMA_CONTAINER_KEYS = (
+    "schema",
+    "input_schema",
+    "inputSchema",
+    "parameter_schema",
+    "parameterSchema",
+    "parameters",
+    "json_schema",
+    "jsonSchema",
+)
+_FULL_EFFORT_FIELD_NAMES = frozenset(
+    {
+        "reasoningeffort",
+        "reasoningefforts",
+        "reasoninglevel",
+        "reasoninglevels",
+        "thinkingeffort",
+        "thinkingefforts",
+        "thinkinglevel",
+        "thinkinglevels",
+    }
+)
+_GENERIC_EFFORT_FIELD_NAMES = frozenset({"effort", "efforts", "level", "levels"})
+_EFFORT_NAMESPACE_KEYS = frozenset({"reasoning", "thinking"})
+_REASONING_PARAMETER_NAMES = frozenset(
+    {
+        "reasoning",
+        "reasoningeffort",
+        "reasoningefforts",
+        "thinking",
+        "thinkingeffort",
+        "thinkingefforts",
+        "thinkinglevel",
+        "thinkinglevels",
+    }
+)
+
+
+def _normalize_field_name(value: str) -> str:
+    return value.strip().lower().replace("_", "").replace("-", "").replace(".", "")
+
+
 def _discovery_capabilities(entry: dict[str, Any]) -> list[str]:
     allowed = ("text", "vision", "reasoning")
     result: list[str] = []
@@ -400,18 +478,105 @@ def _discovery_capabilities(entry: dict[str, Any]) -> list[str]:
     ):
         if entry.get(flag) is True and capability not in result:
             result.append(capability)
+    for key in ("supported_parameters", "supportedParameters"):
+        raw = entry.get(key)
+        if not isinstance(raw, list):
+            continue
+        for item in raw:
+            if (
+                isinstance(item, str)
+                and _normalize_field_name(item) in _REASONING_PARAMETER_NAMES
+                and "reasoning" not in result
+            ):
+                result.append("reasoning")
     return result
 
 
-def _discovery_efforts(entry: dict[str, Any]) -> list[str]:
-    raw = entry.get("reasoning_efforts") or entry.get("reasoningEfforts")
+def _clean_effort_values(raw: Any) -> list[str] | None:
     if not isinstance(raw, list):
-        return []
-    result: list[str] = []
+        return None
+    cleaned: list[str] = []
     for item in raw:
-        if isinstance(item, str) and item.strip() and item.strip() not in result:
-            result.append(item.strip())
-    return result
+        if not isinstance(item, str):
+            continue
+        value = item.strip()
+        if value and len(value) <= 32 and value not in cleaned:
+            cleaned.append(value)
+    if raw and not cleaned:
+        return None
+    return cleaned
+
+
+def _nested_dict_value(entry: dict[str, Any], path: tuple[str, ...]) -> Any:
+    node: Any = entry
+    for key in path:
+        if not isinstance(node, dict):
+            return None
+        node = node.get(key)
+    return node
+
+
+def _schema_efforts(
+    node: Any, depth: int = 0, in_effort_namespace: bool = False
+) -> list[str] | None:
+    if depth > 6:
+        return None
+    if isinstance(node, dict):
+        for key, value in node.items():
+            normalized = _normalize_field_name(key)
+            if normalized in _EFFORT_NAMESPACE_KEYS and isinstance(value, (dict, list)):
+                found = _schema_efforts(value, depth + 1, True)
+                if found:
+                    return found
+                continue
+            if isinstance(value, dict):
+                recognized = normalized in _FULL_EFFORT_FIELD_NAMES or (
+                    in_effort_namespace and normalized in _GENERIC_EFFORT_FIELD_NAMES
+                )
+                if recognized:
+                    cleaned = _clean_effort_values(value.get("enum"))
+                    if cleaned:
+                        return cleaned
+            found = _schema_efforts(value, depth + 1, in_effort_namespace)
+            if found:
+                return found
+    elif isinstance(node, list):
+        for item in node:
+            found = _schema_efforts(item, depth + 1, in_effort_namespace)
+            if found:
+                return found
+    return None
+
+
+def _discovery_efforts(entry: dict[str, Any]) -> tuple[list[str], bool]:
+    for key in _EFFORT_LIST_KEYS:
+        cleaned = _clean_effort_values(entry.get(key))
+        if cleaned is not None:
+            return cleaned, True
+    for path in _NESTED_EFFORT_PATHS:
+        cleaned = _clean_effort_values(_nested_dict_value(entry, path))
+        if cleaned is not None:
+            return cleaned, True
+    for key in _SCHEMA_CONTAINER_KEYS:
+        container = entry.get(key)
+        if isinstance(container, (dict, list)):
+            cleaned = _schema_efforts(container)
+            if cleaned is not None:
+                return cleaned, True
+    return [], False
+
+
+def _discovery_default_effort(entry: dict[str, Any], efforts: list[str]) -> str | None:
+    if not efforts:
+        return None
+    candidates = [entry.get(key) for key in _DEFAULT_EFFORT_KEYS]
+    candidates.extend(_nested_dict_value(entry, path) for path in _NESTED_DEFAULT_EFFORT_PATHS)
+    for value in candidates:
+        if isinstance(value, str):
+            candidate = value.strip()
+            if candidate and candidate in efforts:
+                return candidate
+    return None
 
 
 def _discovery_rate(entry: dict[str, Any]) -> float | None:
@@ -442,6 +607,10 @@ def _parse_discovery_payload(payload: Any) -> list[dict[str, Any]]:
             continue
         display = entry.get("display_name") or entry.get("displayName")
         name = display.strip() if isinstance(display, str) and display.strip() else None
+        efforts, efforts_known = _discovery_efforts(entry)
+        capabilities = _discovery_capabilities(entry)
+        if efforts and "reasoning" not in capabilities:
+            capabilities.append("reasoning")
         items.append(
             {
                 "upstreamName": upstream.strip(),
@@ -452,8 +621,10 @@ def _parse_discovery_payload(payload: Any) -> list[dict[str, Any]]:
                 "maxOutputTokens": _discovery_int(
                     entry, "max_output_tokens", "max_completion_tokens"
                 ),
-                "capabilities": _discovery_capabilities(entry),
-                "reasoningEfforts": _discovery_efforts(entry),
+                "capabilities": capabilities,
+                "reasoningEfforts": efforts,
+                "reasoningEffortsKnown": efforts_known,
+                "defaultReasoningEffort": _discovery_default_effort(entry, efforts),
                 "rate": _discovery_rate(entry),
             }
         )

@@ -463,6 +463,8 @@ function workflowSaved(model: WorkflowAiModel) {
   if (index >= 0) models.value[index] = model
   else models.value.unshift(model)
   void loadStatus(true)
+  tab.value = 'models'
+  pushToast(`模型「${model.displayName ?? model.name}」已保存并启用`)
 }
 
 const testingId = ref<number | null>(null)

@@ -19,6 +19,7 @@ export interface AdminAiModel {
   maxOutputTokens?: number | null
   capabilities?: AdminAiModelCapability[]
   reasoningEfforts?: string[]
+  reasoningEffortsKnown?: boolean
   defaultReasoningEffort?: string | null
   rate: number
   minPlan: AdminAiPlanGate | null
@@ -35,6 +36,8 @@ export interface AdminAiDiscoveredModel {
   maxOutputTokens: number | null
   capabilities: AdminAiModelCapability[]
   reasoningEfforts: string[]
+  reasoningEffortsKnown?: boolean
+  defaultReasoningEffort?: string | null
   rate: number | null
 }
 

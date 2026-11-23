@@ -287,12 +287,18 @@ def _parse_answer(mode: str, text: str) -> MathLabAnswerOut:
     return MathLabAnswerOut(answer=answer, proposal=proposal)
 
 
+def _state_payload(payload: MathLabAskIn) -> dict[str, Any]:
+    state = payload.state.model_dump(by_alias=True)
+    state.pop("annotation", None)
+    return state
+
+
 def _user_content(payload: MathLabAskIn) -> str:
     return json.dumps(
         {
             "mode": payload.mode,
             "question": payload.question,
-            "state": payload.state.model_dump(by_alias=True),
+            "state": _state_payload(payload),
         },
         ensure_ascii=False,
     )
@@ -332,6 +338,7 @@ async def ask_math_lab(
         raise HTTPException(status_code=403, detail="plan_required")
 
     params = payload.model_dump(by_alias=True)
+    params["state"] = _state_payload(payload)
     scope = f"math.lab.ask:{user.id}"
     if idempotency_key:
         try:

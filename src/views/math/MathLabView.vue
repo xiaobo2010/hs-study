@@ -8,7 +8,7 @@ import ScientificCalculator, { type CalculationHistoryItem, type CalculatorState
 import { useMock } from '@/lib/mode'
 import { askMathLab, type MathLabAnswer } from '@/api/math-lab'
 import { createDefaultPlotState, PLOT_COLORS, sanitizePlotState } from '@/lib/math-lab'
-import { createCalculation, createFunctionPlot, fetchLibraryItem } from '@/api/library'
+import { createCalculation, createFunctionPlot, fetchLibraryItem, type FunctionPlotStatePayload } from '@/api/library'
 
 interface SavedExploration {
   id: string
@@ -80,23 +80,25 @@ async function save() {
         id: `local-math-${Date.now().toString(36)}`,
         kind: tab.value === 'plot' ? 'function_plot' : 'calculation',
         title: saveTitle.value.trim(),
-        payload: { state, ...(tab.value === 'plot' ? { svg: plotBoard.value?.svgText() ?? '' } : { history: calculator.value?.history ?? [] }) },
+        payload: { state, ...(tab.value === 'plot' ? { svg: (await plotBoard.value?.svgText()) ?? '' } : { history: calculator.value?.history ?? [] }) },
         createdAt: now,
         updatedAt: now,
       }
       localStorage.setItem('stairs-math-lab-resources', JSON.stringify([item, ...readSaved()]))
     } else if (tab.value === 'plot') {
       const state = currentState.value as FunctionPlotSpec
+      const plotState: FunctionPlotStatePayload = {
+        functions: state.functions.map((item) => ({ expression: item.expression, color: item.color ?? null, visible: item.visible !== false })),
+        xRange: state.xRange,
+        yRange: state.yRange,
+        annotation: state.annotation ?? null,
+      }
       await createFunctionPlot(saveTitle.value.trim(), {
         functions: state.functions.map((item) => item.expression),
         xRange: state.xRange,
         yRange: state.yRange,
-        svg: plotBoard.value?.svgText() ?? '',
-        state: {
-          functions: state.functions.map((item) => ({ expression: item.expression, color: item.color ?? null, visible: item.visible !== false })),
-          xRange: state.xRange,
-          yRange: state.yRange,
-        },
+        svg: (await plotBoard.value?.svgText()) ?? '',
+        state: plotState,
       }, { idempotencyKey: crypto.randomUUID() })
     } else {
       const state = currentState.value as CalculatorState
@@ -129,8 +131,12 @@ async function ask() {
   const controller = new AbortController()
   askController = controller
   const mode = tab.value as 'plot' | 'calculator'
+  const state = currentState.value
+  const askState = 'functions' in state
+    ? { functions: state.functions, xRange: state.xRange, yRange: state.yRange }
+    : state
   try {
-    const result = await askMathLab({ mode, question: text, state: currentState.value }, { signal: controller.signal, idempotencyKey: crypto.randomUUID() })
+    const result = await askMathLab({ mode, question: text, state: askState }, { signal: controller.signal, idempotencyKey: crypto.randomUUID() })
     if (controller.signal.aborted) return
     let proposal: FunctionPlotSpec | CalculatorState | undefined
     if (result.proposal) {
@@ -170,8 +176,11 @@ onMounted(async () => {
       if (!item) throw new Error('演示资源不存在或已被删除。')
       tab.value = item.kind === 'function_plot' ? 'plot' : 'calculator'
       await nextTick()
-      if (item.kind === 'function_plot') plotBoard.value?.applyProposal(item.payload.state as FunctionPlotSpec)
-      else {
+      if (item.kind === 'function_plot') {
+        const state = sanitizePlotState(item.payload.state)
+        if (!state) throw new Error('函数图像数据不完整，无法恢复。')
+        plotBoard.value?.applyProposal(state)
+      } else {
         calculator.value?.restoreHistory(item.payload.history ?? [])
         calculator.value?.applyProposal(item.payload.state as CalculatorState)
       }
@@ -183,11 +192,17 @@ onMounted(async () => {
     await nextTick()
     if (detail.kind === 'function_plot') {
       const payload = detail.payload
-      const stored = sanitizePlotState(payload.state)
-      const functions = Array.isArray(payload.functions) ? payload.functions.filter((item): item is string => typeof item === 'string') : []
-      const state = stored ?? sanitizePlotState({ functions: functions.map((expression, index) => ({ expression, color: PLOT_COLORS[index % PLOT_COLORS.length] })), xRange: payload.xRange, yRange: payload.yRange })
-      if (!state) throw new Error('函数图像数据不完整，无法恢复。')
-      plotBoard.value?.applyProposal(state)
+      const rawState = payload.state
+      const state = sanitizePlotState(rawState)
+      if (rawState !== undefined && rawState !== null && !state) throw new Error('函数图像数据不完整，无法恢复。')
+      if (state) {
+        plotBoard.value?.applyProposal(state)
+      } else {
+        const functions = Array.isArray(payload.functions) ? payload.functions.filter((item): item is string => typeof item === 'string') : []
+        const legacy = sanitizePlotState({ functions: functions.map((expression, index) => ({ expression, color: PLOT_COLORS[index % PLOT_COLORS.length] })), xRange: payload.xRange, yRange: payload.yRange })
+        if (!legacy) throw new Error('函数图像数据不完整，无法恢复。')
+        plotBoard.value?.applyProposal(legacy)
+      }
     } else {
       const payload = detail.payload
       const angleMode = payload.angleMode === 'deg' ? 'deg' : 'rad'
