@@ -9,8 +9,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import billing, providers, usage
-from app.ai.config import ai_settings
+from app.ai import billing, providers, registry, usage
 from app.ai.gateway import Principal
 from app.ai.providers import UpstreamError
 from app.core.grants import effective_plan
@@ -242,8 +241,9 @@ async def _request(
     user_text: str,
     temperature: float = 0.3,
 ) -> dict[str, Any]:
-    ai = ai_settings()
-    model = ai.default_model
+    model = await registry.resolve_default_model(db, plan=principal.plan)
+    if not model:
+        raise WorkerError("AI_MODEL_UNAVAILABLE", "no enabled AI model is available for this plan")
     subject = "english" if endpoint.startswith("english.") else "chinese"
     shared = await reference_context(db, user_text, subject)
     payload = {

@@ -77,6 +77,9 @@ export interface CoachChatMessage {
 export interface CoachStreamOptions {
   messages: CoachChatMessage[]
   context?: CoachContext
+  model?: string
+  reasoningEnabled?: boolean
+  reasoningEffort?: string
   signal?: AbortSignal
   onDelta: (delta: string) => void
   onArtifact?: (artifact: CoachArtifact) => void
@@ -123,8 +126,28 @@ export interface CoachSessionStreamOptions {
   contextRef?: CoachContextRef
   pageContext?: { subject?: string; title: string; source?: string }
   useMemory?: boolean
+  model?: string
+  reasoningEnabled?: boolean
+  reasoningEffort?: string
+  libraryItemIds?: string[]
   signal?: AbortSignal
   onDelta: (delta: string) => void
   onMeta?: (meta: CoachStreamMeta) => void
   onArtifact?: (artifact: CoachArtifact) => void
+}
+
+export interface CoachModelInfo {
+  displayName: string | null
+  contextWindow: number | null
+  maxOutputTokens: number | null
+  capabilities: string[]
+  reasoningEfforts: string[]
+  defaultReasoningEffort: string | null
+}
+
+export interface CoachModelsResponse {
+  models: string[]
+  default: string
+  modelGate: Record<string, string>
+  modelInfo: Record<string, CoachModelInfo>
 }

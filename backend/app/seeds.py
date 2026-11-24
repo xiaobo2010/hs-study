@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import re
 from dataclasses import dataclass, field
@@ -20,6 +21,23 @@ DEFAULT_DATA_DIR = Path(__file__).resolve().parents[1].parent / "data" / "seeds"
 
 _PIECE_HEADER_RE = re.compile(r"^## (.+?)（([^·）]+)·([^）]*)）\s*$")
 _POS_RE = re.compile(r"^(?:\([^)]*\)\s*)?([a-z]{1,4}\.)\s+(.+)$")
+
+WENSHU_COLLECTIONS = (
+    "materials",
+    "passages",
+    "questions",
+    "frames",
+    "mothers",
+    "units",
+    "lexicon",
+    "lexcats",
+    "langup",
+    "daily",
+    "essays",
+    "cognition",
+    "material",
+)
+WENSHU_KINDS = {"questions": "writing_prompt", "materials": "material"}
 
 
 @dataclass
@@ -69,6 +87,77 @@ class VocabEntry:
     word: str
     pos: str | None
     meaning: str
+
+
+def _normalize_text(value: object) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (list, tuple)):
+        value = "".join(str(item) for item in value)
+    return re.sub(r"[\s\W_]+", "", str(value)).lower()
+
+
+def _text_list(value: object) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return [str(item) for item in value]
+    return [str(value)]
+
+
+def _stable_hash(value: object) -> str:
+    body = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:16]
+
+
+def _first_text(value: object, keys: tuple[str, ...]) -> str:
+    if not isinstance(value, dict):
+        return ""
+    for key in keys:
+        candidate = value.get(key)
+        if isinstance(candidate, str) and candidate.strip():
+            return candidate.strip()
+    return ""
+
+
+def _payload_body(payload: object) -> str:
+    if isinstance(payload, str):
+        return payload
+    if isinstance(payload, list):
+        return "\n".join(str(item) for item in payload)
+    if isinstance(payload, dict):
+        for key in ("text", "template", "demo", "gloss", "desc", "t", "paras", "plain", "good", "note", "material"):
+            candidate = payload.get(key)
+            if isinstance(candidate, str) and candidate.strip():
+                return candidate
+            if isinstance(candidate, list) and candidate:
+                return "\n".join(str(item) for item in candidate)
+        return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+    return ""
+
+
+def _dedupe_fingerprint(kind: str, stem: dict) -> str:
+    if kind == "writing_prompt":
+        requirements = "|".join(sorted(_normalize_text(item) for item in _text_list(stem.get("requirements"))))
+        hints = "|".join(sorted(_normalize_text(item) for item in _text_list(stem.get("angle_hints"))))
+        return "|".join((kind, _normalize_text(stem.get("material")), requirements, hints))
+    payload = stem.get("payload") if isinstance(stem.get("payload"), dict) else stem
+    title = _first_text(payload, ("title", "name", "w", "id")) or _first_text(stem, ("title", "name"))
+    if isinstance(payload, str) and not title:
+        title = payload
+    return "|".join((kind, _normalize_text(title), _normalize_text(_payload_body(payload))))
+
+
+def _dictation_answer_matches(piece: ClassicPiece, answer: str) -> bool:
+    normalized_answer = re.sub(r"[\W_]+", "", answer)
+    normalized_piece = re.sub(r"[\W_]+", "", piece.text)
+    return bool(normalized_answer) and normalized_answer in normalized_piece
+
+
+def _dictation_prompt_matches(piece: ClassicPiece, prompt: str) -> bool:
+    core_title = piece.title.split("·", 1)[0]
+    short_title = re.sub(r"[（(].*?[)）]", "", core_title)
+    return core_title in prompt or short_title in prompt
 
 
 def _table_row(line: str) -> dict[str, str] | None:
@@ -152,13 +241,9 @@ def parse_dictation_context(path: Path, pieces: list[ClassicPiece]) -> list[Cont
         piece = pieces_by_title.get(piece_title)
         if piece is None:
             raise ValueError(f"unknown dictation source: {piece_title}")
-        normalized_answer = re.sub(r"[\W_]+", "", answer)
-        normalized_piece = re.sub(r"[\W_]+", "", piece.text)
-        if not normalized_answer or normalized_answer not in normalized_piece:
+        if not _dictation_answer_matches(piece, answer):
             raise ValueError(f"dictation answer does not match source: {question_id}")
-        core_title = piece.title.split("·", 1)[0]
-        short_title = re.sub(r"[（(].*?[)）]", "", core_title)
-        if core_title not in prompt and short_title not in prompt:
+        if not _dictation_prompt_matches(piece, prompt):
             raise ValueError(f"dictation prompt is missing its source title: {question_id}")
         if "________" not in prompt:
             raise ValueError(f"dictation prompt is missing answer blanks: {question_id}")
@@ -504,7 +589,220 @@ async def import_english(db: AsyncSession, entries: list[VocabEntry]) -> int:
     return created
 
 
-async def run_import(data_dir: Path, subjects: set[str]) -> dict[str, int]:
+def _question_title(payload: dict) -> str:
+    parts = [_first_text(payload, (key,)) for key in ("year", "region", "type")]
+    title = "·".join(part for part in parts if part)
+    return title or _first_text(payload, ("material",))[:40]
+
+
+def _question_fields(payload: dict) -> dict:
+    tips = _first_text(payload, ("tips",))
+    return {
+        "title": _question_title(payload),
+        "material": payload.get("material") if isinstance(payload.get("material"), str) else "",
+        "requirements": [tips] if tips else [],
+        "angle_hints": _text_list(payload.get("angles")),
+    }
+
+
+def _wenshu_source(manifest: dict) -> dict:
+    source = manifest.get("source") if isinstance(manifest.get("source"), dict) else {}
+    return {
+        "corpus": "wenshu",
+        "manifest": "manifest.json",
+        "source_path": source.get("path", ""),
+        "source_bytes": source.get("bytes", 0),
+        "source_sha256": source.get("sha256", ""),
+        "seed_meta": manifest.get("seed_meta") or {},
+    }
+
+
+def load_wenshu(data_dir: Path) -> list[dict]:
+    manifest_path = data_dir / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
+    source = _wenshu_source(manifest)
+    records: list[dict] = []
+    seen_keys: set[str] = set()
+    for collection in WENSHU_COLLECTIONS:
+        path = data_dir / f"{collection}.json"
+        if not path.is_file():
+            raise ValueError(f"missing wenshu seed file: {path}")
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if collection in ("cognition", "material"):
+            items = [value]
+        elif isinstance(value, list):
+            items = value
+        else:
+            raise ValueError(f"invalid wenshu collection {collection}: expected list")
+        kind = WENSHU_KINDS.get(collection, "writing_reference")
+        for payload in items:
+            original_id = payload.get("id") if isinstance(payload, dict) else None
+            identity = str(original_id).strip() if original_id not in (None, "") else f"h:{_stable_hash(payload)}"
+            source_key = f"wenshu:{collection}:{identity}"
+            if source_key in seen_keys:
+                raise ValueError(f"duplicate wenshu source key: {source_key}")
+            seen_keys.add(source_key)
+            stem = {"collection": collection, "payload": payload, "source": source}
+            if kind == "writing_prompt":
+                stem.update(_question_fields(payload))
+            records.append(
+                {
+                    "collection": collection,
+                    "kind": kind,
+                    "payload": payload,
+                    "source_key": source_key,
+                    "stem": stem,
+                }
+            )
+    return records
+
+
+async def import_wenshu_records(db: AsyncSession, records: list[dict]) -> int:
+    rows = (await db.execute(select(ContentItem).where(ContentItem.subject == "chinese"))).scalars().all()
+    known_keys = {row.source_key for row in rows if row.source_key}
+    known_fingerprints = {_dedupe_fingerprint(row.kind, row.stem or {}) for row in rows if not row.source_key}
+    created = 0
+    for record in records:
+        source_key = record["source_key"]
+        if source_key in known_keys:
+            continue
+        fingerprint = _dedupe_fingerprint(record["kind"], record["stem"])
+        if fingerprint in known_fingerprints:
+            continue
+        db.add(
+            ContentItem(
+                subject="chinese",
+                kind=record["kind"],
+                stem=record["stem"],
+                source_type="bank",
+                verification_status="pending",
+                source_key=source_key,
+            )
+        )
+        known_keys.add(source_key)
+        known_fingerprints.add(fingerprint)
+        created += 1
+    await db.commit()
+    return created
+
+
+async def import_wenshu(db: AsyncSession, data_dir: Path) -> int:
+    return await import_wenshu_records(db, load_wenshu(data_dir))
+
+
+def _match_piece(pieces: list[ClassicPiece], title: str) -> ClassicPiece | None:
+    for piece in pieces:
+        if piece.title == title:
+            return piece
+    core = title.strip("《》").split("（", 1)[0].split("(", 1)[0]
+    for piece in pieces:
+        if piece.title.strip("《》") == core or piece.title.split("·", 1)[0] == core:
+            return piece
+    return None
+
+
+async def import_context_supplement(db: AsyncSession, path: Path, pieces: list[ClassicPiece]) -> dict[str, int]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    items = raw.get("questions", raw.get("items", [])) if isinstance(raw, dict) else raw
+    if not isinstance(items, list):
+        raise ValueError("invalid dictation supplement: expected list")
+    rows = (
+        await db.execute(
+            select(ContentItem).where(ContentItem.subject == "chinese", ContentItem.kind == "context")
+        )
+    ).scalars().all()
+    known_keys = {row.source_key for row in rows if row.source_key}
+    known_fingerprints = {
+        "|".join(
+            (
+                _normalize_text((row.stem or {}).get("title") or (row.stem or {}).get("source")),
+                _normalize_text((row.stem or {}).get("hint")),
+                _normalize_text((row.answer or {}).get("text")),
+            )
+        )
+        for row in rows
+    }
+    stats = {"total": len(items), "created": 0, "skipped": 0, "needs_review": 0, "invalid": 0}
+    for item in items:
+        if not isinstance(item, dict):
+            stats["invalid"] += 1
+            continue
+        if item.get("needs_review") or item.get("needsReview"):
+            stats["needs_review"] += 1
+            continue
+        title = str(item.get("piece") or item.get("source") or "").strip()
+        piece = _match_piece(pieces, title)
+        if piece is None:
+            stats["invalid"] += 1
+            continue
+        prompt = str(item.get("prompt") or "").strip()
+        answer = str(item.get("answer") or "").strip()
+        try:
+            difficulty = int(item.get("difficulty", 1))
+        except (TypeError, ValueError):
+            difficulty = 0
+        if (
+            not _dictation_answer_matches(piece, answer)
+            or not _dictation_prompt_matches(piece, prompt)
+            or "________" not in prompt
+            or difficulty not in (1, 2, 3)
+        ):
+            stats["invalid"] += 1
+            continue
+        original_id = str(item.get("id") or "").strip()
+        source_key = f"wenshu:dictation-wechat:{original_id or 'h:' + _stable_hash(item)}"
+        fingerprint = "|".join(
+            (_normalize_text(piece.title), _normalize_text(prompt), _normalize_text(answer))
+        )
+        if source_key in known_keys or fingerprint in known_fingerprints:
+            stats["skipped"] += 1
+            continue
+        source_ref = item.get("source_ref") or item.get("sourceRef") or ""
+        source_locator = item.get("source_locator") or item.get("sourceLocator") or ""
+        source_locs = (
+            item.get("source_locs")
+            or item.get("sourceLocs")
+            or source_locator
+            or []
+        )
+        stem = {
+            "question_id": original_id or source_key,
+            "title": piece.title,
+            "source": f"{piece.title}{piece.author}",
+            "hint": prompt,
+            "module": piece.module,
+            "question_format": "gaokao_context",
+            "source_ref": source_ref,
+            "source_locs": source_locs,
+            "source_locator": source_locator,
+        }
+        db.add(
+            ContentItem(
+                subject="chinese",
+                kind="context",
+                stem=stem,
+                answer={
+                    "text": answer,
+                    "common_errors": [
+                        str(error) for error in item.get("common_errors", item.get("commonErrors", []))
+                    ],
+                },
+                difficulty=difficulty,
+                source_type="bank",
+                verification_status="pending",
+                source_key=source_key,
+            )
+        )
+        known_keys.add(source_key)
+        known_fingerprints.add(fingerprint)
+        stats["created"] += 1
+    await db.commit()
+    return stats
+
+
+async def run_import(
+    data_dir: Path, subjects: set[str], context_supplement: Path | None = None
+) -> dict[str, int]:
     summary: dict[str, int] = {}
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -521,6 +819,23 @@ async def run_import(data_dir: Path, subjects: set[str]) -> dict[str, int]:
             topics = parse_composition_topics(data_dir / "chinese" / "composition-topics.md")
             summary["chinese_topics"] = len(topics)
             summary["chinese_topics_created"] = await import_composition_topics(db, topics)
+            wenshu_dir = data_dir / "chinese" / "wenshu"
+            if wenshu_dir.is_dir():
+                wenshu_records = load_wenshu(wenshu_dir)
+                summary["chinese_wenshu_total"] = len(wenshu_records)
+                for collection in WENSHU_COLLECTIONS:
+                    summary[f"chinese_wenshu_{collection}"] = sum(
+                        1 for record in wenshu_records if record["collection"] == collection
+                    )
+                summary["chinese_wenshu_created"] = await import_wenshu_records(db, wenshu_records)
+            supplement_path = context_supplement or (data_dir / "chinese" / "dictation-wechat.json")
+            if context_supplement is not None and not supplement_path.is_file():
+                raise FileNotFoundError(supplement_path)
+            if supplement_path.is_file():
+                for key, value in (
+                    await import_context_supplement(db, supplement_path, pieces)
+                ).items():
+                    summary[f"chinese_context_supplement_{key}"] = value
         if "math" in subjects:
             modules = parse_outline(data_dir / "math" / "knowledge-outline.md")
             summary["math_modules"] = len(modules)
@@ -545,9 +860,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="import seed study data")
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--subject", action="append", choices=["chinese", "math", "english"])
+    parser.add_argument("--context-supplement", type=Path)
     args = parser.parse_args()
     subjects = set(args.subject) if args.subject else {"chinese", "math", "english"}
-    summary = asyncio.run(run_import(args.data_dir.resolve(), subjects))
+    summary = asyncio.run(
+        run_import(args.data_dir.resolve(), subjects, args.context_supplement)
+    )
     for key, value in summary.items():
         print(f"{key}: {value}")
 

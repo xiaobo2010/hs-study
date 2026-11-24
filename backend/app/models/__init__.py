@@ -21,6 +21,7 @@ from app.models.study import (
     Word,
 )
 from app.models.user import User
+from app.models.wenshu import WenshuProfile
 from app.models.writing import WritingFeedback, WritingMaterial, WritingVersion, WritingWork
 
 __all__ = [
@@ -45,6 +46,7 @@ __all__ = [
     "UserPlanGrant",
     "UserProfile",
     "VocabState",
+    "WenshuProfile",
     "Word",
     "WritingFeedback",
     "WritingMaterial",

@@ -13,6 +13,7 @@ from app.ai import ocr
 from app.ai.config import ai_settings
 from app.core.config import settings
 from app.db.engine import SessionLocal
+from app.models.ai import AiModel
 from app.models.asset import Asset
 from app.models.asset_blob import AssetBlob
 from tests.conftest import auth_headers
@@ -53,6 +54,25 @@ def vision_ready(monkeypatch: pytest.MonkeyPatch):
     ai = ai_settings()
     monkeypatch.setattr(ai, "upstream_api_key", "sk-test")
     monkeypatch.setattr(ai, "ocr_mode", "auto")
+
+    async def seed_vision():
+        async with SessionLocal() as db:
+            row = await db.scalar(select(AiModel).where(AiModel.name == ai.default_model))
+            if row is None:
+                db.add(
+                    AiModel(
+                        name=ai.default_model,
+                        rate=1,
+                        enabled=True,
+                        capabilities=["vision"],
+                    )
+                )
+            else:
+                row.enabled = True
+                row.capabilities = ["vision"]
+            await db.commit()
+
+    asyncio.run(seed_vision())
     return ai
 
 

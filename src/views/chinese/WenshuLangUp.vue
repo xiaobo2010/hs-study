@@ -1,0 +1,459 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { MessageCircle, Sparkles, UserRound } from 'lucide-vue-next'
+import { brief, count, splitSent, typeName } from './wenshuEngine'
+import { useWenshuLibrary } from './wenshuApi'
+import { askCoachLangUp } from './wenshuCoach'
+import { goW } from './wenshuNav'
+import { copyText, fmtDay, showToast, useWenshuMe } from './wenshuStore'
+import type { WenshuDrill, WenshuLexiconItem } from './wenshuTypes'
+import WenshuState from './WenshuState.vue'
+
+const route = useRoute()
+const router = useRouter()
+const { state: lib, ensure, reload } = useWenshuLibrary()
+const { me, ensure: ensureMe, mutate } = useWenshuMe()
+
+const lexCat = ref('')
+const lexKw = ref('')
+const showDemo = ref(false)
+const sel = ref(-1)
+const noteEdit = ref(false)
+const noteText = ref('')
+
+onMounted(() => {
+  void ensure()
+  void ensureMe()
+})
+
+const tab = computed({
+  get: () => me.langup.tab,
+  set: (v: 'drill' | 'lex') => { mutate((m) => { m.langup.tab = v }) },
+})
+
+const drills = computed<WenshuDrill[]>(() => lib.data?.drills ?? [])
+const cards = computed(() => [...(lib.data?.cards ?? []), ...(me.myCards ?? [])])
+
+const current = computed<WenshuDrill | null>(() => {
+  const list = drills.value
+  if (!list.length) return null
+  const idx = me.langup.idx >= 0 && me.langup.idx < list.length ? me.langup.idx : 0
+  return list[idx] ?? null
+})
+
+const drillCards = computed(() => {
+  const d = current.value
+  if (!d) return []
+  return d.cardIds.map((id) => cards.value.find((c) => c.id === id)).filter((c): c is NonNullable<typeof c> => !!c)
+})
+
+const lexicon = computed<WenshuLexiconItem[]>(() => lib.data?.lexicon ?? [])
+
+function lexWord(w: string): WenshuLexiconItem | null {
+  return lexicon.value.find((x) => x.w === w) ?? null
+}
+
+const lexList = computed(() => {
+  let out = lexicon.value.slice()
+  if (lexCat.value) out = out.filter((w) => w.cat === lexCat.value)
+  const k = lexKw.value.trim()
+  if (k) {
+    out = out.filter((w) => (w.w + w.gloss + w.bad + w.good + w.note).includes(k))
+    out.sort((a, b) => {
+      const rank = (x: WenshuLexiconItem) => (x.w === k ? 0 : x.w.includes(k) ? 1 : 2)
+      return rank(a) - rank(b)
+    })
+  }
+  return out
+})
+
+const lexGroups = computed(() => {
+  const cats = lib.data?.lexcats ?? []
+  return cats.map((c) => ({ c, n: lexicon.value.filter((w) => w.cat === c).length }))
+})
+
+const draft = computed({
+  get: () => (current.value ? me.langup.draft[current.value.id] ?? '' : ''),
+  set: (v: string) => {
+    const d = current.value
+    if (d) mutate((m) => { m.langup.draft[d.id] = v })
+  },
+})
+
+const history = computed(() => (current.value ? me.langup.hist[current.value.id] ?? [] : []))
+const lastVersion = computed(() => (history.value.length ? history.value[history.value.length - 1]! : null))
+
+const demoSents = computed(() => (current.value ? splitSent(current.value.demo) : []))
+
+function markOf(i: number): { u?: number; h?: number; note?: string } {
+  const d = current.value
+  if (!d) return {}
+  return me.langup.marks[d.id]?.[String(i)] ?? {}
+}
+
+const notesList = computed(() => {
+  const d = current.value
+  if (!d) return [] as { i: number; no: number; t: string; note: string }[]
+  const all = me.langup.marks[d.id] ?? {}
+  const keys = Object.keys(all).map(Number).filter((k) => all[String(k)]?.note).sort((a, b) => a - b)
+  return keys.map((k, idx) => ({ i: k, no: idx + 1, t: demoSents.value[k] || '', note: all[String(k)]!.note! }))
+})
+
+function starIdx(i: number): number {
+  const d = current.value
+  if (!d) return -1
+  return me.langup.star.findIndex((s) => s.id === d.id && s.i === i)
+}
+
+const usedWords = computed(() => {
+  const d = current.value
+  if (!d) return []
+  return d.words.filter((w) => d.demo.includes(w))
+})
+
+function nextDrill(): void {
+  const list = drills.value
+  if (!list.length) return
+  let idx = me.langup.idx
+  if (list.length > 1) {
+    let guard = 0
+    do {
+      idx = Math.floor(Math.random() * list.length)
+      guard++
+    } while (idx === me.langup.idx && guard < 40)
+  }
+  mutate((m) => { m.langup.idx = idx; m.langup.touched = 1 })
+  showDemo.value = false
+  sel.value = -1
+  noteEdit.value = false
+}
+
+function openDrill(id: string): void {
+  const idx = drills.value.findIndex((d) => d.id === id)
+  if (idx < 0) {
+    showToast('这组练习已不在书库里')
+    return
+  }
+  mutate((m) => { m.langup.idx = idx; m.langup.tab = 'drill' })
+  showDemo.value = true
+  sel.value = -1
+}
+
+function showDemoPanel(): void {
+  const d = current.value
+  if (!d) return
+  if (!me.langup.seen.includes(d.id)) {
+    mutate((m) => { m.langup.seen.push(d.id) })
+  }
+  showDemo.value = true
+}
+
+function pickSent(i: number): void {
+  sel.value = sel.value === i ? -1 : i
+  noteEdit.value = false
+}
+
+function toggleMark(kind: 'u' | 'h'): void {
+  const d = current.value
+  if (!d || sel.value < 0) return
+  mutate((m) => {
+    if (!m.langup.marks[d.id]) m.langup.marks[d.id] = {}
+    const key = String(sel.value)
+    const cur = m.langup.marks[d.id]![key] ?? {}
+    cur[kind] = cur[kind] ? 0 : 1
+    m.langup.marks[d.id]![key] = cur
+  })
+}
+
+function saveNote(): void {
+  const d = current.value
+  if (!d || sel.value < 0) return
+  const txt = noteText.value.trim()
+  mutate((m) => {
+    if (!m.langup.marks[d.id]) m.langup.marks[d.id] = {}
+    const key = String(sel.value)
+    const cur = m.langup.marks[d.id]![key] ?? {}
+    if (txt) cur.note = txt
+    else delete cur.note
+    m.langup.marks[d.id]![key] = cur
+  })
+  noteEdit.value = false
+  showToast(txt ? '批注已存' : '批注已清空')
+}
+
+function toggleStar(): void {
+  const d = current.value
+  if (!d || sel.value < 0) return
+  const k = starIdx(sel.value)
+  mutate((m) => {
+    if (k >= 0) {
+      m.langup.star.splice(k, 1)
+      showToast('已取消收藏')
+    } else {
+      m.langup.star.unshift({ id: d.id, i: sel.value, t: demoSents.value[sel.value] || '', at: Date.now() })
+      showToast('已收藏，可以在「我的练习」里回看')
+    }
+  })
+}
+
+function pushVersion(final: boolean): void {
+  const d = current.value
+  if (!d) return
+  const txt = (me.langup.draft[d.id] || '').trim()
+  if (txt.length < 8) {
+    showToast('先写一点再存')
+    return
+  }
+  const list = me.langup.hist[d.id] ?? []
+  const last = list[list.length - 1]
+  if (last && last.t === txt) {
+    showToast('这一稿和上一稿一样，没重复存')
+    return
+  }
+  mutate((m) => {
+    if (!m.langup.hist[d.id]) m.langup.hist[d.id] = []
+    m.langup.hist[d.id]!.push({ t: txt, at: Date.now() })
+    if (final) m.langup.draft[d.id] = ''
+  })
+  showToast(final ? '已收进档案，开始写下一版' : '已存档')
+}
+
+function sendToDiagnose(): void {
+  const d = current.value
+  if (!d) return
+  const txt = (me.langup.draft[d.id] || '').trim()
+  if (count(txt) < 30) {
+    showToast('先写几句再去诊断')
+    return
+  }
+  mutate((m) => { m.drafts.rewrite = txt })
+  goW(router, 'rewrite', { from: 'langup:' + d.id })
+  showToast('已带入片段修改')
+}
+
+function askAi(): void {
+  const d = current.value
+  if (!d) return
+  askCoachLangUp(d.plain, d.words, me.langup.draft[d.id] || '', route.fullPath)
+}
+
+const seenCount = computed(() => me.langup.seen.length)
+
+watch(() => route.query.drill, (id) => {
+  if (typeof id === 'string' && id) openDrill(id)
+}, { immediate: true })
+
+watch(current, () => {
+  showDemo.value = false
+  sel.value = -1
+  noteEdit.value = false
+})
+</script>
+
+<template>
+  <div class="min-w-0">
+    <WenshuState
+      :loading="lib.loading && !lib.loaded"
+      :error="lib.error && !lib.loaded ? lib.error : ''"
+      :empty="lib.loaded && !drills.length && !lexicon.length"
+      empty-title="练习还没装进来"
+      empty-text="书库导入完成后，这里会出现换词练习与词库。"
+      @retry="reload"
+    />
+
+    <template v-if="lib.loaded">
+      <div class="mb-4 flex flex-wrap items-center gap-1.5">
+        <button type="button" class="chip border" :class="tab === 'drill' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'drill'">换词练习 <span class="opacity-60">{{ drills.length }}</span></button>
+        <button type="button" class="chip border" :class="tab === 'lex' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'lex'">词库 <span class="opacity-60">{{ lexicon.length }}</span></button>
+        <button type="button" class="chip border border-line text-ink-soft" @click="goW(router, 'mine')"><UserRound class="h-3.5 w-3.5" aria-hidden="true" />我的练习</button>
+        <span class="ml-auto self-center text-xs text-ink-faint">写完的稿子、划过的句子都在「我的练习」</span>
+      </div>
+
+      <template v-if="tab === 'drill'">
+        <div v-if="!current" class="card p-8 text-center text-[15px] text-ink-faint">练习还没装进来。</div>
+        <div v-else class="grid items-start gap-4 xl:grid-cols-2">
+          <section class="card paper-workspace min-w-0 p-4 sm:p-5" aria-label="本轮任务">
+            <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">本 轮 原 句</p>
+            <p class="mt-2.5 break-words font-display text-lg leading-8 text-ink">{{ current.plain }}</p>
+            <p class="mt-3 break-words text-sm leading-7 text-ink-soft">改写成一段 120—180 字的话：<b class="text-ink">至少用上下面一个词</b>，不要顺着原句往下补。</p>
+
+            <p class="mt-5 text-xs font-medium tracking-[0.18em] text-ink-faint">本 轮 可 用 的 词</p>
+            <div class="mt-2 space-y-1.5">
+              <div v-for="w in current.words" :key="w" class="flex flex-wrap items-baseline gap-2">
+                <button type="button" class="font-display text-base font-medium text-chinese underline-offset-4 hover:underline" @click="lexKw = w; tab = 'lex'">{{ w }}</button>
+                <span v-if="lexWord(w)" class="min-w-0 break-words text-xs leading-5 text-ink-faint">{{ lexWord(w)!.gloss }}</span>
+              </div>
+            </div>
+
+            <div v-if="drillCards.length" class="mt-5">
+              <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">本 轮 素 材 · {{ drillCards.length }} 张</p>
+              <div class="mt-2 space-y-2">
+                <div v-for="c in drillCards" :key="c.id" class="rounded-xl bg-ink/[0.03] p-3">
+                  <button type="button" class="break-words text-sm font-medium text-ink underline-offset-4 hover:underline" @click="goW(router, 'cards', { card: c.id })">{{ c.title }} <span class="text-xs text-ink-faint">（{{ typeName(c.type) }}）</span></button>
+                  <p class="mt-1 break-words text-xs leading-6 text-ink-faint">{{ brief(c.text, 62) }}</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="mt-5 flex flex-wrap items-center gap-2">
+              <button type="button" class="btn-ghost h-9" @click="nextDrill">换一组</button>
+              <button type="button" class="btn-ghost h-9" @click="showDemoPanel">{{ me.langup.seen.includes(current.id) ? '再看示例' : '看示例' }}</button>
+              <span class="ml-auto text-xs text-ink-faint">已看 {{ seenCount }} / {{ drills.length }} 组</span>
+            </div>
+          </section>
+
+          <section class="card min-w-0 p-4 sm:p-5" aria-label="我的升格">
+            <div class="flex items-baseline justify-between">
+              <b class="font-display text-lg font-medium text-ink">我的升格</b>
+              <span class="text-xs tabular-nums text-ink-faint">{{ count(draft) }} 字 · 建议 120—180 字</span>
+            </div>
+            <div v-if="lastVersion" class="mt-2 rounded-xl bg-ink/[0.03] p-3">
+              <details>
+                <summary class="cursor-pointer text-xs text-ink-soft">上一稿 · {{ count(lastVersion.t) }} 字 · {{ fmtDay(lastVersion.at) }}（对照）</summary>
+                <p class="mt-2 break-words whitespace-pre-wrap text-sm leading-7 text-ink-soft">{{ lastVersion.t }}</p>
+              </details>
+            </div>
+            <label for="cw-input" class="sr-only">我的升格</label>
+            <textarea
+              id="cw-input"
+              v-model="draft"
+              rows="9"
+              class="input mt-2 block resize-y !text-base sm:min-h-[15rem]"
+              :placeholder="`用上「${current.words[0] || ''}」${current.words[1] ? '或「' + current.words[1] + '」' : ''}，把这句话写成一段。`"
+            />
+            <div class="mt-2.5 flex flex-wrap gap-2">
+              <button type="button" class="btn-ghost h-9" @click="showDemoPanel">写完了，看示例</button>
+              <button type="button" class="btn-ghost h-9" @click="pushVersion(false)">存进档案</button>
+              <button type="button" class="btn-ghost h-9" @click="pushVersion(true)">再写一版</button>
+              <button type="button" class="btn-ghost h-9" @click="sendToDiagnose">送去诊断</button>
+              <button type="button" class="btn-ghost h-9" :disabled="!draft.trim()" @click="copyText(draft, '仿写已复制')">复制</button>
+              <button type="button" class="btn-ink h-9" @click="askAi"><MessageCircle class="h-4 w-4" aria-hidden="true" />请 AI 升格示范</button>
+            </div>
+          </section>
+        </div>
+
+        <section v-if="showDemo && current" class="card mt-4 min-w-0 p-4 sm:p-5" aria-label="原句与升格">
+          <div class="flex flex-wrap items-baseline gap-2">
+            <b class="font-display text-lg font-medium text-ink">原句与升格</b>
+            <span class="text-xs text-ink-faint">点任意一句 → 划线 / 标重点 / 批注 / 收藏</span>
+            <button type="button" class="btn-ghost ml-auto h-8" @click="showDemo = false; sel = -1">收起</button>
+          </div>
+
+          <div class="mt-3 grid gap-3" :class="draft.trim() ? 'lg:grid-cols-3' : 'lg:grid-cols-2'">
+            <div class="rounded-xl bg-ink/[0.03] p-3.5">
+              <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">原 句</p>
+              <p class="mt-2 break-words text-sm leading-7 text-ink-soft">{{ current.plain }}</p>
+            </div>
+            <div class="rounded-xl border border-chinese/20 bg-chinese/[0.03] p-3.5">
+              <p class="text-xs font-medium tracking-[0.12em] text-chinese">升 格 后</p>
+              <p class="mt-2 break-words text-[15px] leading-8 text-ink">
+                <span
+                  v-for="(s, i) in demoSents"
+                  :key="i"
+                  class="cursor-pointer rounded px-0.5"
+                  :class="[markOf(i).u ? 'underline decoration-chinese decoration-2 underline-offset-4' : '', markOf(i).h ? 'bg-warn/15' : '', sel === i ? 'bg-chinese/15' : '']"
+                  @click="pickSent(i)"
+                >{{ s }}<sup v-if="notesList.find((n) => n.i === i)" class="ml-0.5 text-xs text-chinese">{{ notesList.find((n) => n.i === i)!.no }}</sup></span>
+              </p>
+            </div>
+            <div v-if="draft.trim()" class="rounded-xl bg-ink/[0.03] p-3.5">
+              <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">我 的 稿 · {{ count(draft) }} 字</p>
+              <p class="mt-2 break-words whitespace-pre-wrap text-sm leading-7 text-ink-soft">{{ draft }}</p>
+            </div>
+          </div>
+
+          <div v-if="sel >= 0" class="mt-3 rounded-xl border border-line p-3.5">
+            <p class="break-words text-sm leading-7 text-ink">{{ demoSents[sel] }}</p>
+            <div class="mt-2 flex flex-wrap gap-2">
+              <button type="button" class="btn-ghost h-8" :class="markOf(sel).u ? 'border border-chinese/40 text-chinese' : ''" @click="toggleMark('u')">{{ markOf(sel).u ? '已划线' : '划线' }}</button>
+              <button type="button" class="btn-ghost h-8" :class="markOf(sel).h ? 'border border-chinese/40 text-chinese' : ''" @click="toggleMark('h')">{{ markOf(sel).h ? '已标重点' : '标重点' }}</button>
+              <button type="button" class="btn-ghost h-8" @click="noteEdit = true; noteText = markOf(sel).note || ''">{{ markOf(sel).note ? '改批注' : '写批注' }}</button>
+              <button type="button" class="btn-ghost h-8" @click="toggleStar()">{{ starIdx(sel) >= 0 ? '★ 已收藏' : '☆ 收藏' }}</button>
+              <button type="button" class="btn-ghost h-8" @click="copyText(demoSents[sel] || '', '这句已复制')">复制这句</button>
+              <button type="button" class="btn-ghost h-8" @click="sel = -1; noteEdit = false">完成</button>
+            </div>
+            <div v-if="noteEdit" class="mt-2.5">
+              <label for="lu-note" class="sr-only">批注</label>
+              <textarea id="lu-note" v-model="noteText" rows="2" class="input block resize-y !text-base" placeholder="这句好在哪？换成我的话会怎么写？" />
+              <div class="mt-2 flex gap-2">
+                <button type="button" class="btn-ink h-8" @click="saveNote">存批注</button>
+                <button type="button" class="btn-ghost h-8" @click="noteEdit = false">取消</button>
+              </div>
+            </div>
+          </div>
+          <p v-else class="mt-3 text-xs leading-6 text-ink-faint">点示例里的句子就能标注。划线／标重点只给你自己看；<b>收藏</b>会进「我的练习」，以后能回头找。</p>
+
+          <div v-if="notesList.length" class="mt-3 rounded-xl bg-ink/[0.03] p-3.5">
+            <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">我 的 批 注</p>
+            <div v-for="n in notesList" :key="n.i" class="mt-2">
+              <p class="text-xs text-ink-faint">{{ n.no }} · {{ n.t.slice(0, 16) }}…</p>
+              <p class="mt-0.5 break-words text-sm leading-7 text-ink-soft">{{ n.note }}</p>
+            </div>
+          </div>
+
+          <div v-if="usedWords.length" class="mt-3 flex flex-wrap items-center gap-1.5">
+            <span class="text-xs font-medium tracking-[0.12em] text-ink-faint">这段用上了</span>
+            <button v-for="w in usedWords" :key="w" type="button" class="chip border border-chinese/25 text-chinese" @click="lexKw = w; tab = 'lex'">{{ w }} →</button>
+          </div>
+
+          <div class="mt-4 rounded-xl bg-ink/[0.03] p-3.5">
+            <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">为什么这样改就高一档</p>
+            <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ current.why }}</p>
+          </div>
+
+          <div class="mt-3 rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5">
+            <p class="text-xs font-medium tracking-[0.12em] text-warn">如果只把原句拉长</p>
+            <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ current.miss }}</p>
+            <p class="mt-1.5 text-xs leading-6 text-ink-faint">字数变多了，信息没有变多——这是最容易被看穿的「努力」。</p>
+          </div>
+
+          <p v-if="current.skill" class="mt-3 flex flex-wrap items-baseline gap-2 text-sm leading-7 text-ink-soft">
+            <span class="chip border border-danger/25 bg-danger/[0.05] text-danger">技法</span>{{ current.skill }}
+          </p>
+
+          <div class="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
+            <button type="button" class="btn-ghost h-9" @click="pushVersion(true)">再写一版</button>
+            <button type="button" class="btn-ghost h-9" @click="nextDrill">下一组 →</button>
+            <button type="button" class="btn-ghost h-9" @click="goW(router, 'mine')">存稿都在我的练习</button>
+            <button type="button" class="btn-ghost h-9" @click="sendToDiagnose">把我的升格送去诊断</button>
+            <button type="button" class="btn-ghost h-9" @click="copyText(current.demo, '示例已复制')">复制示例</button>
+            <button type="button" class="btn-ghost h-9" @click="tab = 'lex'">去词库</button>
+            <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />示例是书库内容；想要按你的话重写，用「请 AI 升格示范」。</span>
+          </div>
+        </section>
+      </template>
+
+      <template v-else>
+        <div class="mb-4 flex flex-wrap items-center gap-1.5">
+          <button type="button" class="chip border" :class="!lexCat ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="lexCat = ''">全部 {{ lexicon.length }}</button>
+          <button
+            v-for="g in lexGroups"
+            :key="g.c"
+            type="button"
+            class="chip border"
+            :class="lexCat === g.c ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+            @click="lexCat = g.c"
+          >{{ g.c }} {{ g.n }}</button>
+          <label for="lu-q" class="sr-only">搜词、释义、例句</label>
+          <input id="lu-q" v-model="lexKw" class="input ml-auto h-9 min-w-40 flex-1 sm:max-w-56" placeholder="搜词、释义、例句" />
+        </div>
+
+        <p v-if="!lexList.length" class="card p-8 text-center text-[15px] text-ink-faint">没有匹配的词。换个说法，或者回到练习里看示例。</p>
+        <div v-else class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <article v-for="w in lexList" :key="w.w" class="card min-w-0 p-4">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <b class="font-display text-xl font-medium text-ink">{{ w.w }}</b>
+              <span class="chip border border-line text-ink-soft">{{ w.cat }}</span>
+              <button type="button" class="btn-ghost ml-auto h-8" @click="copyText(w.good, '例句已复制')">复制例句</button>
+            </div>
+            <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ w.gloss }}</p>
+            <p class="mt-2 break-words text-sm leading-7 text-ink-faint"><span class="chip mr-1 border border-danger/25 text-danger">别写</span>{{ w.bad }}</p>
+            <p class="mt-1 break-words text-sm leading-7 text-ink"><span class="chip mr-1 border border-success/25 text-success">写成</span>{{ w.good }}</p>
+            <p class="mt-1.5 break-words text-xs leading-6 text-ink-faint">{{ w.note }}</p>
+          </article>
+        </div>
+      </template>
+    </template>
+  </div>
+</template>

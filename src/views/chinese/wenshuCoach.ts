@@ -1,0 +1,129 @@
+import { useCoachStore } from '@/stores/coach'
+import { showToast } from './wenshuStore'
+
+export const COACH_INPUT_MAX = 2000
+
+export interface CoachAskResult {
+  sent: boolean
+  truncated: boolean
+  chars: number
+}
+
+interface BoundedAsk {
+  title: string
+  source: string
+  context: string
+  instruction: string
+  bodyLabel: string
+  body: string
+  overLimitAdvice: string
+}
+
+function open(payload: { title: string; source: string; content: string; prompt: string }): void {
+  void useCoachStore().openWithContext(
+    { subject: 'chinese', title: payload.title.slice(0, 80), source: payload.source, content: payload.content.slice(0, 2000) },
+    payload.prompt,
+  )
+}
+
+function sendBounded(ask: BoundedAsk): CoachAskResult {
+  const body = ask.body.trim()
+  const chars = body.length
+  const note = `\n\n（说明：${ask.bodyLabel}原文共 ${chars} 字，本条只发送前 %N% 字，后段未包含，请勿按全文点评。）`
+  const fixed = ask.instruction.length + ask.bodyLabel.length + 80
+  const budget = COACH_INPUT_MAX - fixed
+  let sentBody = body
+  let truncated = false
+  if (chars > budget) {
+    const keep = Math.max(200, budget - 40)
+    const ok = window.confirm(
+      `${ask.bodyLabel}共 ${chars} 字，超过 AI 对话单条 ${COACH_INPUT_MAX} 字上限。\n\n`
+      + `${ask.overLimitAdvice}\n\n`
+      + `若仍要在对话里发，只发送前 ${keep} 字（后段不含，AI 不会看到）。确认发送前 ${keep} 字？取消则先精简内容。`,
+    )
+    if (!ok) return { sent: false, truncated: false, chars }
+    sentBody = body.slice(0, keep)
+    truncated = true
+  }
+  const suffix = truncated ? note.replace('%N%', String(sentBody.length)) : ''
+  open({
+    title: ask.title,
+    source: ask.source,
+    content: `${ask.bodyLabel}：\n${sentBody}`,
+    prompt: `${ask.instruction}\n\n${ask.bodyLabel}：\n${sentBody}${suffix}`,
+  })
+  if (truncated) showToast(`已发送前 ${sentBody.length} 字（全文 ${chars} 字），后段未包含`)
+  return { sent: true, truncated, chars }
+}
+
+export function askCoachRewrite(text: string, source: string, notes: string[]): CoachAskResult {
+  return sendBounded({
+    title: '片段改写',
+    source,
+    context: text,
+    instruction: '请直接给出这段话改写后的完整成品，不要分步引导、不要只给建议。要求：保留原意与原有材料，删掉口语和套话，长句拆短，叙而不议处补上分析，判断句尽量写成对举。改写后用 3 条以内的短句说明改动理由。',
+    bodyLabel: '原文片段',
+    body: text,
+    overLimitAdvice: '片段改写建议一次 200—800 字：可以先精简，或分两次改写。',
+  })
+}
+
+export function askCoachLangUp(plain: string, words: string[], draft: string, source: string): CoachAskResult {
+  return sendBounded({
+    title: '语言升格',
+    source,
+    context: `${plain}\n${draft}`,
+    instruction: `请直接给出一段 120—180 字的完整升格示范，不要分步引导。要求：至少用上「${words.join('」「')}」其中一词，不要顺着原句往下补，要把抽象感觉换成具体画面。示范后用一两句说明哪个词替掉了哪个词。`,
+    bodyLabel: '原句与我的稿',
+    body: `原句：${plain}\n我的稿：\n${draft || '（还没写）'}`,
+    overLimitAdvice: '升格练习一次只看一句话加一稿短文：请先精简你的稿。',
+  })
+}
+
+export function askCoachCompose(claim: string, cardSummary: string, filled: string, gaps: string[], source: string): CoachAskResult {
+  return sendBounded({
+    title: '配段补写',
+    source,
+    context: `${claim}\n${cardSummary}`,
+    instruction: `我在写一个议论段。缺这几环：${gaps.join('、') || '不缺环，请整体润色'}。请直接写出缺环的完整句子，风格与已有句子一致、能接上素材内容，不要编造素材里没有的事实。写完把整段连起来给我一遍。`,
+    bodyLabel: '分论点·素材·已成句',
+    body: `分论点：${claim}\n素材内容：${cardSummary}\n已有句子：${filled || '（暂无）'}`,
+    overLimitAdvice: '素材内容过长会挤掉你自己的句子：可以只留与分论点相关的部分再试。',
+  })
+}
+
+export function askCoachStructure(text: string, source: string): CoachAskResult {
+  return sendBounded({
+    title: '结构点评',
+    source,
+    context: text,
+    instruction: '请直接给出完整点评，不要分步引导。请检查这篇的结构（开头、分论点层次、辩证、收束各承担了什么）、段落功能是否重复或缺失，并给出可执行的调整顺序，控制在 200 字内。',
+    bodyLabel: '待点评文稿',
+    body: text,
+    overLimitAdvice: '全文结构点评建议走「送去作文批改」：那里按全文逐段批改和评分，不受这条字数限制。若只想看局部结构，请自己截取相关几段再来。',
+  })
+}
+
+export function askCoachImitate(passageText: string, frame: string, draft: string, source: string): CoachAskResult {
+  return sendBounded({
+    title: '语段仿写批改',
+    source,
+    context: `${passageText}\n${draft}`,
+    instruction: '我按骨架仿写了一段。请直接给出完整批改，不要分步引导：先指出我的仿写与原段在句式对称、材料处理上的一个差距，再给我一版更好的仿写（保留我自己的材料，不要换成原段的人物），150 字内。',
+    bodyLabel: '原段·骨架·我的仿写',
+    body: `原段：${passageText}\n骨架：${frame}\n我的仿写：\n${draft}`,
+    overLimitAdvice: '原段加仿写过长：可以只留骨架和你的仿写，或先精简仿写。',
+  })
+}
+
+export function askCoachEssay(topicText: string, text: string, source: string): CoachAskResult {
+  return sendBounded({
+    title: '作文构思与修改',
+    source,
+    context: `${topicText}\n${text}`,
+    instruction: '请结合题目帮我检查这篇的构思，先给一个可以自己修改的方向，不用逐段精批（全文逐段批改请走「作文批改」）。',
+    bodyLabel: '题目与习作草稿',
+    body: `作文题目与要求：${topicText.trim() || '未填写'}\n习作草稿：\n${text}`,
+    overLimitAdvice: '全文构思检查建议走「送去作文批改」：那里按全文逐段批改和评分，不受这条字数限制。',
+  })
+}

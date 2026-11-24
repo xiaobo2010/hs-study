@@ -7,7 +7,7 @@ import { writingErrorText } from './writingDraft'
 import OcrInput from '@/components/OcrInput.vue'
 import { appendOcrText } from '@/lib/ocr-text'
 
-const props = defineProps<{ disabled?: boolean }>()
+const props = defineProps<{ disabled?: boolean; presetTopic?: string }>()
 const emit = defineEmits<{ changed: [initial?: boolean] }>()
 const selection = defineModel<CompositionTopic | null>({ required: true })
 const topicText = defineModel<string>('topicText', { required: true })
@@ -26,6 +26,13 @@ async function loadTopics() {
   try {
     topics.value = await fetchCompositionTopics()
     if (!active) return
+    if (props.presetTopic && !customText.value && targetVersion.value === 0) {
+      customText.value = props.presetTopic
+      selection.value = null
+      topicText.value = props.presetTopic
+      emit('changed', true)
+      return
+    }
     if (!props.disabled && !customText.value && targetVersion.value === 0) {
       selection.value = topics.value[0] ?? null
       if (selection.value) emit('changed', true)

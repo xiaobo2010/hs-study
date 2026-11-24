@@ -19,6 +19,7 @@ from app.models.memory import MemoryChunk, MemoryItem
 from app.models.note import MathNote
 from app.models.library import Courseware, LibraryResource
 from app.models.reference import ReferenceChunk, ReferenceDocument
+from app.models.wenshu import WenshuProfile
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)

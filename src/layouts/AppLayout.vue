@@ -121,10 +121,10 @@ function openCoach() {
         </div>
       </header>
       <main
-        class="mx-auto max-w-[96rem] px-5 md:px-12 lg:px-14"
+        class="mx-auto"
         :class="isCoachPage
-          ? 'h-[calc(100dvh_-_env(safe-area-inset-bottom)_-_4.5rem_-_var(--shell-header-height)_-_1px)] overflow-hidden pt-2 md:h-auto md:overflow-visible md:pb-4'
-          : 'pb-24 pt-6 md:pb-16 md:pt-7'"
+          ? 'flex h-[calc(100dvh_-_env(safe-area-inset-bottom)_-_4.5rem_-_var(--shell-header-height)_-_1px)] w-full max-w-none flex-col overflow-hidden px-3 pt-2 md:h-[calc(100dvh_-_var(--shell-header-height)_-_1px)] md:px-6'
+          : 'max-w-[96rem] px-5 pb-24 pt-6 md:px-12 md:pb-16 md:pt-7 lg:px-14'"
       >
         <DemoBanner v-if="!isCoachPage || !useMock" />
         <RouterView />

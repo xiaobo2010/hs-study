@@ -328,7 +328,9 @@ async def ask_math_lab(
         ) from None
 
     ai = ai_settings()
-    model = ai.default_model
+    model = await registry.resolve_default_model(db, plan=user.plan)
+    if not model:
+        raise HTTPException(status_code=503, detail="AI_MODEL_UNAVAILABLE")
     if not await registry.model_allowed(db, model):
         raise HTTPException(status_code=400, detail="AI_MODEL_NOT_ALLOWED")
     required_plan = await registry.model_min_plan(db, model)

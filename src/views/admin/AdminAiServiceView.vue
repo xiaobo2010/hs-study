@@ -44,11 +44,9 @@ import {
   updateAdminAiProvider,
 } from '@/api/adminAi'
 import { ApiError } from '@/api/client'
-import AdminDataTable from '@/components/admin/AdminDataTable.vue'
 import AdminDrawer from '@/components/admin/AdminDrawer.vue'
 import AiModelWorkflow, { type SaveWorkflowModelInput, type WorkflowAiModel } from '@/components/admin/AiModelWorkflow.vue'
 import { useMock } from '@/lib/mode'
-import type { AdminTableColumn } from '@/components/admin/table'
 import { formatDate, formatDateTime, inputText, isExpired, periodLabel, periodOf, shiftPeriod } from '@/components/admin/format'
 import { pushToast } from '@/components/admin/toast'
 import { useCursorList } from '@/components/admin/useCursorList'
@@ -60,10 +58,10 @@ function failToast(e: unknown) {
 
 const tabs: TabItem[] = [
   { key: 'workflow', title: '配置流程', icon: Activity },
-  { key: 'overview', title: '概览', icon: Gauge },
   { key: 'models', title: '模型库存', icon: Boxes },
-  { key: 'keys', title: '密钥', icon: KeyRound },
   { key: 'providers', title: '上游维护', icon: Server },
+  { key: 'keys', title: '用户密钥', icon: KeyRound },
+  { key: 'overview', title: '用量概览', icon: Gauge },
 ]
 const tab = ref('workflow')
 
@@ -165,21 +163,16 @@ async function loadModels() {
   }
 }
 
-const modelColumns: AdminTableColumn[] = [
-  { key: 'name', label: '模型' },
-  { key: 'providerName', label: '所属上游', class: 'w-40' },
-  { key: 'rate', label: 'AF / 千 tokens', class: 'w-28' },
-  { key: 'minPlan', label: '档位门', class: 'w-32' },
-  { key: 'enabled', label: '状态', class: 'w-52' },
-  { key: 'calls', label: '本月调用', class: 'w-24' },
-  { key: 'units', label: '本月 AF', class: 'w-24' },
-  { key: 'actions', label: '操作', class: 'w-20' },
-]
-
 const planGateLabel: Record<AdminAiPlanGate, string> = {
   free: '免费档及以上',
   premium: '赞助档及以上',
   owner: '仅 owner',
+}
+
+const capabilityLabel: Record<string, string> = { text: '文本', vision: '图像理解', reasoning: '推理', thinking_toggle: '思考开关' }
+
+function usageText(value: number | undefined): string {
+  return typeof value === 'number' ? value.toLocaleString('zh-CN') : '—'
 }
 
 const modelBusyId = ref<number | null>(null)
@@ -288,17 +281,6 @@ watch(keyUserId, () => {
   }, 300)
 })
 
-const keyColumns: AdminTableColumn[] = [
-  { key: 'username', label: '用户' },
-  { key: 'name', label: '名称' },
-  { key: 'keyHint', label: '密钥' },
-  { key: 'status', label: '状态', class: 'w-44' },
-  { key: 'lastUsedAt', label: '最近使用', class: 'w-40' },
-  { key: 'calls', label: '本月调用', class: 'w-24' },
-  { key: 'units', label: '本月 AF', class: 'w-24' },
-  { key: 'actions', label: '操作', class: 'w-52' },
-]
-
 function keyChip(k: AdminAiKey): { tone: 'neutral' | 'success' | 'danger'; label: string } {
   if (isExpired(k.expiresAt)) return { tone: 'danger', label: '已过期' }
   if (!k.enabled) return { tone: 'neutral', label: '已停用' }
@@ -373,17 +355,6 @@ async function loadProviders(silent = false) {
     if (token === provSeq) provLoading.value = false
   }
 }
-
-const providerColumns: AdminTableColumn[] = [
-  { key: 'name', label: '名称' },
-  { key: 'baseUrlHost', label: 'Host' },
-  { key: 'keyHint', label: '密钥', hideOnMobile: true },
-  { key: 'priority', label: '优先级', class: 'w-20', hideOnMobile: true },
-  { key: 'lastOkAt', label: '最近成功', class: 'w-40', hideOnMobile: true },
-  { key: 'lastError', label: '最近错误', class: 'w-44' },
-  { key: 'enabled', label: '状态', class: 'w-28' },
-  { key: 'actions', label: '操作', class: 'w-64' },
-]
 
 const provName = ref('')
 const provUrl = ref('')
@@ -622,10 +593,12 @@ onBeforeUnmount(() => {
     <PageHeader
       eyebrow="运营台"
       title="AI 服务"
-      desc="按“上游 → 发现模型 → 能力 → 定价”完成配置；另保留用量、密钥与运行维护。"
+      desc="按「上游 → 发现模型 → 能力与定价」一条流程接入模型；模型库存、上游、密钥与用量分开维护。"
     />
 
-    <SegmentedTabs v-model="tab" :tabs="tabs" class="mb-4" aria-label="AI 服务子页" />
+    <div class="admin-ai-tabs mb-4">
+      <SegmentedTabs v-model="tab" :tabs="tabs" aria-label="AI 服务子页" />
+    </div>
 
     <AiModelWorkflow
       v-show="tab === 'workflow'"
@@ -794,11 +767,11 @@ onBeforeUnmount(() => {
 
     <div v-show="tab === 'models'" class="card p-4 md:p-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 class="font-display text-lg font-medium text-ink">模型列表</h2>
-          <p class="mt-0.5 text-2xs text-ink-faint">倍率决定 AF 计价，档位门以下的用户无法选用对应模型。</p>
+        <div class="min-w-0">
+          <h2 class="font-display text-lg font-medium text-ink">模型库存</h2>
+          <p class="mt-1 text-2xs leading-5 text-ink-faint">倍率决定 AF 计价，档位门以下的用户无法选用对应模型。</p>
         </div>
-        <button class="btn-ink min-h-11" @click="tab = 'workflow'">
+        <button class="btn-ink min-h-11 shrink-0" @click="tab = 'workflow'">
           <Plus class="h-4 w-4" aria-hidden="true" />
           用配置流程添加
         </button>
@@ -807,54 +780,74 @@ onBeforeUnmount(() => {
         <Skeleton v-if="modelsLoading" :lines="4" />
         <ErrorState v-else-if="modelsError" desc="模型列表暂时拉取失败。" @retry="loadModels" />
         <EmptyState v-else-if="models.length === 0" title="还没有配置模型" desc="新建第一个模型后，AI 网关才能按倍率转发请求。" />
-        <AdminDataTable v-else :columns="modelColumns" :rows="models" :row-key="(m: AdminAiModel) => String(m.id)" label="模型列表">
-          <template #cell-name="{ row }">
-            <div class="min-w-0">
-              <p class="truncate font-mono text-sm font-medium text-ink">{{ row.name }}</p>
-              <p class="truncate text-2xs text-ink-faint">{{ row.displayName ?? '—' }}</p>
+        <ul v-else class="grid grid-cols-1 gap-3 xl:grid-cols-2">
+          <li v-for="m in models" :key="m.id" class="card-interactive flex flex-col p-4 md:p-5">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="break-words font-mono text-sm font-medium text-ink">{{ m.name }}</p>
+                <p class="mt-0.5 break-words text-xs text-ink-faint">{{ m.displayName ?? '未设置展示名' }}</p>
+              </div>
+              <StatusChip :tone="m.enabled ? 'success' : 'neutral'" :label="m.enabled ? '启用中' : '已停用'" dot />
             </div>
-          </template>
-          <template #cell-providerName="{ row }">
-            <span v-if="row.providerId && row.providerName" class="text-ink-soft">{{ row.providerName }}</span>
-            <span v-else class="text-warn">待绑定上游</span>
-          </template>
-          <template #cell-rate="{ row }">
-            <span class="tabular-nums text-ink">{{ row.rate }}</span>
-          </template>
-          <template #cell-minPlan="{ row }">
-            <span class="text-ink-soft">{{ row.minPlan ? planGateLabel[row.minPlan] : '不限' }}</span>
-          </template>
-          <template #cell-enabled="{ row }">
-            <div class="flex flex-nowrap items-center gap-2 whitespace-nowrap">
-              <StatusChip :tone="row.enabled ? 'success' : 'neutral'" :label="row.enabled ? '启用中' : '已停用'" dot />
+            <dl class="mt-3 grid grid-cols-2 gap-x-5 gap-y-2.5">
+              <div class="min-w-0">
+                <dt class="text-2xs text-ink-faint">所属上游</dt>
+                <dd class="mt-0.5 break-words text-sm" :class="m.providerId && m.providerName ? 'text-ink-soft' : 'text-warn'">
+                  {{ m.providerName ?? '待绑定上游' }}
+                </dd>
+              </div>
+              <div class="min-w-0">
+                <dt class="text-2xs text-ink-faint">AF / 千 tokens</dt>
+                <dd class="mt-0.5 tabular-nums text-sm text-ink">{{ m.rate }}</dd>
+              </div>
+              <div class="min-w-0">
+                <dt class="text-2xs text-ink-faint">档位门</dt>
+                <dd class="mt-0.5 break-words text-sm text-ink-soft">{{ m.minPlan ? planGateLabel[m.minPlan] : '不限' }}</dd>
+              </div>
+              <div class="min-w-0">
+                <dt class="text-2xs text-ink-faint">本月调用 / AF</dt>
+                <dd class="mt-0.5 tabular-nums text-sm text-ink">{{ usageText(m.usage?.calls) }} / {{ usageText(m.usage?.units) }}</dd>
+              </div>
+              <div v-if="m.contextWindow" class="min-w-0">
+                <dt class="text-2xs text-ink-faint">上下文 / 最大输出</dt>
+                <dd class="mt-0.5 tabular-nums text-sm text-ink-soft">
+                  {{ m.contextWindow.toLocaleString('zh-CN') }}<template v-if="m.maxOutputTokens"> / {{ m.maxOutputTokens.toLocaleString('zh-CN') }}</template>
+                </dd>
+              </div>
+              <div v-if="m.capabilities && m.capabilities.length" class="min-w-0">
+                <dt class="text-2xs text-ink-faint">能力</dt>
+                <dd class="mt-1 flex flex-wrap gap-1.5">
+                  <span v-for="cap in m.capabilities" :key="cap" class="chip h-7 bg-ink/[0.05] text-2xs text-ink-soft">{{ capabilityLabel[cap] ?? cap }}</span>
+                </dd>
+              </div>
+              <div v-if="m.reasoningEfforts && m.reasoningEfforts.length" class="col-span-2 min-w-0">
+                <dt class="text-2xs text-ink-faint">思考强度{{ m.defaultReasoningEffort ? `（默认 ${m.defaultReasoningEffort}）` : '' }}</dt>
+                <dd class="mt-1 flex flex-wrap gap-1.5">
+                  <span v-for="effort in m.reasoningEfforts" :key="effort" class="chip h-7 bg-ink/[0.05] font-mono text-2xs text-ink-soft">{{ effort }}</span>
+                </dd>
+              </div>
+            </dl>
+            <div class="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-3">
+              <button class="btn-ghost min-h-11 px-4" @click="openEdit(m)">编辑</button>
               <button
-                class="btn-ghost min-h-11 whitespace-nowrap px-3"
-                :class="confirmDisableId === row.id ? 'text-danger' : ''"
-                :disabled="modelBusyId === row.id"
-                @click="requestModelToggle(row)"
+                class="btn-ghost min-h-11 px-4"
+                :class="confirmDisableId === m.id ? 'text-danger' : ''"
+                :disabled="modelBusyId === m.id"
+                @click="requestModelToggle(m)"
               >
-                {{ modelBusyId === row.id ? '…' : row.enabled ? (confirmDisableId === row.id ? '再点一次确认' : '停用') : '启用' }}
+                {{ modelBusyId === m.id ? '处理中…' : m.enabled ? (confirmDisableId === m.id ? '再点一次确认停用' : '停用') : '启用' }}
               </button>
             </div>
-          </template>
-          <template #cell-calls="{ row }">
-            <span class="tabular-nums text-ink-soft">{{ row.usage ? row.usage.calls.toLocaleString('zh-CN') : '—' }}</span>
-          </template>
-          <template #cell-units="{ row }">
-            <span class="tabular-nums text-ink">{{ row.usage ? row.usage.units.toLocaleString('zh-CN') : '—' }}</span>
-          </template>
-          <template #cell-actions="{ row }">
-            <button class="btn-ghost min-h-11 w-full md:w-auto" @click="openEdit(row)">编辑</button>
-          </template>
-        </AdminDataTable>
+          </li>
+        </ul>
       </div>
     </div>
 
     <div v-show="tab === 'keys'" class="card p-4 md:p-5">
       <div class="flex flex-wrap items-end justify-between gap-3">
-        <div>
+        <div class="min-w-0">
           <h2 class="font-display text-lg font-medium text-ink">用户密钥</h2>
-          <p class="mt-0.5 text-2xs text-ink-faint">吊销最多 30 秒生效（多进程缓存）；停用/启用立即生效。</p>
+          <p class="mt-1 text-2xs leading-5 text-ink-faint">吊销最多 30 秒生效（多进程缓存）；停用/启用立即生效。</p>
         </div>
         <div class="w-full sm:w-44">
           <label class="label" for="ai-key-user-filter">按用户 ID 筛选</label>
@@ -882,61 +875,54 @@ onBeforeUnmount(() => {
             <button v-if="hasKeyFilter" class="btn-ghost" @click="keyUserId = ''">清空筛选</button>
           </template>
         </EmptyState>
-        <AdminDataTable
-          v-else
-          :columns="keyColumns"
-          :rows="keyRows"
-          :row-key="(k: AdminAiKey) => String(k.id)"
-          label="用户密钥列表"
-          :has-more="keyHasMore"
-          :loading-more="keyLoadingMore"
-          @load-more="keyLoadMore"
-        >
-          <template #cell-username="{ row }">
-            <div class="min-w-0">
-              <p class="truncate font-medium text-ink">{{ row.username }}</p>
-              <p class="tabular-nums text-2xs text-ink-faint">#{{ row.userId }}</p>
+        <ul v-else class="divide-y divide-line">
+          <li v-for="k in keyRows" :key="k.id" class="py-4">
+            <div class="flex flex-wrap items-start gap-x-6 gap-y-3">
+              <div class="min-w-[11rem] flex-1">
+                <p class="break-words text-sm font-medium text-ink">{{ k.name }}</p>
+                <p class="mt-0.5 break-words text-xs text-ink-faint">{{ k.username }} · #{{ k.userId }}</p>
+                <p class="mt-1 break-all font-mono text-2xs text-ink-soft">{{ k.keyHint }}</p>
+              </div>
+              <dl class="grid min-w-[12rem] flex-1 grid-cols-2 gap-x-5 gap-y-2.5 sm:grid-cols-3">
+                <div class="min-w-0">
+                  <dt class="text-2xs text-ink-faint">状态</dt>
+                  <dd class="mt-1">
+                    <StatusChip :tone="keyChip(k).tone" :label="keyChip(k).label" dot />
+                    <p class="mt-1 break-words text-2xs" :class="isExpired(k.expiresAt) ? 'text-danger' : 'text-ink-faint'">
+                      {{ k.expiresAt ? `至 ${formatDate(k.expiresAt)}` : '长期有效' }}
+                    </p>
+                  </dd>
+                </div>
+                <div class="min-w-0">
+                  <dt class="text-2xs text-ink-faint">最近使用</dt>
+                  <dd class="mt-0.5 tabular-nums text-sm text-ink-soft">{{ formatDateTime(k.lastUsedAt) }}</dd>
+                </div>
+                <div class="min-w-0">
+                  <dt class="text-2xs text-ink-faint">本月调用 / AF</dt>
+                  <dd class="mt-0.5 tabular-nums text-sm text-ink">{{ usageText(k.usage?.calls) }} / {{ usageText(k.usage?.units) }}</dd>
+                </div>
+              </dl>
+              <div class="flex flex-wrap items-center gap-2">
+                <button class="btn-ghost min-h-11 px-4" :disabled="keyBusyId === k.id" @click="toggleKey(k)">
+                  {{ keyBusyId === k.id ? '处理中…' : k.enabled ? '停用' : '启用' }}
+                </button>
+                <button
+                  class="btn-ghost min-h-11 px-4"
+                  :class="confirmRevokeId === k.id ? 'text-danger' : ''"
+                  :disabled="keyBusyId === k.id"
+                  @click="requestRevoke(k)"
+                >
+                  {{ confirmRevokeId === k.id ? '再点一次确认吊销' : '吊销' }}
+                </button>
+              </div>
             </div>
-          </template>
-          <template #cell-name="{ row }">
-            <span class="text-sm text-ink">{{ row.name }}</span>
-          </template>
-          <template #cell-keyHint="{ row }">
-            <span class="whitespace-nowrap font-mono text-2xs tabular-nums text-ink-soft">{{ row.keyHint }}</span>
-          </template>
-          <template #cell-status="{ row }">
-            <div class="min-w-0">
-              <StatusChip :tone="keyChip(row).tone" :label="keyChip(row).label" dot />
-              <p class="mt-0.5 whitespace-nowrap text-2xs" :class="isExpired(row.expiresAt) ? 'text-danger' : 'text-ink-faint'">
-                {{ row.expiresAt ? `至 ${formatDate(row.expiresAt)}` : '长期有效' }}
-              </p>
-            </div>
-          </template>
-          <template #cell-lastUsedAt="{ row }">
-            <span class="tabular-nums text-ink-soft">{{ formatDateTime(row.lastUsedAt) }}</span>
-          </template>
-          <template #cell-calls="{ row }">
-            <span class="tabular-nums text-ink-soft">{{ row.usage ? row.usage.calls.toLocaleString('zh-CN') : '—' }}</span>
-          </template>
-          <template #cell-units="{ row }">
-            <span class="tabular-nums text-ink">{{ row.usage ? row.usage.units.toLocaleString('zh-CN') : '—' }}</span>
-          </template>
-          <template #cell-actions="{ row }">
-            <div class="flex flex-wrap items-center gap-2 whitespace-nowrap">
-              <button class="btn-ghost min-h-11 px-3" :disabled="keyBusyId === row.id" @click="toggleKey(row)">
-                {{ keyBusyId === row.id ? '…' : row.enabled ? '停用' : '启用' }}
-              </button>
-              <button
-                class="btn-ghost min-h-11 px-3"
-                :class="confirmRevokeId === row.id ? 'text-danger' : ''"
-                :disabled="keyBusyId === row.id"
-                @click="requestRevoke(row)"
-              >
-                {{ confirmRevokeId === row.id ? '再点一次确认' : '吊销' }}
-              </button>
-            </div>
-          </template>
-        </AdminDataTable>
+          </li>
+        </ul>
+        <div v-if="keyHasMore || keyLoadingMore" class="mt-4 flex justify-center">
+          <button class="btn-ghost min-h-11" :disabled="keyLoadingMore" @click="keyLoadMore">
+            {{ keyLoadingMore ? '加载中…' : '加载更多' }}
+          </button>
+        </div>
         <p v-if="keyMoreError" class="mt-3 text-center text-xs text-danger">加载下一页失败，可再点一次「加载更多」</p>
       </div>
     </div>
@@ -987,71 +973,68 @@ onBeforeUnmount(() => {
             title="没有配置任何上游"
             desc="AI 网关当前回落到环境变量配置的默认上游；在左侧接入第一个上游后即可在这里管理。"
           />
-          <AdminDataTable
-            v-else
-            :columns="providerColumns"
-            :rows="providers"
-            :row-key="(p: AdminAiProvider) => String(p.id)"
-            label="上游列表"
-          >
-            <template #cell-name="{ row }">
-              <div class="min-w-0">
-                <p class="truncate font-medium text-ink">{{ row.name }}</p>
-                <p class="whitespace-nowrap text-2xs text-ink-faint">接入于 {{ formatDate(row.createdAt) }}</p>
-              </div>
-            </template>
-            <template #cell-baseUrlHost="{ row }">
-              <span class="whitespace-nowrap font-mono text-xs text-ink-soft">{{ row.baseUrlHost }}</span>
-            </template>
-            <template #cell-keyHint="{ row }">
-              <span class="whitespace-nowrap font-mono text-2xs tabular-nums text-ink-soft">{{ row.keyHint }}</span>
-            </template>
-            <template #cell-priority="{ row }">
-              <span class="tabular-nums text-ink-soft">{{ row.priority }}</span>
-            </template>
-            <template #cell-lastOkAt="{ row }">
-              <span class="tabular-nums text-ink-soft">{{ formatDateTime(row.lastOkAt) }}</span>
-            </template>
-            <template #cell-lastError="{ row }">
-              <span v-if="row.lastErrorCode" class="whitespace-nowrap text-xs text-danger">
-                {{ row.lastErrorCode }} · {{ formatDateTime(row.lastErrorAt) }}
-              </span>
-              <span v-else class="text-ink-faint">—</span>
-            </template>
-            <template #cell-enabled="{ row }">
-              <StatusChip :tone="row.enabled ? 'success' : 'neutral'" :label="row.enabled ? '启用中' : '已停用'" dot />
-            </template>
-            <template #cell-actions="{ row }">
-              <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-2 whitespace-nowrap">
-                  <button class="btn-ghost min-h-11 px-3" :disabled="testingId === row.id" @click="runTest(row)">
-                    {{ testingId === row.id ? '测试中…' : '测试连接' }}
-                  </button>
-                  <button class="btn-ghost min-h-11 px-3" @click="openRotate(row)">轮换密钥</button>
-                  <button class="btn-ghost min-h-11 px-3" :disabled="provBusyId === row.id" @click="toggleProvider(row)">
-                    {{ row.enabled ? '停用' : '启用' }}
-                  </button>
-                  <button
-                    class="btn-ghost min-h-11 px-3"
-                    :class="confirmDeleteId === row.id ? 'text-danger' : ''"
-                    :disabled="provBusyId === row.id"
-                    @click="requestDelete(row)"
-                  >
-                    {{ confirmDeleteId === row.id ? '再点一次确认' : '删除' }}
-                  </button>
+          <ul v-else class="divide-y divide-line">
+            <li v-for="p in providers" :key="p.id" class="py-4">
+              <div class="flex flex-wrap items-start gap-x-6 gap-y-3">
+                <div class="min-w-[11rem] flex-1">
+                  <p class="break-words text-sm font-medium text-ink">{{ p.name }}</p>
+                  <p class="mt-0.5 break-all font-mono text-2xs text-ink-faint">{{ p.baseUrlHost }}</p>
+                  <p class="mt-1 break-all font-mono text-2xs text-ink-soft">{{ p.keyHint }} · 接入于 {{ formatDate(p.createdAt) }}</p>
                 </div>
-                <p
-                  v-if="testResultOf(row.id)"
-                  class="mt-1.5 whitespace-nowrap text-2xs"
-                  :class="testResultOf(row.id)?.ok ? 'text-success' : 'text-danger'"
-                >
-                  {{ testResultOf(row.id)?.ok
-                    ? `连通 ${testResultOf(row.id)?.latencyMs}ms`
-                    : `失败${testResultOf(row.id)?.errorCode ? `（${testResultOf(row.id)?.errorCode}）` : ''}` }}
-                </p>
+                <dl class="grid min-w-[12rem] flex-1 grid-cols-2 gap-x-5 gap-y-2.5 sm:grid-cols-3">
+                  <div class="min-w-0">
+                    <dt class="text-2xs text-ink-faint">状态</dt>
+                    <dd class="mt-1">
+                      <StatusChip :tone="p.enabled ? 'success' : 'neutral'" :label="p.enabled ? '启用中' : '已停用'" dot />
+                    </dd>
+                  </div>
+                  <div class="min-w-0">
+                    <dt class="text-2xs text-ink-faint">优先级</dt>
+                    <dd class="mt-0.5 tabular-nums text-sm text-ink-soft">{{ p.priority }}</dd>
+                  </div>
+                  <div class="min-w-0">
+                    <dt class="text-2xs text-ink-faint">最近成功</dt>
+                    <dd class="mt-0.5 tabular-nums text-sm text-ink-soft">{{ formatDateTime(p.lastOkAt) }}</dd>
+                  </div>
+                  <div class="col-span-2 min-w-0 sm:col-span-3">
+                    <dt class="text-2xs text-ink-faint">最近错误</dt>
+                    <dd v-if="p.lastErrorCode" class="mt-0.5 break-words text-xs text-danger">
+                      {{ p.lastErrorCode }} · {{ formatDateTime(p.lastErrorAt) }}
+                    </dd>
+                    <dd v-else class="mt-0.5 text-sm text-ink-faint">—</dd>
+                  </div>
+                </dl>
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <button class="btn-ghost min-h-11 px-4" :disabled="testingId === p.id" @click="runTest(p)">
+                      {{ testingId === p.id ? '测试中…' : '测试连接' }}
+                    </button>
+                    <button class="btn-ghost min-h-11 px-4" @click="openRotate(p)">轮换密钥</button>
+                    <button class="btn-ghost min-h-11 px-4" :disabled="provBusyId === p.id" @click="toggleProvider(p)">
+                      {{ provBusyId === p.id ? '处理中…' : p.enabled ? '停用' : '启用' }}
+                    </button>
+                    <button
+                      class="btn-ghost min-h-11 px-4"
+                      :class="confirmDeleteId === p.id ? 'text-danger' : ''"
+                      :disabled="provBusyId === p.id"
+                      @click="requestDelete(p)"
+                    >
+                      {{ confirmDeleteId === p.id ? '再点一次确认删除' : '删除' }}
+                    </button>
+                  </div>
+                  <p
+                    v-if="testResultOf(p.id)"
+                    class="mt-1.5 break-words text-2xs"
+                    :class="testResultOf(p.id)?.ok ? 'text-success' : 'text-danger'"
+                  >
+                    {{ testResultOf(p.id)?.ok
+                      ? `连通 ${testResultOf(p.id)?.latencyMs}ms`
+                      : `失败${testResultOf(p.id)?.errorCode ? `（${testResultOf(p.id)?.errorCode}）` : ''}` }}
+                  </p>
+                </div>
               </div>
-            </template>
-          </AdminDataTable>
+            </li>
+          </ul>
         </div>
       </div>
     </div>
@@ -1140,3 +1123,14 @@ onBeforeUnmount(() => {
     </AdminDrawer>
   </div>
 </template>
+
+<style scoped>
+.admin-ai-tabs :deep(*) {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.admin-ai-tabs :deep(*::-webkit-scrollbar) {
+  display: none;
+}
+</style>

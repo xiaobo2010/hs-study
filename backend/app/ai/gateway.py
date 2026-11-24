@@ -126,7 +126,7 @@ def _looks_like_sse(chunk: bytes) -> bool:
 
 
 async def _validate_payload(
-    db: AsyncSession, payload: Any, *, allow_tools: bool = False
+    db: AsyncSession, payload: Any, *, allow_tools: bool = False, plan: str | None = None
 ) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise GatewayError("AI_BAD_REQUEST", "body must be a JSON object")
@@ -148,8 +148,17 @@ async def _validate_payload(
         ) for message in messages
     ):
         raise GatewayError("AI_TOOLS_UNSUPPORTED", "tool messages are restricted to Coach")
-    settings = ai_settings()
-    model = payload.get("model") or settings.default_model
+    requested = payload.get("model")
+    if requested is None or (isinstance(requested, str) and not requested.strip()):
+        model = await registry.resolve_default_model(db, plan=plan)
+        if not model:
+            raise GatewayError(
+                "AI_NO_MODEL_CONFIGURED", "no enabled AI model is configured", 503
+            )
+    elif isinstance(requested, str):
+        model = requested.strip()
+    else:
+        raise GatewayError("AI_BAD_REQUEST", "model must be a string")
     if not await registry.model_allowed(db, model):
         raise GatewayError("AI_MODEL_NOT_ALLOWED", "model is not in the allowlist")
     clean = dict(payload)
@@ -186,9 +195,18 @@ async def handle_chat(
 ) -> Response:
     started = time.monotonic()
     try:
-        clean = await _validate_payload(db, payload, allow_tools=allow_tools)
+        clean = await _validate_payload(
+            db, payload, allow_tools=allow_tools, plan=principal.plan
+        )
     except GatewayError as exc:
         return error_response(exc, request_id)
+    required_plan = await registry.model_min_plan(db, clean["model"])
+    if required_plan is not None and quota.PLAN_RANK.get(
+        principal.plan, 0
+    ) < quota.PLAN_RANK.get(required_plan, 0):
+        return error_response(
+            GatewayError("plan_required", "model requires a higher plan", 403), request_id
+        )
     if not await billing.rate_limited(
         principal.limiter_key, multiplier=ai_settings().rate_multiplier_for(principal.plan)
     ):

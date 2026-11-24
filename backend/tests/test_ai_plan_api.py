@@ -73,7 +73,11 @@ def test_pricing_endpoint(client):
 def test_chat_requires_plan_for_gated_model(client, monkeypatch):
     set_model_min_plan(ai_settings().default_model, "premium")
 
-    denied = client.post("/api/v1/ai/chat/completions", headers=FREE, json=_chat_body())
+    denied = client.post(
+        "/api/v1/ai/chat/completions",
+        headers=FREE,
+        json={**_chat_body(), "model": ai_settings().default_model},
+    )
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "plan_required"
 
@@ -81,7 +85,11 @@ def test_chat_requires_plan_for_gated_model(client, monkeypatch):
         return {"choices": [{"message": {"content": "ok"}}], "usage": {"total_tokens": 10}}
 
     monkeypatch.setattr(gateway.providers, "chat_completion", fake_completion)
-    allowed = client.post("/api/v1/ai/chat/completions", headers=PREMIUM, json=_chat_body())
+    allowed = client.post(
+        "/api/v1/ai/chat/completions",
+        headers=PREMIUM,
+        json={**_chat_body(), "model": ai_settings().default_model},
+    )
     assert allowed.status_code == 200
 
 

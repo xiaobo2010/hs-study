@@ -270,3 +270,111 @@
 3. 词汇：`GaoKao_3500.json` → 字段裁剪与格式归一 → 排序去重 → TSV。
 
 整理脚本为一次性工程脚本，未纳入仓库，也未引入任何第三方依赖（仅 Python 标准库 + curl）。
+
+---
+
+## 9. `chinese/wenshu/` —— 文枢·高分作文工作台 SEED 语料
+
+采集与提取日期：**2026-11-24**
+落盘目录：`data/seeds/chinese/wenshu/`
+
+### 来源
+
+- 源文件：`/home/xiaobo2010/桌面/文枢·高分作文工作台.html`
+- 源文件大小：655634 字节
+- 源文件 sha256：`14d2d271b0876187b5c4df1b8062bee2d7c522e0b57c586db81978995849dd1f`
+- 提取方式：Python `json.JSONDecoder.raw_decode` 解析页面内第一处 `window.SEED = ` 后的 JSON 对象；不执行页面 HTML/JS。`seed.raw.json` 为字节级原样切片，`seed.json` 及其他集合文件为等值 JSON。
+- 提取工具：`scripts/extract_wenshu.py`
+- 清单：`data/seeds/chinese/wenshu/manifest.json`（含 `seed_meta`、各集合 sha256、计数）
+
+### 文件与计数
+
+| 集合 | 文件 | 类型 | 条数 | 导入 kind |
+| --- | --- | --- | --- | --- |
+| materials | `materials.json` | array | 130 | material |
+| passages | `passages.json` | array | 32 | writing_reference |
+| questions | `questions.json` | array | 31 | writing_prompt |
+| frames | `frames.json` | array | 25 | writing_reference |
+| mothers | `mothers.json` | array | 6 | writing_reference |
+| units | `units.json` | array | 28 | writing_reference |
+| lexicon | `lexicon.json` | array | 55 | writing_reference |
+| lexcats | `lexcats.json` | array | 7 | writing_reference |
+| langup | `langup.json` | array | 22 | writing_reference |
+| daily | `daily.json` | array | 63 | writing_reference |
+| essays | `essays.json` | array | 23 | writing_reference |
+| cognition | `cognition.json` | document | 1 | writing_reference |
+| material | `material.json` | string | 1 | writing_reference |
+
+合计：422 个数组元素 + 1 个文档 + 1 个字符串 = **424 条可导入记录**。`seed.meta` 不单独作为内容条目入库，保存在 `manifest.json`，并复制到每条记录的 `stem.source.seed_meta` 作为来源元数据。
+
+### 来源构成（`seed_meta.srcs`）
+
+- 本地素材·各种范文.doc（18 篇考场范文）
+- 本地素材·各种素材或文段.doc（6 段精修语段）
+- 微信公众号「朝文道CwD」《2027届杭州一模高分作文点评》（4 篇 54.5—56 分考场作文及逐段批注）
+- 高二上·周六练习学案 12 份
+- 高二上·练手素材 2 份
+- 自建「语言升格」词库 55 词 + 22 组练习
+- 现代诗与外国诗摘句 28 首
+- 每日一言 63 条
+
+### 许可 / 版权与验证口径
+
+- 第三方范文、微信公众号文章、学案内容的版权归原作者或原发布方；本目录仅作本地学习资料的结构化备份。
+- 所有导入记录 `source_type="bank"`，不标记为 AI 生成；`verification_status="pending"`，表示 **JSON 结构与重复键校验通过、可导入，不等于事实审定**。引文、作者、出处等仍需人工复核。
+- 导入器仅按 `source_key = wenshu:<collection>:<id|stable-hash>` 去重；旧库无 `source_key` 的记录按 kind + 归一化题干/正文指纹去重，不覆盖已有记录。
+
+### 导入命令
+
+```bash
+cd backend
+python -m app.seeds --subject chinese
+```
+
+仅当 `data/seeds/chinese/wenshu/` 存在时执行；输出 `chinese_wenshu_total`、`chinese_wenshu_created` 及各集合计数。重跑新增为 0。
+
+---
+
+## 10. `chinese/dictation-wechat.json` —— 微信理解性默写补充题库
+
+抓取与审计日期：**2026-11-24**
+文件：`data/seeds/chinese/dictation-wechat.json`（185 条）
+审计归档：`data/seeds/chinese/wechat-audit/`
+
+### 来源
+
+| 编号 | URL | 标题 |
+| --- | --- | --- |
+| A1 | `https://mp.weixin.qq.com/s/nXf39Y3d1SU2k0T4ACCngw` | 高二语文选择性必修上册理解性默写专练（22 大题 × 3 小题） |
+| A2 | `https://mp.weixin.qq.com/s/U-CjbCFfQ5Ymf9g3T79cUA` | 《论语》十二章默写训练（含《大学之道》《无衣》《春江花月夜》《将进酒》《江城子》及跨篇综合） |
+
+- 抓取方式：桌面 Chrome UA + `Referer: https://mp.weixin.qq.com/` 直接读取文章正文；未使用登录态、未绕验证码、未接触凭据。
+- 原始 HTML 与清洗文本保留在抓取临时工作区，未复制进项目（体积较大）；审计说明见 `wechat-audit/AUDIT.md`。
+- `AUDIT.md` 中的 `/tmp/opencode/stairs-wechat-dictation/...` 路径是抓取当时的临时工作区证据，非项目路径、非运行依赖；归档说明见 `wechat-audit/README.md`。
+
+### 计数与校验
+
+| 指标 | 数值 |
+| --- | --- |
+| 原文题目总数（小题计） | 242 |
+| 通过真实 `parse_dictation_context` 的题位 | 186 |
+| exact 重复（篇目+归一化题干+答案） | 1 |
+| 唯一有效、已导入 | **185** |
+| 与现有 24 题题库重合 | 0 |
+| 未通过、转人工核验（不导入） | 56 |
+
+- 真实解析器校验：`parse_gushiwen` + `parse_dictation_context`，脚本退出码 0；输出 `rows=185 unique_ids=185 exact_dupes=0 bank_overlap=0`。
+- 篇目分布：春江花月夜 51、将进酒 40、《论语》十二章 37、江城子 28、无衣 18、大学 10、《老子》八章 1。
+- 难度为按答案句数与长度生成的辅助值，非原文信息。
+
+### 字段与导入口径
+
+- 保留字段：`id`、`piece`、`prompt`、`answer`、`commonErrors`、`difficulty`、`source_ref`、`source_locator`。
+- 入库映射：`source_ref` → `stem.source_ref`；`source_locator` → `stem.source_locs` 与 `stem.source_locator`；`source` 仍为篇名+作者的可读来源。
+- `source_key = wenshu:dictation-wechat:<id>`；重复导入按 `source_key` 与「归一化题干+答案」跳过，不覆盖已有记录。
+- `needs-review.json` 的 56 条仅作审计，不进正式题库；题干规范化记录见 `normalizations.json`。
+
+### 许可 / 版权与验证口径
+
+- 两篇微信公众号文章的版权归原作者/原发布方；本项目仅保留题目结构化数据、原文链接与题位定位，用于本地学习与默写练习。
+- 185 条答案均按种子原篇文本取句并通过连续子串校验；`verification_status="pending"`，表示格式与答案原篇匹配通过，不等于对文章观点或题目出处的事实审定。

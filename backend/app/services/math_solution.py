@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import providers, registry
 from app.ai.config import ai_settings
+from app.ai.quota import PLAN_RANK
 from app.core import storage
 from app.core.storage import StorageError
 
@@ -69,11 +70,34 @@ def validate_image(mime: str, size: int) -> None:
         raise StorageError("AI_IMAGE_TOO_LARGE", f"image exceeds {limit} byte limit", 413)
 
 
-async def vision_model(db: AsyncSession) -> str:
+async def vision_model(db: AsyncSession, *, plan: str | None = None) -> str:
     ai = ai_settings()
-    model = (ai.ocr_vision_model or "").strip() or ai.default_model
-    if not model or not await registry.model_allowed(db, model):
-        raise providers.UpstreamError("AI_NO_PROVIDER", 503)
+    explicit = (ai.ocr_vision_model or "").strip()
+    if explicit:
+        if await registry.model_count(db) == 0:
+            if explicit not in ai.model_allowlist:
+                raise providers.UpstreamError("AI_NO_PROVIDER", 503)
+            model = explicit
+        else:
+            row = await registry.get_model(db, explicit)
+            capabilities = set(row.capabilities or []) if row is not None else set()
+            if row is None or not row.enabled or "vision" not in capabilities:
+                raise providers.UpstreamError("AI_NO_PROVIDER", 503)
+            if (
+                plan is not None
+                and row.min_plan is not None
+                and PLAN_RANK.get(plan, 0) < PLAN_RANK.get(row.min_plan, 0)
+            ):
+                raise providers.UpstreamError("AI_NO_PROVIDER", 503)
+            model = row.name
+    else:
+        model = await registry.resolve_default_model(db, plan=plan, capability="vision")
+        if model is None and await registry.model_count(db) == 0:
+            legacy = (ai.default_model or "").strip()
+            if legacy and legacy in ai.model_allowlist:
+                model = legacy
+        if not model:
+            raise providers.UpstreamError("AI_NO_PROVIDER", 503)
     if not await providers.upstream_configured():
         raise providers.UpstreamError("AI_NO_PROVIDER", 503)
     return model

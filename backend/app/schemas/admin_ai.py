@@ -5,7 +5,7 @@ from pydantic import Field, field_validator, model_validator
 from app.schemas.common import APIModel
 
 PlanGate = Literal["free", "premium", "owner"]
-ModelCapability = Literal["text", "vision", "reasoning"]
+ModelCapability = Literal["text", "vision", "reasoning", "thinking_toggle"]
 
 _REASONING_EFFORT_MAX = 32
 

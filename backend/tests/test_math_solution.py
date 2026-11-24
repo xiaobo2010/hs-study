@@ -43,6 +43,20 @@ def upstream(monkeypatch):
     monkeypatch.setattr(ai, "models", "vision-test")
     state = {"requests": [], "result": GRADED.copy(), "status": 200}
 
+    async def seed_vision_model():
+        async with SessionLocal() as db:
+            db.add(
+                AiModel(
+                    name="vision-test",
+                    rate=1,
+                    enabled=True,
+                    capabilities=["vision"],
+                )
+            )
+            await db.commit()
+
+    asyncio.run(seed_vision_model())
+
     def respond(request):
         assert request.url.path == "/v1/chat/completions"
         state["requests"].append(json.loads(request.content))
@@ -229,7 +243,7 @@ def test_database_provider_and_model_without_environment_key(client, upstream, m
                 key_encrypted=encrypt_key("fake-registry-key"), key_hint="fake",
                 enabled=True,
             ))
-            db.add(AiModel(name="registry-vision", rate=1, enabled=True))
+            db.add(AiModel(name="registry-vision", rate=1, enabled=True, capabilities=["vision"]))
             await db.commit()
     asyncio.run(configure())
     job = grade(client)

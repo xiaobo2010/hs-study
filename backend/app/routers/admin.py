@@ -17,9 +17,9 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import billing, providers, quota as quota_service
+from app.ai import billing, providers, quota as quota_service, registry
 from app.ai.config import ai_settings
-from app.ai.ocr import OcrError, resolve_engine
+from app.ai.ocr import OcrError, resolve_engine_for
 from app.core import idempotency, storage_quota
 from app.core.admin_audit import quota_audit, record_audit
 from app.core.config import settings
@@ -190,9 +190,9 @@ def _version() -> str:
         return "unknown"
 
 
-def _ocr_engine() -> str:
+async def _ocr_engine(db: AsyncSession, plan: str | None) -> str:
     try:
-        engine, _ = resolve_engine()
+        engine, _ = await resolve_engine_for(db, plan)
     except OcrError:
         return "none"
     return engine
@@ -738,6 +738,7 @@ async def system_status(
     db: AsyncSession = Depends(get_db),
 ):
     ai = ai_settings()
+    default_model = await registry.resolve_default_model(db, plan=owner.plan)
     counts = {"pending": 0, "running": 0, "done": 0, "failed": 0}
     rows = (
         await db.execute(select(Job.status, func.count()).group_by(Job.status))
@@ -752,9 +753,9 @@ async def system_status(
         "version": _version(),
         "ai": {
             "upstreamConfigured": await providers.upstream_configured(),
-            "defaultModel": ai.default_model,
+            "defaultModel": default_model or "",
             "ocrMode": ai.ocr_mode,
-            "ocrEngine": _ocr_engine(),
+            "ocrEngine": await _ocr_engine(db, owner.plan),
         },
         "idempotencyStore": idempotency.store_kind(),
         "rateLimitStore": billing.rate_store_kind(),

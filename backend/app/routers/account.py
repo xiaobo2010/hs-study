@@ -5,11 +5,13 @@ from typing import Any
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai import registry
 from app.ai.config import ai_settings
 from app.ai.quota import PLAN_RANK, daily_limit_for, default_limit_for
 from app.core import storage_quota
 from app.core.deps import CurrentUser, get_current_user
 from app.db.engine import get_db
+from app.models.ai import AiModel
 
 router = APIRouter(tags=["account"])
 
@@ -17,19 +19,16 @@ PLANS = ("free", "premium")
 RATE_DEFAULTS = {"free": 1, "premium": 3, "owner": 0}
 
 
-def _models_for(plan: str) -> list[str]:
-    settings = ai_settings()
+def _models_for(plan: str, rows: list[AiModel]) -> list[str]:
     rank = PLAN_RANK.get(plan, 0)
-    gate = settings.model_gate
-    allowed: list[str] = []
-    for name in settings.model_allowlist:
-        required = gate.get(name)
-        if required is None or PLAN_RANK.get(required, 0) <= rank:
-            allowed.append(name)
-    return allowed
+    return [
+        row.name
+        for row in rows
+        if row.min_plan is None or PLAN_RANK.get(row.min_plan, 0) <= rank
+    ]
 
 
-def _plan_view(key: str) -> dict[str, Any]:
+def _plan_view(key: str, rows: list[AiModel]) -> dict[str, Any]:
     settings = ai_settings()
     return {
         "key": key,
@@ -38,7 +37,7 @@ def _plan_view(key: str) -> dict[str, Any]:
         "storageMb": storage_quota.storage_limit_mb(key),
         "maxUploadMb": storage_quota.max_upload_mb(key),
         "rateMultiplier": getattr(settings, f"rate_multiplier_{key}", RATE_DEFAULTS[key]),
-        "models": _models_for(key),
+        "models": _models_for(key, rows),
     }
 
 
@@ -61,5 +60,6 @@ async def my_storage(
 
 
 @router.get("/account/plans")
-async def list_plans() -> dict[str, Any]:
-    return {"plans": [_plan_view(key) for key in PLANS]}
+async def list_plans(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:
+    rows = await registry.enabled_models(db)
+    return {"plans": [_plan_view(key, rows) for key in PLANS]}

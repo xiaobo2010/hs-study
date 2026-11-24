@@ -11,8 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import billing, ocr as ocr_service, providers, usage
-from app.ai.config import ai_settings
+from app.ai import billing, ocr as ocr_service, providers, registry, usage
 from app.ai.gateway import Principal
 from app.ai.providers import UpstreamError
 from app.core import storage
@@ -141,7 +140,6 @@ async def _collect_text(db: AsyncSession, principal: Principal, params: dict) ->
 
 @register("math.diagnose")
 async def diagnose(db: AsyncSession, job: Job) -> dict[str, Any]:
-    ai = ai_settings()
     user = await db.scalar(select(User).where(User.id == job.user_id))
     if user is None:
         raise WorkerError("user_missing", "job owner not found")
@@ -151,7 +149,9 @@ async def diagnose(db: AsyncSession, job: Job) -> dict[str, Any]:
     if not text:
         raise WorkerError("diagnose_requires_text", "no usable problem text")
 
-    model = ai.default_model
+    model = await registry.resolve_default_model(db, plan=plan)
+    if not model:
+        raise WorkerError("AI_MODEL_UNAVAILABLE", "no enabled AI model is available for this plan")
     payload = {
         "model": model,
         "messages": [
@@ -284,22 +284,24 @@ async def solution_grade(db: AsyncSession, job: Job) -> dict[str, Any]:
     )
     if asset is None:
         raise WorkerError("asset_not_found", "asset not found")
-    ai = ai_settings()
-    model = (ai.ocr_vision_model or "").strip() or ai.default_model
     try:
         math_solution.validate_image(asset.mime, asset.size_bytes)
         content = await storage.get_blob(db, asset.id)
-        payload = math_solution.grading_payload(
-            content, asset.mime, str(params.get("problemText") or ""), model
-        )
     except StorageError as exc:
         raise WorkerError(exc.code, exc.message) from None
     request_id = uuid.uuid4().hex
     started = time.monotonic()
-    prompt_chars = math_solution.billing_prompt_chars(payload)
+    model = ""
+    prompt_chars = 0
     try:
-        await math_solution.vision_model(db)
+        model = await math_solution.vision_model(db, plan=plan)
+        payload = math_solution.grading_payload(
+            content, asset.mime, str(params.get("problemText") or ""), model
+        )
+        prompt_chars = math_solution.billing_prompt_chars(payload)
         body = await providers.chat_completion(payload)
+    except StorageError as exc:
+        raise WorkerError(exc.code, exc.message) from None
     except UpstreamError as exc:
         await billing.settle(
             db, principal, request_id, model=model, endpoint="math.solution_grade",
@@ -339,7 +341,6 @@ class _Variant(BaseModel):
 
 @register("math.variant_generate")
 async def variant_generate(db: AsyncSession, job: Job) -> dict[str, Any]:
-    ai = ai_settings()
     user = await db.scalar(select(User).where(User.id == job.user_id))
     if user is None:
         raise WorkerError("user_missing", "job owner not found")
@@ -369,7 +370,9 @@ async def variant_generate(db: AsyncSession, job: Job) -> dict[str, Any]:
     source_text = str(source_stem.get("text") or "").strip()
     source_kp_ids = list(source.knowledge_point_ids or [])
 
-    model = ai.default_model
+    model = await registry.resolve_default_model(db, plan=plan)
+    if not model:
+        raise WorkerError("AI_MODEL_UNAVAILABLE", "no enabled AI model is available for this plan")
     prompt = (
         f"知识点：{knowledge or '与原题一致'}\n"
         f"原题：{source_text}\n"

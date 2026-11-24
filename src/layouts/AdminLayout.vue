@@ -79,10 +79,12 @@ watch(() => route.path, revealActiveNav, { immediate: true })
       <div class="shell-header mx-auto flex max-w-[96rem] items-center gap-2.5 px-4 md:px-8">
         <div class="flex min-w-0 items-center gap-2.5">
           <span class="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand/10 font-display text-sm font-medium text-brand md:hidden" aria-hidden="true">拾</span>
-          <p class="truncate font-display text-base font-medium text-ink"><span class="md:hidden">拾级 · </span>运营台</p>
+          <p class="whitespace-nowrap font-display text-base font-medium text-ink"><span class="md:hidden">拾级 · </span>运营台</p>
         </div>
-        <span v-if="useMock" class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-warn/30 bg-warn/[0.07] px-2 py-0.5 text-2xs font-medium text-warn">
-          <span class="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden="true" />演示模式
+        <span v-if="useMock" class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-warn/30 bg-warn/[0.07] px-2 py-0.5 text-2xs font-medium text-warn" title="演示模式">
+          <span class="h-1.5 w-1.5 rounded-full bg-warn" aria-hidden="true" />
+          <span class="min-[361px]:hidden">演示</span>
+          <span class="hidden min-[361px]:inline">演示模式</span>
         </span>
         <AccountMenu class="ml-auto" />
       </div>
@@ -119,3 +121,14 @@ watch(() => route.path, revealActiveNav, { immediate: true })
     <AdminToasts />
   </div>
 </template>
+
+<style scoped>
+[data-admin-mobile-nav] {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+[data-admin-mobile-nav]::-webkit-scrollbar {
+  display: none;
+}
+</style>

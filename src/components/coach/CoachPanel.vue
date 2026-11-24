@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { Sparkles } from 'lucide-vue-next'
+import { Brain, FileText, Paperclip, Send, Sparkles, X } from 'lucide-vue-next'
 import { ChatInput, EmptyState, subjectNames, subjectSoft, subjectText } from 'xiaobo-ui'
 import { useCoachStore } from '@/stores/coach'
 import CoachMessageList from './CoachMessageList.vue'
 import CoachImageInput from './CoachImageInput.vue'
+import CoachSettingsBar from './CoachSettingsBar.vue'
+import CoachSources from './CoachSources.vue'
+import { removeRef, selectedRefs } from './coachControls'
 import { coachDraft } from './drafts'
 import DictateButton from '@/components/audio/DictateButton.vue'
 import { appendTranscript, micSupported } from '@/lib/voice'
@@ -29,12 +32,25 @@ const preparing = ref(false)
 const sendError = ref('')
 const creating = ref(false)
 const loadingHistory = ref(!demoMode && props.variant === 'page' && !store.sessionsLoaded)
+const sourcesOpen = ref(false)
+const startersExpanded = ref(false)
+const isNarrow = ref(false)
+let narrowQuery: MediaQueryList | null = null
 let disposed = false
 const sessionVersion = ref(0)
 const importBusy = ref(false)
 const importDone = ref<number | null>(null)
 
+function syncViewport() {
+  isNarrow.value = narrowQuery?.matches ?? false
+}
+
 onMounted(async () => {
+  if (typeof window.matchMedia === 'function') {
+    narrowQuery = window.matchMedia('(max-width: 767px)')
+    narrowQuery.addEventListener('change', syncViewport)
+    syncViewport()
+  }
   if (demoMode || props.variant === 'drawer') return
   try {
     await store.ensureLoaded()
@@ -49,6 +65,14 @@ const messages = computed(() => active.value?.messages ?? [])
 const context = computed(() => active.value?.context ?? null)
 const subject = computed(() => context.value?.subject ?? 'brand')
 const isEmpty = computed(() => messages.value.length === 0)
+const hasSources = computed(() => selectedRefs.value.length > 0)
+const starters = computed(() => startersFor(subject.value))
+const visibleStarters = computed(() => {
+  const all = starters.value
+  if (startersExpanded.value || !isNarrow.value) return all
+  return all.slice(0, 1)
+})
+const hiddenStarterCount = computed(() => starters.value.length - visibleStarters.value.length)
 
 const lastMessage = computed(() => messages.value[messages.value.length - 1])
 const inputStatus = computed(() => {
@@ -230,25 +254,19 @@ watch(() => store.activePrefillDraft, (prefill) => {
 onBeforeUnmount(() => {
   disposed = true
   sessionVersion.value++
+  narrowQuery?.removeEventListener('change', syncViewport)
 })
 
 defineExpose({ newConversation })
 </script>
 
 <template>
-  <div
-    class="flex min-h-0 flex-col"
-    :class="
-      variant === 'drawer'
-        ? 'h-full'
-        : 'card h-full p-2.5 md:h-[calc(100dvh-9rem)] md:min-h-[26rem] md:p-4'
-    "
-  >
+  <div class="flex h-full min-h-0 flex-col">
     <span class="sr-only" aria-live="polite">{{ liveText }}</span>
 
     <div
       v-if="showImportBanner"
-      class="mb-3 flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-brand/25 bg-brand/[0.04] px-3.5 py-2.5 text-xs text-ink-soft"
+      class="mx-auto mb-3 flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-2 rounded-xl border border-brand/25 bg-brand/[0.04] px-3.5 py-2.5 text-xs text-ink-soft"
     >
       <span>检测到本机有 {{ store.importOffer }} 个本地教练会话，是否导入到当前账号（跨设备可见）？</span>
       <span class="flex items-center gap-1.5">
@@ -260,7 +278,7 @@ defineExpose({ newConversation })
     </div>
     <div
       v-else-if="!demoMode && importDone !== null"
-      class="mb-3 flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-xs text-ink-soft"
+      class="mx-auto mb-3 flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-xs text-ink-soft"
     >
       <template v-if="importDone > 0">
         <span>已导入 {{ importDone }} 个本地会话。</span>
@@ -273,32 +291,42 @@ defineExpose({ newConversation })
 
     <div
       v-if="context"
-      class="mb-3 flex shrink-0 items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5"
+      class="mx-auto mb-3 flex w-full max-w-3xl shrink-0 items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5"
     >
       <span class="chip shrink-0" :class="subjectSoft[subject]">
         <span :class="subjectText[subject]">{{ subjectNames[subject] }}</span>
       </span>
-      <p class="truncate text-sm text-ink-soft">
+      <p class="min-w-0 truncate text-sm text-ink-soft">
         当前情境：<span class="font-medium text-ink">{{ context.title }}</span>
       </p>
     </div>
 
     <div class="relative min-h-0 flex-1 overflow-hidden" :class="{ 'coach-empty-region': isEmpty }">
       <div v-if="isEmpty" class="flex h-full overflow-y-auto">
-        <div class="coach-empty-content w-full px-4 py-5 md:m-auto md:px-0 md:py-7">
+        <div class="coach-empty-content mx-auto w-full max-w-3xl px-4 py-5 md:m-auto md:py-7">
           <EmptyState
             class="coach-empty-state"
             :icon="Sparkles"
             title="今天想练什么？"
             desc="打字、贴题目，或拍照识别后校对。教练先问思路，再给提示。"
           />
-          <div class="mx-auto mt-3 flex max-w-md flex-wrap justify-center gap-2 md:mt-4">
+          <div class="coach-starters mx-auto mt-3 flex max-w-md flex-wrap justify-center gap-2 md:mt-4">
             <button
-              v-for="s in startersFor(subject)"
+              v-for="s in visibleStarters"
               :key="s"
               class="min-h-10 rounded-full border border-line bg-surface px-4 py-2 text-xs text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink"
               @click="useStarter(s)"
             >{{ s }}</button>
+            <button
+              v-if="hiddenStarterCount > 0"
+              class="min-h-9 rounded-full border border-dashed border-line bg-surface px-3.5 py-1.5 text-2xs text-ink-faint transition-colors hover:bg-sand/60 hover:text-ink"
+              @click="startersExpanded = true"
+            >更多建议（{{ hiddenStarterCount }}）</button>
+            <button
+              v-else-if="startersExpanded && isNarrow"
+              class="min-h-9 rounded-full border border-dashed border-line bg-surface px-3.5 py-1.5 text-2xs text-ink-faint transition-colors hover:bg-sand/60 hover:text-ink"
+              @click="startersExpanded = false"
+            >收起</button>
           </div>
         </div>
       </div>
@@ -306,7 +334,7 @@ defineExpose({ newConversation })
       <CoachMessageList
         v-else-if="!isEmpty"
         :key="active?.id ?? 'empty'"
-        class="h-full"
+        class="mx-auto h-full max-w-3xl"
         :conversation-id="active?.id ?? null"
         :messages="messages"
         @retry="onRetry"
@@ -315,7 +343,7 @@ defineExpose({ newConversation })
 
     <div
       v-if="followUps.length"
-      class="mt-3 flex shrink-0 flex-wrap items-center gap-2 [@media(max-width:767px)_and_(max-height:640px)]:hidden"
+      class="mx-auto mt-3 flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-2 px-1 [@media(max-width:767px)_(max-height:640px)]:hidden"
     >
       <span class="text-2xs text-ink-faint">接下来</span>
       <button
@@ -326,8 +354,31 @@ defineExpose({ newConversation })
       >{{ f }}</button>
     </div>
 
-    <div class="mt-2 min-h-0 shrink-0 space-y-2">
+    <div class="relative mx-auto mt-2 w-full max-w-3xl shrink-0 space-y-2 px-1">
       <p v-if="sendError" role="alert" class="text-xs leading-5 text-danger">{{ sendError }}</p>
+
+      <CoachSettingsBar />
+
+      <div v-if="hasSources" class="flex flex-wrap items-center gap-1.5">
+        <span
+          v-for="ref in selectedRefs"
+          :key="ref.id"
+          class="chip h-8 max-w-full gap-1.5 pl-3 pr-1.5"
+        >
+          <Brain v-if="ref.kind === 'memory'" class="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
+          <FileText v-else class="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
+          <span class="min-w-0 truncate text-2xs">{{ ref.title }}</span>
+          <button
+            type="button"
+            class="grid h-6 w-6 shrink-0 place-items-center rounded-full text-ink-faint transition-colors hover:bg-ink/[0.06] hover:text-ink"
+            :aria-label="`移除引用 ${ref.title}`"
+            @click="removeRef(ref.id)"
+          >
+            <X class="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </span>
+      </div>
+
       <ChatInput
         ref="inputRef"
         class="coach-input"
@@ -335,18 +386,28 @@ defineExpose({ newConversation })
         :status="inputStatus"
         :max-length="2000"
         :max-height="120"
+        :attachable="true"
+        attach-label="引用资料库文件或记忆"
         :placeholder="loadingHistory ? '正在加载会话…' : '说说你卡在哪一步…'"
         @send="doSend"
         @stop="onStop"
+        @attach="sourcesOpen = !sourcesOpen"
       >
+        <template #attach-icon>
+          <Paperclip class="h-4 w-4" aria-hidden="true" />
+        </template>
         <template #leading>
           <DictateButton :key="sessionVersion" @transcript="onDictateTranscript" />
         </template>
         <template #send-icon>
-          <span class="flex items-center gap-1.5"><Sparkles class="h-3.5 w-3.5" />发送</span>
+          <span class="flex items-center gap-1.5">
+            <Send class="h-3.5 w-3.5 min-[361px]:hidden" aria-hidden="true" />
+            <Sparkles class="hidden h-3.5 w-3.5 min-[361px]:inline" aria-hidden="true" />
+            <span class="hidden min-[361px]:inline">发送</span>
+          </span>
         </template>
         <template #stop-icon>
-          <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-[3px] bg-ink/70" />停止</span>
+          <span class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-[3px] bg-ink/70" /><span class="hidden min-[361px]:inline">停止</span></span>
         </template>
         <template #footer="{ length, max, over }">
           <div class="flex items-center justify-between gap-3">
@@ -358,6 +419,9 @@ defineExpose({ newConversation })
           </div>
         </template>
       </ChatInput>
+
+      <CoachSources v-model:open="sourcesOpen" />
+
       <CoachImageInput
         :id="imagePanelId"
         :key="sessionVersion"
@@ -369,16 +433,6 @@ defineExpose({ newConversation })
         @insert="insertOcr"
         @close="closeImages"
       />
-      <details v-if="!demoMode" class="relative text-xs text-ink-soft">
-        <summary class="w-fit cursor-pointer rounded-lg py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink-soft">对话设置</summary>
-        <div class="absolute bottom-full left-0 z-10 mb-1 w-64 max-w-full space-y-2 rounded-xl border border-line bg-surface p-3 shadow-pop">
-          <label class="flex cursor-pointer items-center gap-2 text-xs text-ink">
-            <input type="checkbox" :checked="store.memoryEnabled" class="h-4 w-4 accent-ink" @change="store.setMemoryEnabled(($event.target as HTMLInputElement).checked)" />引用我的记忆库
-          </label>
-          <p class="text-xs leading-5">开启后会检索记忆库，并可能将内容发送给 AI 服务。</p>
-          <p v-if="micSupported" class="text-xs leading-5">录音会上传到语音转写服务，结果先填入草稿。</p>
-        </div>
-      </details>
     </div>
   </div>
 </template>
@@ -392,25 +446,41 @@ defineExpose({ newConversation })
   @apply bg-brand text-on-accent hover:bg-brand/90;
 }
 
+.coach-input :deep(button[type='submit']:disabled) {
+  @apply bg-ink/[0.10] text-ink;
+}
+
 .coach-empty-state :deep(p:first-of-type) {
   @apply font-display font-medium;
 }
 
-@container coach-empty (max-height: 240px) {
+@container coach-empty (max-height: 420px) {
   .coach-empty-content {
-    @apply px-2 py-1;
+    @apply px-3 py-2;
   }
-  .coach-empty-state {
-    @apply px-0 py-2;
+  .coach-starters {
+    @apply mt-1.5 gap-1.5;
   }
 }
 
-@container coach-empty (max-height: 165px) {
+@container coach-empty (max-height: 280px) {
+  .coach-empty-content {
+    @apply px-3 py-1.5;
+  }
+  .coach-empty-state {
+    @apply px-0 py-1;
+  }
   .coach-empty-state > :deep(span) {
+    display: none;
+  }
+  .coach-empty-state > :deep(p:nth-of-type(2)) {
     display: none;
   }
   .coach-empty-state > :deep(p:first-of-type) {
     margin-top: 0;
+  }
+  .coach-starters {
+    @apply mt-2 gap-1.5;
   }
 }
 </style>
