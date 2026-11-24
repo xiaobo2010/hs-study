@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.config import ai_settings
+from app.ai.quota import PLAN_RANK
 from app.models.ai import AiModel
 
 _logger = logging.getLogger(__name__)
@@ -91,3 +92,47 @@ async def model_min_plan(db: AsyncSession, name: str) -> str | None:
 async def model_rate(db: AsyncSession, name: str) -> float:
     row = await get_model(db, name)
     return float(row.rate) if row is not None else env_model_rate(name)
+
+
+def _plan_allows(plan: str | None, required: str | None) -> bool:
+    if plan is None or required is None:
+        return True
+    return PLAN_RANK.get(plan, 0) >= PLAN_RANK.get(required, 0)
+
+
+async def resolve_default_model(
+    db: AsyncSession,
+    *,
+    plan: str | None = None,
+    capability: str | None = None,
+) -> str | None:
+    settings = ai_settings()
+    preferred = settings.default_model.strip()
+    if await model_count(db) == 0:
+        if capability is not None:
+            return None
+        candidates = [
+            name
+            for name in settings.model_allowlist
+            if _plan_allows(plan, settings.model_gate.get(name))
+        ]
+        if preferred in candidates:
+            return preferred
+        return candidates[0] if candidates else None
+    rows = list(
+        (
+            await db.scalars(
+                select(AiModel).where(AiModel.enabled.is_(True)).order_by(AiModel.name)
+            )
+        ).all()
+    )
+    candidates = [
+        row
+        for row in rows
+        if _plan_allows(plan, row.min_plan)
+        and (capability is None or capability in set(row.capabilities or []))
+    ]
+    for row in candidates:
+        if row.name == preferred:
+            return row.name
+    return candidates[0].name if candidates else None

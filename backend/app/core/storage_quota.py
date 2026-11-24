@@ -9,6 +9,7 @@ from app.models.coach import CoachMessage
 from app.models.library import LibraryResource
 from app.models.memory import MemoryItem
 from app.models.note import MathNote
+from app.models.wenshu import WenshuProfile
 from app.models.writing import WritingMaterial, WritingVersion, WritingWork
 
 MB = 1024 * 1024
@@ -103,6 +104,14 @@ async def storage_usage(db: AsyncSession, user_id: int) -> dict:
             ).where(LibraryResource.user_id == user_id)
         )
     ).one()
+    wenshu_row = (
+        await db.execute(
+            select(
+                func.count(WenshuProfile.id),
+                func.coalesce(func.sum(WenshuProfile.size_bytes), 0),
+            ).where(WenshuProfile.user_id == user_id)
+        )
+    ).one()
     return {
         "assets": {"count": int(asset_row[0] or 0), "bytes": int(asset_row[1] or 0)},
         "texts": {
@@ -112,5 +121,8 @@ async def storage_usage(db: AsyncSession, user_id: int) -> dict:
             + int(memory_bytes)
             + int(coach_bytes)
         },
-        "library": {"count": int(library_row[0] or 0), "bytes": int(library_row[1] or 0)},
+        "library": {
+            "count": int(library_row[0] or 0) + int(wenshu_row[0] or 0),
+            "bytes": int(library_row[1] or 0) + int(wenshu_row[1] or 0),
+        },
     }

@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai import billing, gateway, keys as key_service, providers, quota, registry
 from app.ai.config import ai_settings
 from app.ai.keys import ApiKeyError
-from app.ai.ocr import OcrError, resolve_engine
+from app.ai.ocr import OcrError, resolve_engine_for
 from app.ai.provider_crypto import ProviderKeyError, encrypt_key, provider_key_hint
 from app.ai.providers import UpstreamError
 from app.core.deps import require_owner
@@ -214,14 +214,14 @@ async def overview(
 @router.get("/status")
 async def status_snapshot(owner=Depends(require_owner), db: AsyncSession = Depends(get_db)):
     try:
-        ocr_engine = resolve_engine()[0]
+        ocr_engine = (await resolve_engine_for(db, owner.plan))[0]
     except OcrError:
         ocr_engine = "none"
     _, providers_enabled = await providers.provider_counts()
     slots = gateway._get_slots()
     return {
         "upstreamConfigured": await providers.upstream_configured(),
-        "defaultModel": ai_settings().default_model,
+        "defaultModel": await registry.resolve_default_model(db, plan=owner.plan),
         "ocrMode": ai_settings().ocr_mode,
         "ocrEngine": ocr_engine,
         "providersEnabled": providers_enabled,

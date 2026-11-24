@@ -11,6 +11,10 @@ os.environ["REDIS_URL"] = ""
 os.environ["TRUSTED_HEADER"] = "true"
 os.environ["COOKIE_SECURE"] = "false"
 os.environ["APP_PORT"] = "8310"
+os.environ.setdefault("AI_MODELS", "test-model")
+os.environ.setdefault("AI_UPSTREAM_BASE_URL", "https://upstream.test/v1")
+if "AI_DEFAULT_MODEL" not in os.environ:
+    os.environ["AI_DEFAULT_MODEL"] = os.environ["AI_MODELS"].split(",")[0].strip()
 
 from fastapi.testclient import TestClient
 

@@ -1,0 +1,286 @@
+{
+ "source": {
+  "path": "local-user-home/桌面/文枢·高分作文工作台.html",
+  "bytes": 655634,
+  "sha256": "14d2d271b0876187b5c4df1b8062bee2d7c522e0b57c586db81978995849dd1f"
+ },
+ "extraction": {
+  "method": "python json.JSONDecoder.raw_decode on the first 'window.SEED = ' object; no HTML/JS execution",
+  "anchor": "window.SEED = ",
+  "json_start_char": 53301,
+  "json_end_char": 235364,
+  "raw_slice_bytes": 387916,
+  "raw_slice_sha256": "931f3750045770dfe9c6c7ebb665566e675eeb67e064c6ad0220759637402461",
+  "raw_slice_file": "seed.raw.json",
+  "parsed_file": "seed.json",
+  "note": "seed.raw.json is the byte-exact JSON slice; other files are derived JSON with identical field values"
+ },
+ "seed_meta": {
+  "db": "v4",
+  "built": "2026-11-24",
+  "srcs": [
+   "本地素材·各种范文.doc（18 篇考场范文）",
+   "本地素材·各种素材或文段.doc（6 段精修语段）",
+   "微信公众号「朝文道CwD」《2027届杭州一模高分作文点评》（4 篇 54.5—56 分考场作文及逐段批注）",
+   "高二上·周六练习学案 12 份（思辨段落范例·科技与幸福·人与文学·点石成金文言学案一至三）",
+   "高二上·练手素材 2 份（海德格尔＋尼采名言库、金苹果与母题体系）",
+   "自建「语言升格」词库 55 词 + 22 组练习（平淡句→精确词→示范段）",
+   "现代诗与外国诗摘句 28 首（每首不超过三行，附用法与收束句）",
+   "每日一言 63 条（哲学／社会学／诗）"
+  ]
+ },
+ "counts": {
+  "entry_items": 415,
+  "category_array_items": 7,
+  "collections_total_including_lexcats": 422,
+  "documents": 1,
+  "scalars": 1,
+  "nested_cognition_subrecords": 26,
+  "top_level_keys": 14,
+  "explanation": "422 = 415 content entries + 7 lexcats category items; cognition is 1 nested document (26 sub-records), material is 1 scalar prompt"
+ },
+ "collections": {
+  "materials": {
+   "file": "materials.json",
+   "bytes": 119171,
+   "sha256": "3053cf3863025c9de998c3e7339bdfa3d8c340075cf52de457211d462497ebde",
+   "kind": "array",
+   "count": 130,
+   "keys": [
+    "id",
+    "type",
+    "title",
+    "themes",
+    "tags",
+    "text",
+    "quote",
+    "usage",
+    "region",
+    "era",
+    "eraKey",
+    "eraOrder",
+    "field",
+    "explain",
+    "turn",
+    "case"
+   ],
+   "object_rows": 130,
+   "scalar_rows": 0
+  },
+  "passages": {
+   "file": "passages.json",
+   "bytes": 46321,
+   "sha256": "64c948085e2bf1759ac7001cab0075533e7662921f2df4df1662e5514554b3c9",
+   "kind": "array",
+   "count": 32,
+   "keys": [
+    "id",
+    "text",
+    "themes",
+    "skill",
+    "frame",
+    "hint",
+    "source"
+   ],
+   "object_rows": 32,
+   "scalar_rows": 0
+  },
+  "questions": {
+   "file": "questions.json",
+   "bytes": 27662,
+   "sha256": "0f0d706961204b423dc3c76af50102d586560eec7a381548c138c5ab22a0cb78",
+   "kind": "array",
+   "count": 31,
+   "keys": [
+    "id",
+    "year",
+    "region",
+    "type",
+    "material",
+    "keywords",
+    "angles",
+    "tips",
+    "mother"
+   ],
+   "object_rows": 31,
+   "scalar_rows": 0
+  },
+  "frames": {
+   "file": "frames.json",
+   "bytes": 9535,
+   "sha256": "a39138954aca9429d304e908e567d0c05dc35a3469c584aef2fbbbb5fb68f11e",
+   "kind": "array",
+   "count": 25,
+   "keys": [
+    "id",
+    "cat",
+    "name",
+    "template",
+    "example",
+    "use"
+   ],
+   "object_rows": 25,
+   "scalar_rows": 0
+  },
+  "mothers": {
+   "file": "mothers.json",
+   "bytes": 1036,
+   "sha256": "3332fbd4c678683bac2f16d6aa128aba1af9fa29545e767b2f2cc5a7baa20fec",
+   "kind": "array",
+   "count": 6,
+   "keys": [
+    "id",
+    "name",
+    "short",
+    "desc",
+    "color"
+   ],
+   "object_rows": 6,
+   "scalar_rows": 0
+  },
+  "units": {
+   "file": "units.json",
+   "bytes": 524,
+   "sha256": "64fbfdd20f3b4640d841200e13cb3061790209af69ad7608cae20e0bb1d44f34",
+   "kind": "array",
+   "count": 28,
+   "keys": [],
+   "object_rows": 0,
+   "scalar_rows": 28
+  },
+  "lexicon": {
+   "file": "lexicon.json",
+   "bytes": 15339,
+   "sha256": "3d9e99ae7534e9b3e715f0cce48094d51bf87b96d9877ed5b688cadd03c777d0",
+   "kind": "array",
+   "count": 55,
+   "keys": [
+    "w",
+    "cat",
+    "gloss",
+    "bad",
+    "good",
+    "note"
+   ],
+   "object_rows": 55,
+   "scalar_rows": 0
+  },
+  "lexcats": {
+   "file": "lexcats.json",
+   "bytes": 80,
+   "sha256": "cf672c20e2e41134386d7f8fa6e7e3b3919165ac0ab30e2babdf2e792c1092c1",
+   "kind": "array",
+   "count": 7,
+   "keys": [],
+   "object_rows": 0,
+   "scalar_rows": 7
+  },
+  "langup": {
+   "file": "langup.json",
+   "bytes": 22483,
+   "sha256": "8ca6c1ca3c1f316f4eb76beda0f508f7fb7cdbb42b65a781436a7f7c0f69f9d8",
+   "kind": "array",
+   "count": 22,
+   "keys": [
+    "id",
+    "plain",
+    "words",
+    "skill",
+    "cards",
+    "demo",
+    "why",
+    "miss"
+   ],
+   "object_rows": 22,
+   "scalar_rows": 0
+  },
+  "daily": {
+   "file": "daily.json",
+   "bytes": 14794,
+   "sha256": "c0fc2f6fa19e0fa1ffb17b10156b0503dd86bc1e3855f17655971e6386ebf2fc",
+   "kind": "array",
+   "count": 63,
+   "keys": [
+    "k",
+    "t",
+    "a",
+    "s",
+    "n"
+   ],
+   "object_rows": 63,
+   "scalar_rows": 0
+  },
+  "essays": {
+   "file": "essays.json",
+   "bytes": 111697,
+   "sha256": "8bdc3459d076a94d7cc650c919af9967d659744e78b3408d5e6d0b002cecdb5a",
+   "kind": "array",
+   "count": 23,
+   "keys": [
+    "id",
+    "title",
+    "theme",
+    "themes",
+    "exam",
+    "qid",
+    "words",
+    "paras",
+    "intro",
+    "src",
+    "score",
+    "blocks",
+    "comment",
+    "level"
+   ],
+   "object_rows": 23,
+   "scalar_rows": 0
+  }
+ },
+ "material": {
+  "file": "material.json",
+  "bytes": 287,
+  "sha256": "0ed98906a517b4d5f1cb98ab35bec38a9e524e717f4af426dae402ecdd679c33",
+  "kind": "scalar",
+  "count": 1,
+  "chars": 95
+ },
+ "cognition": {
+  "file": "cognition.json",
+  "bytes": 11347,
+  "sha256": "9ad2d998ecb969f480161c0f7afe556dcc044069ee93d6eb09388c9fdb602233",
+  "kind": "document",
+  "count": 1,
+  "keys": [
+   "intro",
+   "score_model",
+   "dimensions",
+   "material_craft",
+   "deductions",
+   "upgrade_path"
+  ],
+  "nested_arrays": {
+   "score_model": 3,
+   "dimensions": 7,
+   "material_craft": 4,
+   "deductions": 8,
+   "upgrade_path": 4
+  },
+  "nested_total": 26
+ },
+ "files": {
+  "seed.raw.json": {
+   "file": "seed.raw.json",
+   "bytes": 387916,
+   "sha256": "931f3750045770dfe9c6c7ebb665566e675eeb67e064c6ad0220759637402461"
+  },
+  "seed.json": {
+   "file": "seed.json",
+   "bytes": 387917,
+   "sha256": "efd6a264fe320983929e1477777ab604c4f0a3eba616d954f75fdbd81016aa10"
+  }
+ },
+ "integrity": {
+  "raw_json_matches_parsed": true,
+  "entry_keys_preserved": true
+ }
+}

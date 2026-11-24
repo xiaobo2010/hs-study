@@ -30,6 +30,7 @@ export type { CoachContext, CoachConversation, CoachMessage, CoachMessageStatus 
 const STORAGE_KEY = 'hs-study-coach'
 const IMPORT_DISMISS_KEY = 'hs-study-coach-import-dismissed'
 const MEMORY_PREF_KEY = 'hs-study-coach-memory'
+const CONTROLS_PREF_KEY = 'hs-study-coach-controls'
 const DEFAULT_TITLE = '新的对话'
 const MAX_CONVERSATIONS = 30
 const MAX_MESSAGES = 60
@@ -201,6 +202,29 @@ function loadMemoryPreference(): boolean {
   }
 }
 
+interface ControlsPreference {
+  model: string
+  reasoningEnabled: boolean
+  reasoningEffort: string
+}
+
+function loadControlsPreference(): ControlsPreference {
+  const fallback: ControlsPreference = { model: '', reasoningEnabled: false, reasoningEffort: '' }
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(CONTROLS_PREF_KEY)
+    if (raw === null) return fallback
+    const parsed: unknown = JSON.parse(raw)
+    if (!isRecord(parsed)) return fallback
+    return {
+      model: typeof parsed.model === 'string' ? parsed.model : '',
+      reasoningEnabled: parsed.reasoningEnabled === true,
+      reasoningEffort: typeof parsed.reasoningEffort === 'string' ? parsed.reasoningEffort : '',
+    }
+  } catch {
+    return fallback
+  }
+}
+
 function statusFromMeta(meta: Record<string, unknown> | null): CoachMessageStatus {
   if (meta?.aborted === true) return 'aborted'
   if (typeof meta?.errorCode === 'string' && meta.errorCode !== '') return 'error'
@@ -284,6 +308,7 @@ function buildSystemMessage(context: CoachContext | null | undefined): CoachChat
 
 export const useCoachStore = defineStore('coach', {
   state: () => {
+    const controls = loadControlsPreference()
     if (useMock) {
       const persisted = loadPersisted()
       return {
@@ -295,6 +320,10 @@ export const useCoachStore = defineStore('coach', {
         sessionsLoaded: true,
         importOffer: null as number | null,
         memoryEnabled: true,
+        model: controls.model,
+        reasoningEnabled: controls.reasoningEnabled,
+        reasoningEffort: controls.reasoningEffort,
+        libraryItemIds: [] as string[],
       }
     }
     return {
@@ -306,6 +335,10 @@ export const useCoachStore = defineStore('coach', {
       sessionsLoaded: false,
       importOffer: detectLocalImport(),
       memoryEnabled: loadMemoryPreference(),
+      model: controls.model,
+      reasoningEnabled: controls.reasoningEnabled,
+      reasoningEffort: controls.reasoningEffort,
+      libraryItemIds: [] as string[],
     }
   },
   getters: {
@@ -369,6 +402,36 @@ export const useCoachStore = defineStore('coach', {
         localStorage.setItem(MEMORY_PREF_KEY, enabled ? '1' : '0')
       } catch {
       }
+    },
+
+    persistControls(): void {
+      try {
+        localStorage.setItem(CONTROLS_PREF_KEY, JSON.stringify({
+          model: this.model,
+          reasoningEnabled: this.reasoningEnabled,
+          reasoningEffort: this.reasoningEffort,
+        }))
+      } catch {
+      }
+    },
+
+    setModel(value: string): void {
+      this.model = value
+      this.persistControls()
+    },
+
+    setReasoningEnabled(value: boolean): void {
+      this.reasoningEnabled = value
+      this.persistControls()
+    },
+
+    setReasoningEffort(value: string): void {
+      this.reasoningEffort = value
+      this.persistControls()
+    },
+
+    setLibraryItemIds(value: string[]): void {
+      this.libraryItemIds = [...new Set(value.filter((id) => typeof id === 'string' && id !== ''))]
     },
 
     async importLocalConversations(): Promise<number> {
@@ -763,6 +826,9 @@ export const useCoachStore = defineStore('coach', {
         await streamCoachChat({
           messages: this.buildHistory(conversation, messageId),
           context: conversation.context ?? undefined,
+          model: this.model === '' ? undefined : this.model,
+          reasoningEnabled: this.reasoningEnabled,
+          reasoningEffort: this.reasoningEffort === '' ? undefined : this.reasoningEffort,
           signal: handle.controller.signal,
           onArtifact: (artifact) => this.collectArtifact(conversationId, handle, artifact),
           onDelta: (delta) => {
@@ -826,6 +892,10 @@ export const useCoachStore = defineStore('coach', {
               ? { subject: context.subject, title: context.title, source: context.source }
               : undefined,
           useMemory: this.memoryEnabled ? undefined : false,
+          model: this.model === '' ? undefined : this.model,
+          reasoningEnabled: this.reasoningEnabled,
+          reasoningEffort: this.reasoningEffort === '' ? undefined : this.reasoningEffort,
+          libraryItemIds: this.libraryItemIds.length > 0 ? [...this.libraryItemIds] : undefined,
           signal: handle.controller.signal,
           onArtifact: (artifact) => this.collectArtifact(conversationId, handle, artifact),
           onDelta: (delta) => {

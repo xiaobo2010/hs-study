@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import billing, providers, quota, usage
+from app.ai import billing, providers, quota, registry, usage
 from app.ai.config import ai_settings
 from app.ai.providers import UpstreamError
 from app.core.config import settings
@@ -53,6 +53,70 @@ def resolve_engine() -> tuple[str, str]:
         raise OcrError("AI_NO_PROVIDER", "no vision model configured", 503)
     if mode in ("auto", "tencent"):
         if settings.tencent_ocr_secret_id and settings.tencent_ocr_secret_key:
+            return "tencent", TENCENT_ENGINE
+        if mode == "tencent":
+            raise OcrError("AI_NO_PROVIDER", "tencent ocr credentials missing", 503)
+    raise OcrError("AI_NO_PROVIDER", "no ocr provider configured", 503)
+
+
+def _vision_from_row(row, name: str, plan: str | None) -> str:
+    capabilities = set(row.capabilities or []) if row is not None else set()
+    if row is None or not row.enabled or "vision" not in capabilities:
+        raise OcrError(
+            "AI_MODEL_UNAVAILABLE", "configured vision model is not enabled", 503
+        )
+    if (
+        plan is not None
+        and row.min_plan is not None
+        and quota.PLAN_RANK.get(plan, 0) < quota.PLAN_RANK.get(row.min_plan, 0)
+    ):
+        raise OcrError(
+            "AI_MODEL_UNAVAILABLE", "configured vision model is not available for this plan", 503
+        )
+    return name
+
+
+async def _vision_model(db: AsyncSession, plan: str | None) -> str | None:
+    ai = ai_settings()
+    explicit = (ai.ocr_vision_model or "").strip()
+    if explicit:
+        if await registry.model_count(db) == 0:
+            if explicit not in ai.model_allowlist:
+                raise OcrError(
+                    "AI_MODEL_UNAVAILABLE", "configured vision model is not enabled", 503
+                )
+            return explicit
+        return _vision_from_row(await registry.get_model(db, explicit), explicit, plan)
+    model = await registry.resolve_default_model(db, plan=plan, capability="vision")
+    if model:
+        return model
+    if await registry.model_count(db) == 0:
+        legacy = (ai.default_model or "").strip()
+        if legacy and legacy in ai.model_allowlist:
+            return legacy
+    return None
+
+
+async def resolve_engine_for(
+    db: AsyncSession, plan: str | None = None
+) -> tuple[str, str]:
+    ai = ai_settings()
+    mode = (ai.ocr_mode or "auto").strip().lower()
+    tencent_ready = bool(settings.tencent_ocr_secret_id and settings.tencent_ocr_secret_key)
+    if mode in ("auto", "vision"):
+        if (ai.ocr_vision_model or "").strip():
+            model = await _vision_model(db, plan)
+            if not await providers.upstream_configured():
+                raise OcrError("AI_NO_PROVIDER", "vision upstream is not configured", 503)
+            return "vision", model
+        elif await providers.upstream_configured():
+            model = await _vision_model(db, plan)
+            if model:
+                return "vision", model
+        if mode == "vision":
+            raise OcrError("AI_MODEL_UNAVAILABLE", "no enabled vision model configured", 503)
+    if mode in ("auto", "tencent"):
+        if tencent_ready:
             return "tencent", TENCENT_ENGINE
         if mode == "tencent":
             raise OcrError("AI_NO_PROVIDER", "tencent ocr credentials missing", 503)
@@ -174,7 +238,7 @@ async def recognize(
     if not allowed:
         raise OcrError("AI_QUOTA_EXCEEDED", "monthly quota exceeded", 429, used=used, limit=limit)
 
-    engine, model = resolve_engine()
+    engine, model = await resolve_engine_for(db, principal.plan)
     started = time.monotonic()
     try:
         if engine == "vision":

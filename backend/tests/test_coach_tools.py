@@ -135,11 +135,26 @@ def test_plot_allowed_expressions_compile_with_frontend_parser():
     assert "x^2" in expressions and all("**" not in expression for expression in expressions)
     root = Path(__file__).resolve().parents[2]
     script = (
-        "const fs=require('node:fs');const ts=require('typescript');"
-        "const source=fs.readFileSync('src/lib/math-expression.ts','utf8');"
-        "const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;"
-        "const module={exports:{}};new Function('exports','module',compiled)(module.exports,module);"
-        "for(const expression of JSON.parse(process.argv[1])) module.exports.compileMathExpression(expression);"
+        "const fs=require('node:fs');const path=require('node:path');const ts=require('typescript');"
+        "const cache=new Map();"
+        "function load(file){"
+        "const resolved=path.resolve(file);"
+        "if(cache.has(resolved))return cache.get(resolved).exports;"
+        "const source=fs.readFileSync(resolved,'utf8');"
+        "const compiled=ts.transpileModule(source,{compilerOptions:{"
+        "module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;"
+        "const module={exports:{}};cache.set(resolved,module);"
+        "const localRequire=(specifier)=>{"
+        "if(specifier.startsWith('.')){"
+        "const base=path.resolve(path.dirname(resolved),specifier);"
+        "for(const candidate of [base,base+'.ts',path.join(base,'index.ts')]){"
+        "if(fs.existsSync(candidate)&&fs.statSync(candidate).isFile())return load(candidate);"
+        "}}return require(specifier);};"
+        "new Function('exports','require','module','__filename','__dirname',compiled)("
+        "module.exports,localRequire,module,resolved,path.dirname(resolved));"
+        "return module.exports;}"
+        "const math=load('src/lib/math-expression.ts');"
+        "for(const expression of JSON.parse(process.argv[1])) math.compileMathExpression(expression);"
     )
     result = subprocess.run(["node", "-e", script, json.dumps(expressions)], cwd=root,
                             text=True, capture_output=True)

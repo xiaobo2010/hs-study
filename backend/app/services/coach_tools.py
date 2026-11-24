@@ -324,6 +324,7 @@ async def select_tool_stream(response: StreamingResponse):
     buffered = bytearray()
     prefix = bytearray()
     calls: dict[int, dict] = {}
+    reasoning_parts: list[str] = []
     error = None
     returned_stream = False
     try:
@@ -358,6 +359,13 @@ async def select_tool_stream(response: StreamingResponse):
                 delta = choice.get("delta") or choice.get("message") or {}
                 if not isinstance(delta, dict):
                     continue
+                reasoning_content = delta.get("reasoning_content")
+                if reasoning_content is not None:
+                    if not isinstance(reasoning_content, str):
+                        error = {"code": "COACH_INVALID_TOOL_RESPONSE", "message": "invalid reasoning content"}
+                        break
+                    if reasoning_content:
+                        reasoning_parts.append(reasoning_content)
                 entries = delta.get("tool_calls") or []
                 if not isinstance(entries, list):
                     error = {"code": "COACH_INVALID_TOOL_RESPONSE", "message": "invalid tool calls"}
@@ -414,8 +422,11 @@ async def select_tool_stream(response: StreamingResponse):
         if buffered.strip():
             return JSONResponse({"error": {"code": "COACH_INVALID_TOOL_RESPONSE",
                                           "message": "incomplete upstream frame"}}, status_code=502)
-        return JSONResponse({"choices": [{"message": {"role": "assistant", "content": None,
-                              "tool_calls": [calls[index] for index in sorted(calls)]}}]})
+        message: dict = {"role": "assistant", "content": None,
+                         "tool_calls": [calls[index] for index in sorted(calls)]}
+        if reasoning_parts:
+            message["reasoning_content"] = "".join(reasoning_parts)
+        return JSONResponse({"choices": [{"message": message}]})
     finally:
         if not returned_stream and hasattr(iterator, "aclose"):
             await iterator.aclose()
@@ -423,17 +434,18 @@ async def select_tool_stream(response: StreamingResponse):
 
 async def run_tool_rounds(db, user, principal, messages: list[dict], request_id: str,
                           *, use_memory: bool, model: str, gateway, state: ToolState,
-                          assistant_id: int | None = None):
+                          assistant_id: int | None = None, options: dict | None = None):
     original_messages = [dict(message) for message in messages]
     messages = [dict(message) for message in messages]
     messages.insert(1, {"role": "system", "content": TOOL_PROMPT + (
         "" if use_memory else "本轮个人记忆关闭，禁止读取或保存个人记忆。"
     )})
+    request_options = dict(options or {})
     for round_index in range(MAX_TOOL_ROUNDS):
         response = await gateway(db, principal, {
             "messages": messages, "stream": True, "model": model,
             "tools": tool_schemas(use_memory), "tool_choice": "auto",
-            "parallel_tool_calls": False,
+            "parallel_tool_calls": False, **request_options,
         }, f"{request_id}:tools:{round_index}", allow_tools=True)
         if isinstance(response, StreamingResponse):
             response = await select_tool_stream(response)
@@ -491,8 +503,18 @@ async def run_tool_rounds(db, user, principal, messages: list[dict], request_id:
         if len(valid) != len(calls):
             state.events.append({"round": round_index, "code": "invalid_tool_calls"})
             break
-        messages.append({"role": "assistant", "content": message.get("content") if isinstance(message.get("content"), str) else None,
-                         "tool_calls": valid})
+        reasoning_content = message.get("reasoning_content")
+        if reasoning_content is not None and not isinstance(reasoning_content, str):
+            state.events.append({"round": round_index, "code": "invalid_tool_response"})
+            break
+        assistant_message = {
+            "role": "assistant",
+            "content": message.get("content") if isinstance(message.get("content"), str) else None,
+            "tool_calls": valid,
+        }
+        if reasoning_content is not None:
+            assistant_message["reasoning_content"] = reasoning_content
+        messages.append(assistant_message)
         for call in valid:
             started = time.monotonic()
             name = call["function"]["name"]

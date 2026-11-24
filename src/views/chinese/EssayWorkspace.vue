@@ -6,19 +6,20 @@ import { fetchEssayReview, submitEssayForReview } from '@/api/chinese'
 import EssayReview from '@/components/EssayReview.vue'
 import OcrInput from '@/components/OcrInput.vue'
 import { useMock } from '@/lib/mode'
-import { useCoachStore } from '@/stores/coach'
 import type { CompositionTopic, EssayReviewData } from '@/mock/types'
 import CompositionTopicCard from './CompositionTopicCard.vue'
 import WritingHistory from './WritingHistory.vue'
 import WritingMasthead from './WritingMasthead.vue'
 import WritingMaterialPicker from './WritingMaterialPicker.vue'
 import { appendRecognizedText, useWritingLeaveGuard, writingErrorText } from './writingDraft'
+import { askCoachEssay } from './wenshuCoach'
+import { takeHandoff } from './wenshuStore'
 
 const route = useRoute()
-const coach = useCoachStore()
 const history = computed(() => route.query.tab === 'history')
 const topic = ref<CompositionTopic | null>(null)
 const topicText = ref('')
+const presetTopicText = ref('')
 const draftVersion = ref(0)
 let topicRevision = 0
 const title = ref('')
@@ -39,8 +40,7 @@ function appendOcr(recognized: string) {
 }
 
 function askCoach() {
-  const content = `作文题目与要求：${topicText.value.slice(0, 1000) || '未填写'}\n习作草稿：${text.value.slice(0, 900)}`
-  void coach.openWithContext({ subject: 'chinese', title: title.value.trim().slice(0, 80) || '作文构思与修改', source: route.fullPath, content }, `请结合题目帮我检查构思，先给一个可以自己修改的方向。\n\n${content}`)
+  askCoachEssay(topicText.value, text.value, route.fullPath)
 }
 
 function invalidateTopic(initial = false) {
@@ -52,7 +52,14 @@ function invalidateTopic(initial = false) {
 }
 
 onMounted(async () => {
-  if (!useMock) return
+  const handoff = takeHandoff('essay')
+  if (handoff) {
+    title.value = handoff.title ?? ''
+    text.value = handoff.text
+    presetTopicText.value = handoff.topicText ?? ''
+    saved.value = snapshot()
+  }
+  if (!useMock || handoff) return
   const revision = topicRevision
   try {
     const example = await fetchEssayReview()
@@ -131,7 +138,7 @@ function startNewEssay() {
 
     <div v-show="!history" class="space-y-4">
       <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(15rem,0.38fr)]">
-        <CompositionTopicCard v-model="topic" v-model:topic-text="topicText" class="xl:col-start-2 xl:row-start-1" :disabled="reviewing || history" @changed="invalidateTopic" />
+        <CompositionTopicCard v-model="topic" v-model:topic-text="topicText" class="xl:col-start-2 xl:row-start-1" :preset-topic="presetTopicText" :disabled="reviewing || history" @changed="invalidateTopic" />
         <section class="card paper-workspace min-w-0 space-y-4 p-4 sm:p-6 xl:col-start-1 xl:row-start-1" aria-label="编辑习作">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="font-display text-xl font-medium text-ink">习作草稿</h2>

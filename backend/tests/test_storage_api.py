@@ -3,11 +3,11 @@ import shutil
 from pathlib import Path
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
-from app.ai.config import ai_settings
 from app.core.config import settings
 from app.db.engine import SessionLocal
+from app.models.ai import AiModel
 from app.models.asset_blob import AssetBlob
 from app.models.user import User
 from app.models.writing import WritingMaterial, WritingVersion, WritingWork
@@ -137,10 +137,20 @@ def test_single_file_limit_follows_plan(client, storage_dir: Path, monkeypatch: 
     assert allowed.status_code == 201
 
 
-def test_plans_public_and_gate_filtered(client, monkeypatch: pytest.MonkeyPatch):
-    ai = ai_settings()
-    monkeypatch.setattr(ai, "models", "gpt-4o-mini,o3-pro")
-    monkeypatch.setattr(ai, "model_plan_gate", '{"o3-pro":"premium"}')
+def test_plans_public_and_gate_filtered(client):
+    async def seed() -> None:
+        async with SessionLocal() as db:
+            await db.execute(update(AiModel).values(enabled=False))
+            db.add_all(
+                [
+                    AiModel(name="gpt-4o-mini", rate=1, enabled=True),
+                    AiModel(name="o3-pro", rate=1, min_plan="premium", enabled=True),
+                    AiModel(name="gpt-disabled", rate=1, enabled=False),
+                ]
+            )
+            await db.commit()
+
+    asyncio.run(seed())
 
     response = client.get("/api/v1/account/plans")
     assert response.status_code == 200
@@ -159,3 +169,4 @@ def test_plans_public_and_gate_filtered(client, monkeypatch: pytest.MonkeyPatch)
     assert plans["free"]["maxUploadMb"] == 10
     assert plans["free"]["rateMultiplier"] == 1
     assert plans["free"]["models"] == ["gpt-4o-mini"]
+    assert "gpt-disabled" not in plans["free"]["models"]

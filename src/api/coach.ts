@@ -5,6 +5,7 @@ import { createAbortError, readSseStream } from '../lib/sse'
 import { compileMathExpression } from '@/lib/math-expression'
 import type {
   CoachArtifact,
+  CoachModelsResponse,
   CoachRole,
   CoachSessionDetail,
   CoachSessionStreamOptions,
@@ -14,7 +15,12 @@ import type {
 } from '../types/coach'
 
 const CHAT_COMPLETIONS_PATH = '/api/v1/ai/chat/completions'
+const MODELS_PATH = '/api/v1/ai/models'
 const COACH_PATH = '/api/v1/coach'
+
+export function fetchCoachModels(): Promise<CoachModelsResponse> {
+  return requestJson<CoachModelsResponse>(MODELS_PATH)
+}
 
 export async function streamCoachChat(options: CoachStreamOptions): Promise<void> {
   if (useMock) {
@@ -195,14 +201,20 @@ function extractMeta(frame: StreamFrame, headerRequestId: string | undefined): C
   }
 }
 
-async function streamLiveChat({ messages, signal, onDelta, onArtifact }: CoachStreamOptions): Promise<void> {
+async function streamLiveChat({ messages, model, reasoningEnabled, reasoningEffort, signal, onDelta, onArtifact }: CoachStreamOptions): Promise<void> {
   let response: Response
   try {
     response = await fetch(CHAT_COMPLETIONS_PATH, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages, stream: true }),
+      body: JSON.stringify({
+        messages,
+        stream: true,
+        ...(model ? { model } : {}),
+        ...(reasoningEnabled !== undefined ? { reasoningEnabled } : {}),
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+      }),
       signal,
     })
   } catch (err) {
@@ -249,14 +261,37 @@ async function streamLiveChat({ messages, signal, onDelta, onArtifact }: CoachSt
 }
 
 export async function streamCoachSessionChat(options: CoachSessionStreamOptions): Promise<void> {
-  const { sessionId, content, contextRef, pageContext, useMemory, signal, onDelta, onMeta, onArtifact } = options
+  const {
+    sessionId,
+    content,
+    contextRef,
+    pageContext,
+    useMemory,
+    model,
+    reasoningEnabled,
+    reasoningEffort,
+    libraryItemIds,
+    signal,
+    onDelta,
+    onMeta,
+    onArtifact,
+  } = options
   let response: Response
   try {
     response = await fetch(`${COACH_PATH}/sessions/${sessionId}/chat`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content, contextRef, pageContext, useMemory }),
+      body: JSON.stringify({
+        content,
+        contextRef,
+        pageContext,
+        useMemory,
+        ...(model ? { model } : {}),
+        ...(reasoningEnabled !== undefined ? { reasoningEnabled } : {}),
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+        ...(libraryItemIds && libraryItemIds.length > 0 ? { libraryItemIds } : {}),
+      }),
       signal,
     })
   } catch (err) {

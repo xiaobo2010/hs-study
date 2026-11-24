@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from sqlalchemy import select, text
+from sqlalchemy import or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.memory_config import memory_settings
@@ -14,6 +14,25 @@ _logger = logging.getLogger(__name__)
 SUBJECTS = {"chinese", "math", "english"}
 MIN_DENSE_SCORE = 0.35
 _provider_client = MemoryProviderClient
+
+
+async def _has_other_model_chunks(db: AsyncSession, model: str, subject: str | None = None) -> bool:
+    stmt = (
+        select(ReferenceChunk.id)
+        .join(ReferenceDocument, ReferenceChunk.document_id == ReferenceDocument.id)
+        .where(
+            ReferenceDocument.status == "active",
+            ReferenceChunk.embedding.isnot(None),
+            or_(
+                ReferenceDocument.embedding_model != model,
+                ReferenceChunk.embedding_model != model,
+            ),
+        )
+        .limit(1)
+    )
+    if subject:
+        stmt = stmt.where(ReferenceDocument.subject == subject)
+    return (await db.execute(stmt)).first() is not None
 
 
 async def search_references(db: AsyncSession, query: str, subject: str | None = None, top_k: int = 3):
@@ -34,7 +53,13 @@ async def search_references(db: AsyncSession, query: str, subject: str | None = 
     if subject:
         stmt = stmt.where(ReferenceDocument.subject == subject)
     if not (await db.execute(stmt.limit(1))).first():
-        return {"results": [], "degraded": False}
+        if await _has_other_model_chunks(db, model, subject):
+            return {
+                "results": [],
+                "degraded": True,
+                "degraded_reason": "embedding_model_mismatch",
+            }
+        return {"results": [], "degraded": False, "degraded_reason": None}
     client = _provider_client()
     vector = (await client.embed_texts([query]))[0]
     if db.bind.dialect.name == "postgresql":
@@ -74,7 +99,11 @@ async def search_references(db: AsyncSession, query: str, subject: str | None = 
                         "snippet": chunk.content, "denseScore": score, "rerankScore": rerank_score,
                          "reviewStatus": document.review_status,
                         "model": model})
-    return {"results": results, "degraded": degraded}
+    return {
+        "results": results,
+        "degraded": degraded,
+        "degraded_reason": "rerank_unavailable" if degraded else None,
+    }
 
 
 async def reference_context(db: AsyncSession, query: str, subject: str | None = None) -> str | None:

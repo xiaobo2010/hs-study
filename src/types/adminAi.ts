@@ -1,5 +1,5 @@
 export type AdminAiPlanGate = 'free' | 'premium' | 'owner'
-export type AdminAiModelCapability = 'text' | 'vision' | 'reasoning'
+export type AdminAiModelCapability = 'text' | 'vision' | 'reasoning' | 'thinking_toggle'
 export type AdminAiModelBindingStatus = 'bound' | 'pending'
 
 export interface AdminAiUsage {

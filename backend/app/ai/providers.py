@@ -26,6 +26,8 @@ _ERROR_MESSAGES = {
     "AI_UPSTREAM_REJECTED": "upstream rejected the request",
     "AI_UPSTREAM_ERROR": "upstream error",
     "AI_NO_PROVIDER": "no upstream configured",
+    "AI_NO_MODEL_CONFIGURED": "no enabled AI model is configured",
+    "AI_MODEL_REQUIRED": "model is required",
     "AI_MODEL_NOT_BOUND": "model is not bound to an enabled upstream",
     "AI_REASONING_UNSUPPORTED": "model does not support the requested reasoning effort",
 }
@@ -94,7 +96,7 @@ def _translate_exception(exc: Exception) -> UpstreamError:
 
 def _env_candidate() -> ProviderCandidate | None:
     settings = ai_settings()
-    if not settings.upstream_api_key:
+    if not settings.upstream_api_key or not settings.upstream_base_url.strip():
         return None
     return ProviderCandidate(
         id=None,
@@ -119,6 +121,8 @@ async def _resolve_model_route(model: str) -> ModelRoute:
     Unbound legacy rows keep working only for the historical single-upstream/env setup.
     """
     async with SessionLocal() as db:
+        if not model:
+            raise UpstreamError("AI_MODEL_REQUIRED", 400)
         row = await db.scalar(select(AiModel).where(AiModel.name == model))
         total = int(await db.scalar(select(func.count()).select_from(AiProvider)) or 0)
         enabled_rows = (
@@ -195,26 +199,56 @@ def _requested_reasoning_effort(payload: dict[str, Any]) -> str | None:
     return None
 
 
+def _requested_reasoning_enabled(payload: dict[str, Any]) -> bool | None:
+    value = payload.get("reasoningEnabled")
+    if isinstance(value, bool):
+        return value
+    reasoning = payload.get("reasoning")
+    if isinstance(reasoning, dict) and isinstance(reasoning.get("enabled"), bool):
+        return reasoning["enabled"]
+    return None
+
+
+def _apply_thinking_toggle(body: dict[str, Any], route: ModelRoute, enabled: bool | None) -> None:
+    if "thinking_toggle" not in route.capabilities or enabled is None:
+        return
+    body["thinking"] = {"type": "enabled" if enabled else "disabled"}
+
+
 def _apply_route(payload: dict[str, Any], route: ModelRoute) -> dict[str, Any]:
     body = dict(payload)
     body.pop("reasoningEffort", None)
+    body.pop("reasoningEnabled", None)
     requested = _requested_reasoning_effort(payload)
+    enabled = _requested_reasoning_enabled(payload)
     supports_reasoning = "reasoning" in route.capabilities
+    has_thinking_toggle = "thinking_toggle" in route.capabilities
+    if enabled is True and not has_thinking_toggle:
+        raise UpstreamError("AI_REASONING_UNSUPPORTED", 400)
+    if enabled is False and has_thinking_toggle and requested is not None:
+        raise UpstreamError("AI_REASONING_UNSUPPORTED", 400)
     if requested is not None:
         if not supports_reasoning:
             raise UpstreamError("AI_REASONING_UNSUPPORTED", 400)
         if requested not in route.reasoning_efforts:
             raise UpstreamError("AI_REASONING_UNSUPPORTED", 400)
         body["reasoning_effort"] = requested
+    elif enabled is True:
+        if route.default_reasoning_effort:
+            body["reasoning_effort"] = route.default_reasoning_effort
+    elif enabled is False and has_thinking_toggle:
+        pass
     elif supports_reasoning and route.default_reasoning_effort:
         body["reasoning_effort"] = route.default_reasoning_effort
     if isinstance(body.get("reasoning"), dict):
         reasoning = dict(body["reasoning"])
         reasoning.pop("effort", None)
+        reasoning.pop("enabled", None)
         if reasoning:
             body["reasoning"] = reasoning
         else:
             body.pop("reasoning", None)
+    _apply_thinking_toggle(body, route, enabled)
     body["model"] = route.upstream_model
     return body
 
@@ -245,7 +279,8 @@ async def upstream_configured() -> bool:
         )
     if total:
         return any(_candidate_from_row(row) is not None for row in rows)
-    return bool(ai_settings().upstream_api_key)
+    settings = ai_settings()
+    return bool(settings.upstream_api_key and settings.upstream_base_url.strip())
 
 
 async def provider_counts() -> tuple[int, int]:
@@ -257,7 +292,7 @@ async def provider_counts() -> tuple[int, int]:
             )
             or 0
         )
-        if total == 0 and ai_settings().upstream_api_key:
+        if total == 0 and ai_settings().upstream_api_key and ai_settings().upstream_base_url.strip():
             enabled = 1
         return total, enabled
 
@@ -285,7 +320,7 @@ async def _record(
 
 
 async def chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
-    route = await _resolve_model_route(str(payload.get("model") or ai_settings().default_model))
+    route = await _resolve_model_route(str(payload.get("model") or "").strip())
     body = _apply_route(payload, route)
     last_error: UpstreamError | None = None
     for candidate in route.candidates:
@@ -313,7 +348,7 @@ async def chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
 async def chat_completion_stream(
     payload: dict[str, Any], meta: dict[str, Any]
 ) -> AsyncGenerator[bytes, None]:
-    route = await _resolve_model_route(str(payload.get("model") or ai_settings().default_model))
+    route = await _resolve_model_route(str(payload.get("model") or "").strip())
     body = _apply_route(payload, route)
     body["stream"] = True
     options = dict(body.get("stream_options") or {})
@@ -464,7 +499,7 @@ def _normalize_field_name(value: str) -> str:
 
 
 def _discovery_capabilities(entry: dict[str, Any]) -> list[str]:
-    allowed = ("text", "vision", "reasoning")
+    allowed = ("text", "vision", "reasoning", "thinking_toggle")
     result: list[str] = []
     raw = entry.get("capabilities")
     if isinstance(raw, list):

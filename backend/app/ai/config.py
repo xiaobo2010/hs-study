@@ -7,11 +7,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class AiSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AI_", env_file=".env", extra="ignore")
 
-    upstream_base_url: str = "https://api.openai.com/v1"
+    upstream_base_url: str = ""
     upstream_api_key: str = ""
     master_key: str = ""
-    default_model: str = "gpt-4o-mini"
-    models: str = "gpt-4o-mini"
+    default_model: str = ""
+    models: str = ""
     model_rates: str = "{}"
     request_timeout_s: float = 120.0
     max_concurrency: int = 8

@@ -100,8 +100,11 @@ async def chat_completions(
 
 
 async def _require_plan_for_model(db: AsyncSession, model: object, plan: str) -> None:
-    settings = ai_settings()
-    requested = model if isinstance(model, str) and model else settings.default_model
+    requested = model.strip() if isinstance(model, str) and model.strip() else None
+    if requested is None:
+        requested = await registry.resolve_default_model(db, plan=plan)
+        if not requested:
+            raise HTTPException(status_code=503, detail="AI_NO_MODEL_CONFIGURED")
     required = await registry.model_min_plan(db, requested)
     if required is None:
         return
@@ -114,9 +117,10 @@ async def list_models(
     principal: Principal = Depends(get_principal), db: AsyncSession = Depends(get_db)
 ):
     rows = await registry.enabled_models(db)
+    default = await registry.resolve_default_model(db, plan=principal.plan)
     return {
         "models": [row.name for row in rows],
-        "default": ai_settings().default_model,
+        "default": default,
         "modelGate": {row.name: row.min_plan for row in rows if row.min_plan is not None},
         "modelInfo": {
             row.name: {
@@ -126,6 +130,7 @@ async def list_models(
                 "capabilities": list(getattr(row, "capabilities", None) or []),
                 "reasoningEfforts": list(getattr(row, "reasoning_efforts", None) or []),
                 "defaultReasoningEffort": getattr(row, "default_reasoning_effort", None),
+                "thinkingToggle": "thinking_toggle" in set(getattr(row, "capabilities", None) or []),
             }
             for row in rows
         },
@@ -138,7 +143,7 @@ async def pricing(principal: Principal = Depends(get_principal), db: AsyncSessio
     rows = await registry.enabled_models(db)
     return {
         "unit": "1 AF = ceil(total_tokens/1000 × rate)",
-        "defaultModel": settings.default_model,
+        "defaultModel": await registry.resolve_default_model(db, plan=principal.plan),
         "models": {row.name: float(row.rate) for row in rows},
         "ocrFixedAf": settings.af_ocr_fixed,
         "modelGate": {row.name: row.min_plan for row in rows if row.min_plan is not None},

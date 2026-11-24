@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.schemas.common import APIModel
 
@@ -27,6 +27,38 @@ class CoachChatIn(APIModel):
     context_ref: CoachContextRefIn | None = None
     page_context: CoachPageContextIn | None = None
     use_memory: bool = True
+    model: str | None = Field(default=None, max_length=128)
+    reasoning_enabled: bool | None = None
+    reasoning_effort: str | None = Field(default=None, max_length=32)
+    library_item_ids: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("model")
+    @classmethod
+    def normalize_model(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip()
+        return text or None
+
+    @field_validator("reasoning_effort")
+    @classmethod
+    def normalize_effort(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip()
+        return text or None
+
+    @field_validator("library_item_ids")
+    @classmethod
+    def normalize_library_ids(cls, value: list[str]) -> list[str]:
+        result: list[str] = []
+        for item in value:
+            text = item.strip()
+            if not text:
+                raise ValueError("library item id must not be empty")
+            if text not in result:
+                result.append(text)
+        return result
 
 
 class CoachMessageSeedIn(APIModel):

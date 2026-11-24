@@ -13,7 +13,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import gateway, registry
-from app.ai.config import ai_settings
 from app.ai.gateway import Principal
 from app.ai.quota import PLAN_RANK
 from app.ai.usage import answer_text
@@ -279,7 +278,11 @@ async def ask_courseware(
         if cached is not None:
             return JSONResponse(content=cached)
 
-    model = ai_settings().default_model
+    model = await registry.resolve_default_model(db, plan=user.plan)
+    if not model:
+        return _error_response(
+            "AI_MODEL_UNAVAILABLE", "no enabled AI model is available for this plan", 503
+        )
     if not await registry.model_allowed(db, model):
         return _error_response("AI_MODEL_NOT_ALLOWED", "model is not in the allowlist", 400)
     required_plan = await registry.model_min_plan(db, model)

@@ -15,8 +15,9 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.gateway import DONE_FRAME, Principal, handle_chat, sse_data_frame
-from app.ai.config import ai_settings
 from app.ai.memory_config import memory_settings
+from app.ai import registry
+from app.ai.quota import PLAN_RANK
 from app.core.deps import CurrentUser, apply_user_scope, get_current_user
 from app.db.engine import get_db
 from app.models import CoachMessage, CoachSession, ContentItem, MemoryItem, VocabState, Word
@@ -33,6 +34,7 @@ from app.schemas.coach import (
 from app.services.memory_retrieval import search_memory_context
 from app.models.reference import ReferenceDocument
 from app.services.coach_context_cache import context_key, get_context_cache
+from app.services.coach_references import build_library_context
 from app.services.coach_tools import ToolState, run_tool_rounds
 
 _logger = logging.getLogger(__name__)
@@ -100,6 +102,56 @@ async def _context_revision(db, user_id: int, session_id: int, use_memory: bool)
 
 def _clip(text: str, limit: int = COACH_CHAR_LIMIT) -> str:
     return text if len(text) <= limit else text[:limit]
+
+
+async def _resolve_chat_controls(
+    db: AsyncSession, user: CurrentUser, payload: CoachChatIn
+) -> tuple[str, dict]:
+    model = payload.model
+    if not model:
+        capability = None
+        if payload.reasoning_enabled is True:
+            capability = "thinking_toggle"
+        elif payload.reasoning_effort is not None:
+            capability = "reasoning"
+        model = await registry.resolve_default_model(db, plan=user.plan, capability=capability)
+    if not model or not await registry.model_allowed(db, model):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="coach_model_unavailable",
+        )
+    required = await registry.model_min_plan(db, model)
+    if required is not None and PLAN_RANK.get(user.plan, 0) < PLAN_RANK.get(required, 0):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="plan_required")
+    if payload.reasoning_enabled is not None or payload.reasoning_effort is not None:
+        row = await registry.get_model(db, model) if await registry.model_count(db) else None
+        capabilities = set(row.capabilities or []) if row is not None else set()
+        efforts = list(row.reasoning_efforts or []) if row is not None else []
+        has_toggle = "thinking_toggle" in capabilities
+        if payload.reasoning_enabled is False and has_toggle and payload.reasoning_effort is not None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="coach_reasoning_conflict",
+            )
+        if payload.reasoning_enabled is True and not has_toggle:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="coach_reasoning_unsupported",
+            )
+        if payload.reasoning_effort is not None and (
+            "reasoning" not in capabilities
+            or payload.reasoning_effort not in efforts
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="coach_reasoning_unsupported",
+            )
+    options: dict = {}
+    if payload.reasoning_enabled is not None:
+        options["reasoningEnabled"] = payload.reasoning_enabled
+    if payload.reasoning_effort is not None:
+        options["reasoningEffort"] = payload.reasoning_effort
+    return model, options
 
 
 async def _load_session(db: AsyncSession, user: CurrentUser, session_id: int) -> CoachSession:
@@ -585,6 +637,8 @@ async def chat(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="coach_session_full"
         )
+    model, reasoning_options = await _resolve_chat_controls(db, user, payload)
+    library_context = await build_library_context(db, user, payload.library_item_ids)
     context_block = await _build_context_block(db, user, payload)
 
     user_message: CoachMessage | None = None
@@ -636,9 +690,15 @@ async def chat(
             .limit(COACH_HISTORY_LIMIT)
         )
     ).scalars().all()
-    model = ai_settings().default_model
     revision = await _context_revision(db, user.id, session.id, payload.use_memory)
-    revision.update({"system": COACH_SYSTEM_PROMPT, "context": context_block, "query": query_text})
+    revision.update({
+        "system": COACH_SYSTEM_PROMPT,
+        "context": context_block,
+        "query": query_text,
+        "model": model,
+        "reasoning": reasoning_options,
+        "library": library_context.revision,
+    })
     key = context_key(user.id, session.id, model, revision)
     cache = get_context_cache()
     cached = await cache.get(key)
@@ -647,6 +707,8 @@ async def chat(
         prefix = [{"role": "system", "content": COACH_SYSTEM_PROMPT}]
         if context_block is not None:
             prefix.append({"role": "user", "content": context_block})
+        if library_context.block is not None:
+            prefix.append({"role": "user", "content": library_context.block})
         memory_block, memory_used, memory_count = None, False, 0
         if payload.use_memory and query_text.strip():
             memory_block, memory_used, memory_count = await _memory_context_block(db, user, query_text)
@@ -681,6 +743,7 @@ async def chat(
         messages, tool_response = await run_tool_rounds(
             db, user, principal, messages, request_id, use_memory=payload.use_memory,
             model=model, gateway=handle_chat, state=tool_state, assistant_id=assistant_id,
+            options=reasoning_options,
         )
     except asyncio.CancelledError:
         with anyio.CancelScope(shield=True):
@@ -702,7 +765,8 @@ async def chat(
     await db.refresh(assistant)
 
     response = tool_response or await handle_chat(
-        db, principal, {"messages": messages, "stream": True, "model": model},
+        db, principal,
+        {"messages": messages, "stream": True, "model": model, **reasoning_options},
         request_id, allow_tools=True,
     )
     if not isinstance(response, StreamingResponse) and response.status_code == 200:
@@ -772,9 +836,18 @@ async def chat(
                         db, session.id, assistant.id, bytes(raw), aborted, request_id
                     )
                     next_revision = await _context_revision(db, user.id, session.id, payload.use_memory)
-                    if all(next_revision[name] == revision[name] for name in ("memories", "references")):
-                        next_revision.update({"system": COACH_SYSTEM_PROMPT, "context": context_block,
-                                              "query": query_text})
+                    if all(
+                        next_revision[name] == revision[name]
+                        for name in ("memories", "references")
+                    ) and library_context.revision == revision["library"]:
+                        next_revision.update({
+                            "system": COACH_SYSTEM_PROMPT,
+                            "context": context_block,
+                            "query": query_text,
+                            "model": model,
+                            "reasoning": reasoning_options,
+                            "library": library_context.revision,
+                        })
                         await cache.put(context_key(user.id, session.id, model, next_revision), cached)
                 except Exception:
                     _logger.warning("coach assistant persist failed", exc_info=True)
