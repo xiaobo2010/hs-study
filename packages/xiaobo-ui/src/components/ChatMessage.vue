@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import MessageAnchor from './MessageAnchor.vue'
-import { renderChatMarkdown } from '../lib/markdown'
+import { createThrottledRunner, renderChatBody } from '../lib/chat-render'
 import type { ChatRole, ChatStatus, MessageAnchorItem } from '../lib/ui'
 
 const props = withDefaults(
@@ -26,15 +26,30 @@ const avatar = computed(
 const badge = computed(() => props.showAiBadge ?? props.role === 'assistant')
 
 // 受限 Markdown 渲染：全文先 escape，无 HTML 直通、无链接可点化（见 lib/markdown.ts）
-const renderedText = computed(() => {
-  if (props.text === '') return ''
-  let html = renderChatMarkdown(props.text)
-  if (props.status === 'streaming') {
-    const caret = '<span class="stream-caret" aria-hidden="true"></span>'
-    html = html.endsWith('</p>') ? `${html.slice(0, -4)}${caret}</p>` : html + caret
-  }
-  return html
+const renderedText = ref(
+  props.role === 'user' ? '' : renderChatBody(props.text, props.status === 'streaming'),
+)
+
+const renderer = createThrottledRunner(() => {
+  renderedText.value = renderChatBody(props.text, props.status === 'streaming')
 })
+
+watch(
+  () => [props.text, props.status, props.role] as const,
+  () => {
+    if (props.role === 'user') {
+      renderer.cancel()
+      return
+    }
+    if (props.status !== 'streaming') {
+      renderer.flush()
+      return
+    }
+    renderer.schedule()
+  },
+)
+
+onBeforeUnmount(() => renderer.cancel())
 </script>
 
 <template>

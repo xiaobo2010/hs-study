@@ -7,6 +7,7 @@ import { saveWritingPractice } from '@/api/writingPractice'
 import { useAuthStore } from '@/stores/auth'
 import { formatClock, shortRequestId } from './context'
 import CoachArtifactView from './CoachArtifact.vue'
+import { anchorScrollTop, resolveScrollIntent } from './scroll-follow'
 
 const props = defineProps<{
   conversationId: string | null
@@ -20,6 +21,7 @@ const emit = defineEmits<{
 const WINDOW = 30
 const visibleCount = ref(WINDOW)
 const scrollRef = ref<HTMLElement | null>(null)
+const contentRef = ref<HTMLElement | null>(null)
 const atBottom = ref(true)
 const copiedId = ref<string | null>(null)
 const copyFailedId = ref<string | null>(null)
@@ -31,21 +33,60 @@ const saveErrors = ref<Record<string, string>>({})
 const isChinese = computed(() => coach.conversations.find((item) => item.id === props.conversationId)?.context?.subject === 'chinese')
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
+let followFrame: number | null = null
+let resizeObserver: ResizeObserver | null = null
+let lastFollowTop = 0
 
-const visible = () => props.messages.slice(-visibleCount.value)
-const hasEarlier = () => props.messages.length > visibleCount.value
+const visible = computed(() => props.messages.slice(-visibleCount.value))
+const hasEarlier = computed(() => props.messages.length > visibleCount.value)
+
+function scheduleFrame(cb: () => void): number {
+  if (typeof requestAnimationFrame === 'function') return requestAnimationFrame(cb)
+  return setTimeout(cb, 16) as unknown as number
+}
+
+function cancelFrame(id: number) {
+  if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id)
+  else clearTimeout(id)
+}
+
+function flushFollow() {
+  followFrame = null
+  if (disposed || !atBottom.value) return
+  const el = scrollRef.value
+  if (!el) return
+  el.scrollTop = el.scrollHeight
+  lastFollowTop = el.scrollTop
+}
+
+function scheduleFollow() {
+  if (disposed || followFrame !== null) return
+  followFrame = scheduleFrame(flushFollow)
+}
 
 function scrollToBottom(behavior: ScrollBehavior = 'auto') {
   const el = scrollRef.value
   if (!el) return
   el.scrollTo({ top: el.scrollHeight, behavior })
-  atBottom.value = true
+  if (behavior === 'auto') {
+    atBottom.value = true
+    lastFollowTop = el.scrollTop
+  }
 }
 
 function onScroll() {
   const el = scrollRef.value
   if (!el) return
-  atBottom.value = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+  const intent = resolveScrollIntent({
+    scrollHeight: el.scrollHeight,
+    scrollTop: el.scrollTop,
+    clientHeight: el.clientHeight,
+    lastFollowTop,
+    atBottom: atBottom.value,
+  })
+  atBottom.value = intent.atBottom
+  lastFollowTop = intent.lastFollowTop
+  if (intent.follow) scheduleFollow()
 }
 
 async function loadEarlier() {
@@ -55,7 +96,9 @@ async function loadEarlier() {
   const prevHeight = el.scrollHeight
   visibleCount.value += WINDOW
   await nextTick()
-  el.scrollTop = el.scrollHeight - prevHeight + prevTop
+  if (disposed) return
+  el.scrollTop = anchorScrollTop(prevHeight, el.scrollHeight, prevTop)
+  atBottom.value = false
 }
 
 async function copyMessage(m: CoachMessage) {
@@ -118,14 +161,24 @@ async function savePractice(message: CoachMessage) {
   }
 }
 
-onMounted(async () => {
-  await nextTick()
-  scrollToBottom('auto')
+onMounted(() => {
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      if (atBottom.value) scheduleFollow()
+    })
+    if (contentRef.value) resizeObserver.observe(contentRef.value)
+    if (scrollRef.value) resizeObserver.observe(scrollRef.value)
+  }
+  nextTick(() => scrollToBottom('auto'))
 })
 
 onBeforeUnmount(() => {
   disposed = true
   if (copiedTimer) clearTimeout(copiedTimer)
+  if (followFrame !== null) cancelFrame(followFrame)
+  followFrame = null
+  resizeObserver?.disconnect()
+  resizeObserver = null
 })
 
 watch(
@@ -136,125 +189,132 @@ watch(
     visibleCount.value = WINDOW
     atBottom.value = true
     await nextTick()
+    if (disposed) return
     scrollToBottom('auto')
   },
 )
 
 watch(
   () => props.messages.length,
-  async (len, old) => {
+  (len, old) => {
     const added = props.messages.slice(old)
     if (added.some((m) => m.role === 'user')) atBottom.value = true
-    if (atBottom.value) {
-      await nextTick()
-      scrollToBottom('auto')
-    }
-  },
-)
-
-watch(
-  () => [props.messages[props.messages.length - 1]?.content, props.messages[props.messages.length - 1]?.artifacts?.length],
-  async () => {
-    if (!atBottom.value) return
-    await nextTick()
-    scrollToBottom('auto')
+    if (atBottom.value) scheduleFollow()
   },
 )
 </script>
 
 <template>
-  <div
-    ref="scrollRef"
-    role="log"
-    aria-label="教练对话"
-    aria-live="off"
-    class="h-full min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain px-1 pb-4 md:px-2"
-    @scroll.passive="onScroll"
-  >
-    <div v-if="hasEarlier()" class="flex justify-center py-2">
-      <button class="btn-ghost h-9 text-xs" @click="loadEarlier">
-        加载更早的 {{ Math.min(WINDOW, messages.length - visibleCount) }} 条
-      </button>
-    </div>
+  <div class="flex h-full min-h-0 flex-col">
+    <div
+      ref="scrollRef"
+      role="log"
+      aria-label="教练对话"
+      aria-live="off"
+      class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-1 pb-4 md:px-2"
+      @scroll.passive="onScroll"
+    >
+      <div v-if="hasEarlier" class="flex justify-center py-2">
+        <button class="btn-ghost h-9 text-xs" @click="loadEarlier">
+          加载更早的 {{ Math.min(WINDOW, messages.length - visibleCount) }} 条
+        </button>
+      </div>
 
-    <div class="space-y-5">
-      <template v-for="m in visible()" :key="m.id">
-        <TypingIndicator v-if="m.status === 'pending'" label="教练正在思考" />
+      <div ref="contentRef" class="space-y-5">
+        <template v-for="m in visible" :key="m.id">
+          <TypingIndicator v-if="m.status === 'pending'" label="教练正在思考" />
+          <ChatMessage
+            v-else
+            :role="m.role"
+            :text="m.content"
+            :status="m.status"
+            :error-code="m.errorCode"
+            :time="formatClock(m.createdAt)"
+          >
+            <template v-for="(artifact, index) in m.artifacts" :key="index">
+              <section
+                v-if="m.status === 'streaming'"
+                class="my-3 min-w-0 overflow-hidden rounded-xl border border-line bg-paper/70"
+                :aria-label="artifact.title || (artifact.type === 'plot' ? '函数图像' : '学习导图')"
+              >
+                <header class="flex flex-wrap items-center justify-between gap-1 border-b border-line/70 px-3 py-2">
+                  <h4 class="min-w-0 break-words text-xs font-semibold text-ink">{{ artifact.title || (artifact.type === 'plot' ? '函数图像' : '学习导图') }}</h4>
+                  <span class="shrink-0 text-2xs text-ink-faint">{{ artifact.type === 'plot' ? '本地交互图' : '结构图' }}</span>
+                </header>
+                <div class="flex items-center gap-2 px-3 py-3 text-2xs text-ink-faint">
+                  <span class="inline-block h-3 w-3 animate-pulse rounded-full bg-ink/10" aria-hidden="true"></span>
+                  {{ artifact.type === 'plot' ? '图像生成中…' : '导图生成中…' }}
+                </div>
+              </section>
+              <CoachArtifactView v-else :artifact="artifact" />
+            </template>
+            <template v-if="m.status === 'error' || m.status === 'aborted'" #actions>
+              <button
+                class="btn-ghost h-10 px-3 text-xs"
+                :aria-label="m.status === 'aborted' ? '重新生成这条回复' : '重试这条回复'"
+                @click="emit('retry', m.id)"
+              >
+                <RefreshCw class="h-3.5 w-3.5" />{{ m.status === 'aborted' ? '重新生成' : '重试' }}
+              </button>
+              <button
+                v-if="m.content"
+                class="btn-ghost h-10 px-3 text-xs"
+                aria-label="复制这条消息"
+                @click="copyMessage(m)"
+              >
+                <Copy class="h-3.5 w-3.5" />{{
+                  copiedId === m.id ? '已复制' : copyFailedId === m.id ? '复制失败' : '复制'
+                }}
+              </button>
+              <span
+                v-if="m.requestId"
+                class="self-center font-mono text-2xs text-ink-faint"
+                :title="shortRequestId(m.requestId)"
+              >#{{ shortRequestId(m.requestId) }}</span>
+            </template>
 
-        <ChatMessage
-          v-else
-          :role="m.role"
-          :text="m.content"
-          :status="m.status"
-          :error-code="m.errorCode"
-          :time="formatClock(m.createdAt)"
-        >
-          <CoachArtifactView v-for="(artifact, index) in m.artifacts" :key="index" :artifact="artifact" />
-          <template v-if="m.status === 'error' || m.status === 'aborted'" #actions>
-            <button
-              class="btn-ghost h-10 px-3 text-xs"
-              :aria-label="m.status === 'aborted' ? '重新生成这条回复' : '重试这条回复'"
-              @click="emit('retry', m.id)"
-            >
-              <RefreshCw class="h-3.5 w-3.5" />{{ m.status === 'aborted' ? '重新生成' : '重试' }}
-            </button>
-            <button
-              v-if="m.content"
-              class="btn-ghost h-10 px-3 text-xs"
-              aria-label="复制这条消息"
-              @click="copyMessage(m)"
-            >
-              <Copy class="h-3.5 w-3.5" />{{
-                copiedId === m.id ? '已复制' : copyFailedId === m.id ? '复制失败' : '复制'
-              }}
-            </button>
-            <span
-              v-if="m.requestId"
-              class="self-center font-mono text-2xs text-ink-faint"
-              :title="shortRequestId(m.requestId)"
-            >#{{ shortRequestId(m.requestId) }}</span>
-          </template>
-
-          <template v-else-if="m.content" #actions>
-            <span
-              v-if="m.memoryCount !== undefined && m.memoryCount > 0"
-              class="chip h-7 bg-brand/[0.06] text-brand"
-              title="本次回复检索了你的记忆库"
-            >已引用 {{ m.memoryCount }} 条记忆</span>
-            <button
-              class="btn-ghost h-10 px-3 text-xs"
-              :class="copyFailedId === m.id ? 'text-danger' : ''"
-              aria-label="复制这条消息"
-              @click="copyMessage(m)"
-            >
-              <Copy class="h-3.5 w-3.5" />{{
-                copiedId === m.id ? '已复制' : copyFailedId === m.id ? '复制失败' : '复制'
-              }}
-            </button>
-            <button
-              v-if="m.role === 'assistant' && m.status === 'done' && isChinese"
-              type="button"
-              class="btn-ghost h-10 px-3 text-xs"
-              :disabled="savingIds.has(m.id) || savedIds.has(m.id)"
-              @click="savePractice(m)"
-            ><BookmarkPlus class="h-3.5 w-3.5" />{{ savingIds.has(m.id) ? '保存中…' : savedIds.has(m.id) ? '已存到我的练习' : '存到我的练习' }}</button>
-            <RouterLink v-if="savedIds.has(m.id)" to="/library?tab=practice" class="btn-ghost h-10 px-3 text-xs">查看我的练习</RouterLink>
-            <span v-if="saveErrors[m.id]" class="w-full text-xs text-danger" role="alert">{{ saveErrors[m.id] }}</span>
-          </template>
-        </ChatMessage>
-      </template>
+            <template v-else-if="m.content" #actions>
+              <span
+                v-if="m.memoryCount !== undefined && m.memoryCount > 0"
+                class="chip h-7 bg-brand/[0.06] text-brand"
+                title="本次回复检索了你的记忆库"
+              >已引用 {{ m.memoryCount }} 条记忆</span>
+              <button
+                class="btn-ghost h-10 px-3 text-xs"
+                :class="copyFailedId === m.id ? 'text-danger' : ''"
+                aria-label="复制这条消息"
+                @click="copyMessage(m)"
+              >
+                <Copy class="h-3.5 w-3.5" />{{
+                  copiedId === m.id ? '已复制' : copyFailedId === m.id ? '复制失败' : '复制'
+                }}
+              </button>
+              <button
+                v-if="m.role === 'assistant' && m.status === 'done' && isChinese"
+                type="button"
+                class="btn-ghost h-10 px-3 text-xs"
+                :disabled="savingIds.has(m.id) || savedIds.has(m.id)"
+                @click="savePractice(m)"
+              ><BookmarkPlus class="h-3.5 w-3.5" />{{ savingIds.has(m.id) ? '保存中…' : savedIds.has(m.id) ? '已存到我的练习' : '存到我的练习' }}</button>
+              <RouterLink v-if="savedIds.has(m.id)" to="/library?tab=practice" class="btn-ghost h-10 px-3 text-xs">查看我的练习</RouterLink>
+              <span v-if="saveErrors[m.id]" class="w-full text-xs text-danger" role="alert">{{ saveErrors[m.id] }}</span>
+            </template>
+          </ChatMessage>
+        </template>
+      </div>
     </div>
 
     <Transition name="fade-slide">
-      <button
-        v-if="!atBottom"
-        class="sticky bottom-2 left-1/2 z-[1] -translate-x-1/2 rounded-full border border-line bg-surface px-4 text-xs font-medium text-ink-soft shadow-pop"
-        style="height: 2.75rem"
-        aria-label="回到最新消息"
-        @click="scrollToBottom('smooth')"
-      >
-        <span class="flex items-center gap-1.5"><ArrowDown class="h-3.5 w-3.5" />回到最新</span>
-      </button>
+      <div v-if="!atBottom" class="flex shrink-0 justify-center px-1 pb-2 pt-1">
+        <button
+          class="rounded-full border border-line bg-surface px-4 text-xs font-medium text-ink-soft shadow-pop"
+          style="height: 2.75rem"
+          aria-label="回到最新消息"
+          @click="scrollToBottom('smooth')"
+        >
+          <span class="flex items-center gap-1.5"><ArrowDown class="h-3.5 w-3.5" />回到最新</span>
+        </button>
+      </div>
     </Transition>
   </div>
 </template>

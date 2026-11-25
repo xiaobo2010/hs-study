@@ -60,6 +60,6 @@ onBeforeUnmount(() => { disposed = true })
       </div>
     </div>
     <OcrInput :disabled="disabled" :target-key="`${conversationId}:${sessionVersion}`" @recognized="recognized" />
-    <p v-if="!modelValue" class="mt-1 text-xs leading-5 text-ink-soft">识别文字确认后加入上方草稿。</p>
+    <p v-if="!modelValue" class="mt-1 text-xs leading-5 text-ink-soft">识别文字确认后加入草稿。</p>
   </section>
 </template>

@@ -43,10 +43,7 @@ function toOf(item: { path: string; query?: Record<string, string> }) {
                 @click="open = false"
               >
                 <component :is="item.icon" class="relative top-0.5 h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
-                <span class="min-w-0">
-                  <b class="block break-words text-sm font-medium leading-5">{{ item.title }}</b>
-                  <span class="block break-words text-[11px] leading-4 text-ink-faint">{{ item.desc }}</span>
-                </span>
+                <b class="min-w-0 break-words text-sm font-medium leading-5">{{ item.title }}</b>
               </RouterLink>
             </li>
           </ul>

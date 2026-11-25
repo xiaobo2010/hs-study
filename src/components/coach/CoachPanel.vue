@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { Brain, FileText, Paperclip, Send, Sparkles, X } from 'lucide-vue-next'
+import { Brain, Camera, FileText, Paperclip, Send, Sparkles, X } from 'lucide-vue-next'
 import { ChatInput, EmptyState, subjectNames, subjectSoft, subjectText } from 'xiaobo-ui'
 import { useCoachStore } from '@/stores/coach'
 import CoachMessageList from './CoachMessageList.vue'
@@ -33,6 +33,7 @@ const sendError = ref('')
 const creating = ref(false)
 const loadingHistory = ref(!demoMode && props.variant === 'page' && !store.sessionsLoaded)
 const sourcesOpen = ref(false)
+const imagesOpen = ref(false)
 const startersExpanded = ref(false)
 const isNarrow = ref(false)
 let narrowQuery: MediaQueryList | null = null
@@ -66,6 +67,7 @@ const context = computed(() => active.value?.context ?? null)
 const subject = computed(() => context.value?.subject ?? 'brand')
 const isEmpty = computed(() => messages.value.length === 0)
 const hasSources = computed(() => selectedRefs.value.length > 0)
+const colWidth = computed(() => (props.variant === 'page' ? 'max-w-5xl' : 'max-w-3xl'))
 const starters = computed(() => startersFor(subject.value))
 const visibleStarters = computed(() => {
   const all = starters.value
@@ -191,6 +193,7 @@ const onDictateTranscript = computed(() => {
 })
 
 function onOcrText(text: string, conversationId: string | null, version: number) {
+  imagesOpen.value = true
   if (disposed || inputStatus.value !== 'idle' || store.activeId !== conversationId || sessionVersion.value !== version) return
   currentDraft.value.review = text
 }
@@ -204,6 +207,7 @@ function insertOcr(conversationId: string | null, version: number) {
   }
   draft.value = combined
   currentDraft.value.review = ''
+  imagesOpen.value = false
   void nextTick(() => {
     if (!disposed && sessionVersion.value === version) inputRef.value?.focus()
   })
@@ -211,6 +215,10 @@ function insertOcr(conversationId: string | null, version: number) {
 
 function closeImages() {
   inputRef.value?.focus()
+}
+
+function toggleImages() {
+  imagesOpen.value = !imagesOpen.value
 }
 
 function onStop() {
@@ -261,12 +269,13 @@ defineExpose({ newConversation })
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col">
+  <div class="flex h-full min-h-0 flex-col" :class="variant === 'page' ? 'pb-[env(safe-area-inset-bottom)]' : ''">
     <span class="sr-only" aria-live="polite">{{ liveText }}</span>
 
     <div
       v-if="showImportBanner"
-      class="mx-auto mb-3 flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-2 rounded-xl border border-brand/25 bg-brand/[0.04] px-3.5 py-2.5 text-xs text-ink-soft"
+      class="mx-auto mb-3 flex w-full shrink-0 flex-wrap items-center gap-2 rounded-xl border border-brand/25 bg-brand/[0.04] px-3.5 py-2.5 text-xs text-ink-soft"
+      :class="colWidth"
     >
       <span>检测到本机有 {{ store.importOffer }} 个本地教练会话，是否导入到当前账号（跨设备可见）？</span>
       <span class="flex items-center gap-1.5">
@@ -278,7 +287,8 @@ defineExpose({ newConversation })
     </div>
     <div
       v-else-if="!demoMode && importDone !== null"
-      class="mx-auto mb-3 flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-xs text-ink-soft"
+      class="mx-auto mb-3 flex w-full shrink-0 flex-wrap items-center gap-2 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-xs text-ink-soft"
+      :class="colWidth"
     >
       <template v-if="importDone > 0">
         <span>已导入 {{ importDone }} 个本地会话。</span>
@@ -291,7 +301,8 @@ defineExpose({ newConversation })
 
     <div
       v-if="context"
-      class="mx-auto mb-3 flex w-full max-w-3xl shrink-0 items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5"
+      class="mx-auto mb-3 flex w-full shrink-0 items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5"
+      :class="colWidth"
     >
       <span class="chip shrink-0" :class="subjectSoft[subject]">
         <span :class="subjectText[subject]">{{ subjectNames[subject] }}</span>
@@ -302,7 +313,7 @@ defineExpose({ newConversation })
     </div>
 
     <div class="relative min-h-0 flex-1 overflow-hidden" :class="{ 'coach-empty-region': isEmpty }">
-      <div v-if="isEmpty" class="flex h-full overflow-y-auto">
+      <div v-if="isEmpty" class="flex h-full overflow-y-auto overscroll-contain">
         <div class="coach-empty-content mx-auto w-full max-w-3xl px-4 py-5 md:m-auto md:py-7">
           <EmptyState
             class="coach-empty-state"
@@ -334,7 +345,8 @@ defineExpose({ newConversation })
       <CoachMessageList
         v-else-if="!isEmpty"
         :key="active?.id ?? 'empty'"
-        class="mx-auto h-full max-w-3xl"
+        class="mx-auto h-full"
+        :class="colWidth"
         :conversation-id="active?.id ?? null"
         :messages="messages"
         @retry="onRetry"
@@ -343,18 +355,19 @@ defineExpose({ newConversation })
 
     <div
       v-if="followUps.length"
-      class="mx-auto mt-3 flex w-full max-w-3xl shrink-0 flex-wrap items-center gap-2 px-1 [@media(max-width:767px)_(max-height:640px)]:hidden"
+      class="mx-auto mt-3 flex w-full shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain px-1 [scrollbar-width:none] md:flex-wrap [&::-webkit-scrollbar]:hidden [@media(max-width:767px)_and_(max-height:640px)]:hidden"
+      :class="colWidth"
     >
-      <span class="text-2xs text-ink-faint">接下来</span>
+      <span class="shrink-0 text-2xs text-ink-faint">接下来</span>
       <button
         v-for="f in followUps"
         :key="f"
-        class="min-h-10 rounded-full border border-line bg-surface px-4 py-2 text-xs text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink"
+        class="min-h-10 shrink-0 whitespace-nowrap rounded-full border border-line bg-surface px-4 py-2 text-xs text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink"
         @click="useStarter(f)"
       >{{ f }}</button>
     </div>
 
-    <div class="relative mx-auto mt-2 w-full max-w-3xl shrink-0 space-y-2 px-1">
+    <div class="relative mx-auto mt-2 w-full shrink-0 space-y-2 px-1" :class="colWidth">
       <p v-if="sendError" role="alert" class="text-xs leading-5 text-danger">{{ sendError }}</p>
 
       <CoachSettingsBar />
@@ -397,7 +410,30 @@ defineExpose({ newConversation })
           <Paperclip class="h-4 w-4" aria-hidden="true" />
         </template>
         <template #leading>
-          <DictateButton :key="sessionVersion" @transcript="onDictateTranscript" />
+          <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+            <DictateButton :key="sessionVersion" @transcript="onDictateTranscript" />
+            <button
+              type="button"
+              class="relative grid h-10 w-10 shrink-0 place-items-center rounded-lg border transition-colors"
+              :class="
+                imagesOpen
+                  ? 'border-brand/40 bg-brand/[0.06] text-brand'
+                  : 'border-line bg-surface text-ink-soft hover:bg-ink/[0.04] hover:text-ink'
+              "
+              :aria-expanded="imagesOpen"
+              :aria-controls="imagePanelId"
+              :aria-label="imagesOpen ? '收起拍照识别' : '拍照识别题目或材料'"
+              :title="imagesOpen ? '收起拍照识别' : '拍照识别'"
+              @click="toggleImages"
+            >
+              <Camera class="h-5 w-5" aria-hidden="true" />
+              <span
+                v-if="!imagesOpen && currentDraft.review"
+                class="absolute right-1 top-1 h-2 w-2 rounded-full bg-brand"
+                aria-hidden="true"
+              />
+            </button>
+          </div>
         </template>
         <template #send-icon>
           <span class="flex items-center gap-1.5">
@@ -422,17 +458,22 @@ defineExpose({ newConversation })
 
       <CoachSources v-model:open="sourcesOpen" />
 
-      <CoachImageInput
-        :id="imagePanelId"
-        :key="sessionVersion"
-        :conversation-id="store.activeId"
-        :session-version="sessionVersion"
-        :model-value="currentDraft.review"
-        :disabled="inputStatus !== 'idle'"
-        @update:model-value="onOcrText"
-        @insert="insertOcr"
-        @close="closeImages"
-      />
+      <div
+        v-if="imagesOpen"
+        class="absolute inset-x-0 bottom-full z-20 mb-2 max-h-[calc(var(--coach-vh,100dvh)_*_0.5)] overflow-y-auto overscroll-contain rounded-2xl border border-line bg-surface p-3 shadow-pop"
+      >
+        <CoachImageInput
+          :id="imagePanelId"
+          :key="sessionVersion"
+          :conversation-id="store.activeId"
+          :session-version="sessionVersion"
+          :model-value="currentDraft.review"
+          :disabled="inputStatus !== 'idle'"
+          @update:model-value="onOcrText"
+          @insert="insertOcr"
+          @close="closeImages"
+        />
+      </div>
     </div>
   </div>
 </template>
