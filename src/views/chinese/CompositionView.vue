@@ -3,7 +3,6 @@ import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import EssayWorkspace from './EssayWorkspace.vue'
 import OutlineWorkspace from './OutlineWorkspace.vue'
-import WenshuCognition from './WenshuCognition.vue'
 import WenshuEssayLibrary from './WenshuEssayLibrary.vue'
 import WenshuLangUp from './WenshuLangUp.vue'
 import WenshuParse from './WenshuParse.vue'
@@ -25,7 +24,7 @@ const router = useRouter()
 const ui = useUiStore()
 const { state: me, overwriteWithLocal, useRemoteDiscardLocal } = useWenshuMe()
 
-const NAMES: WenshuViewName[] = ['home', 'cognition', 'essays', 'passages', 'cards', 'questions', 'practice', 'langup', 'rewrite', 'parse', 'mine']
+const NAMES: WenshuViewName[] = ['home', 'essays', 'passages', 'cards', 'questions', 'practice', 'langup', 'rewrite', 'parse', 'mine']
 
 const current = computed<WenshuViewName>(() => {
   const w = route.query.w
@@ -71,7 +70,6 @@ watch(current, (w) => {
         </p>
 
         <WenshuWorkbench v-if="current === 'home'" />
-        <WenshuCognition v-else-if="current === 'cognition'" />
         <WenshuEssayLibrary v-else-if="current === 'essays'" />
         <WenshuPassages v-else-if="current === 'passages'" />
         <WenshuQuestions v-else-if="current === 'questions'" />

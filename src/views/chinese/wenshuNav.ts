@@ -3,7 +3,6 @@ import type { Router } from 'vue-router'
 import {
   BookMarked,
   BookOpenText,
-  Brain,
   FileText,
   Layers,
   ListTree,
@@ -17,7 +16,6 @@ import {
 
 export type WenshuViewName =
   | 'home'
-  | 'cognition'
   | 'essays'
   | 'passages'
   | 'cards'
@@ -60,7 +58,6 @@ export const wenshuDirectory: WenshuDirGroup[] = [
   {
     label: '阅读借鉴',
     items: [
-      { key: 'cognition', title: '写作方法', desc: '审题、立意与写作要点', icon: Brain, path: '/chinese/composition', query: { w: 'cognition' } },
       { key: 'essays', title: '范文库', desc: '整篇精读，逐段看功能', icon: BookMarked, path: '/chinese/composition', query: { w: 'essays' } },
       { key: 'passages', title: '语段赏析', desc: '精彩语段的骨架与仿写', icon: Quote, path: '/chinese/composition', query: { w: 'passages' } },
     ],

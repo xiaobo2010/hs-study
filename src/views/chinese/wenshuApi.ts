@@ -1,7 +1,6 @@
 import { reactive } from 'vue'
 import { ApiError, requestJson, requestJsonCached } from '@/api/client'
 import type {
-  WenshuCognition,
   WenshuDrill,
   WenshuEssay,
   WenshuFrame,
@@ -172,37 +171,6 @@ function pickQuote(raw: unknown): WenshuDailyQuote {
   return { k: str(r.k), t: str(r.t), a: str(r.a), s: str(r.s), n: str(r.n) }
 }
 
-function pickCognition(raw: unknown): WenshuCognition | null {
-  const r = asRecord(raw)
-  if (!Object.keys(r).length) return null
-  return {
-    intro: str(r.intro),
-    score_model: asArray(r.score_model).map((x) => {
-      const sr = asRecord(x)
-      return { name: str(sr.name), score: str(sr.score), items: strList(sr.items) }
-    }),
-    dimensions: asArray(r.dimensions).map((x) => {
-      const dr = asRecord(x)
-      return {
-        name: str(dr.name),
-        claim: str(dr.claim),
-        evidence: str(dr.evidence),
-        howto: strList(dr.howto),
-        trap: str(dr.trap),
-      }
-    }),
-    material_craft: strList(r.material_craft),
-    deductions: asArray(r.deductions).map((x) => {
-      const dr = asRecord(x)
-      return { name: str(dr.name), case: str(dr.case), fix: str(dr.fix) }
-    }),
-    upgrade_path: asArray(r.upgrade_path).map((x) => {
-      const ur = asRecord(x)
-      return { stage: str(ur.stage), action: str(ur.action) }
-    }),
-  }
-}
-
 export async function fetchWenshuLibrary(): Promise<WenshuLibrary> {
   const raw = asRecord(await requestJsonCached<Raw>(LIBRARY_PATH, { ttlMs: 30 * 60_000, key: 'wenshu-library' }))
   return {
@@ -219,7 +187,6 @@ export async function fetchWenshuLibrary(): Promise<WenshuLibrary> {
     lexcats: strList(raw.lexcats),
     drills: asArray(raw.drills ?? raw.langup).map(pickDrill),
     quotes: asArray(raw.quotes ?? raw.daily).map(pickQuote),
-    cognition: pickCognition(raw.cognition),
   }
 }
 

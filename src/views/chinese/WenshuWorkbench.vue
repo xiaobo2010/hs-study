@@ -3,7 +3,6 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   BookMarked,
-  Brain,
   Download,
   Quote,
   ScanLine,
@@ -42,13 +41,6 @@ const dailyCard = computed(() => {
   const list = lib.data?.cards ?? []
   return list.length ? list[daySeed.value % list.length]! : null
 })
-
-const stats = computed(() => [
-  { n: lib.data?.essays.length ?? 0, label: '范文' },
-  { n: lib.data?.passages.length ?? 0, label: '语段' },
-  { n: lib.data?.cards.length ?? 0, label: '素材' },
-  { n: lib.data?.questions.length ?? 0, label: '真题' },
-])
 
 const mineCount = computed(() => {
   const me = meState.me
@@ -190,10 +182,6 @@ function importBackup(event: Event): void {
         <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">书 库 概 览</p>
         <h2 class="mt-2 font-display text-2xl font-medium leading-snug text-ink">把「写得还行」<br class="hidden sm:block" />变成「每一步都有依据」</h2>
         <div class="mt-4 flex flex-wrap gap-x-8 gap-y-3">
-          <div v-for="s in stats" :key="s.label">
-            <b class="font-display text-2xl font-medium tabular-nums text-chinese">{{ s.n }}</b>
-            <span class="ml-1.5 text-xs text-ink-faint">{{ s.label }}</span>
-          </div>
           <div class="ml-auto flex flex-wrap items-center gap-2">
             <RouterLink to="/chinese/composition/essay" class="btn-ink min-h-11">开始写作文</RouterLink>
             <RouterLink to="/library?tab=practice" class="btn-ghost min-h-11">
@@ -238,7 +226,6 @@ function importBackup(event: Event): void {
         <input type="file" accept=".json,application/json" class="hidden" @change="importBackup" />
       </label>
       <RouterLink to="/chinese/composition/essay?tab=history" class="btn-ghost"><BookMarked class="h-4 w-4" aria-hidden="true" />查看习作库</RouterLink>
-      <button type="button" class="btn-ghost" @click="goW(router, 'cognition')"><Brain class="h-4 w-4" aria-hidden="true" />写作方法</button>
       <button type="button" class="btn-ghost" @click="goW(router, 'parse')"><ScanLine class="h-4 w-4" aria-hidden="true" />结构分析</button>
       <button type="button" class="btn-ghost" @click="goW(router, 'passages')"><Quote class="h-4 w-4" aria-hidden="true" />语段赏析</button>
     </div>
