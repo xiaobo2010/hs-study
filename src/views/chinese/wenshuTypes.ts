@@ -127,15 +127,6 @@ export interface WenshuEssay {
   mine?: boolean
 }
 
-export interface WenshuCognition {
-  intro: string
-  score_model: { name: string; score: string; items: string[] }[]
-  dimensions: { name: string; claim: string; evidence: string; howto: string[]; trap: string }[]
-  material_craft: string[]
-  deductions: { name: string; case: string; fix: string }[]
-  upgrade_path: { stage: string; action: string }[]
-}
-
 export interface WenshuLibrary {
   revision: string
   material: string
@@ -150,7 +141,6 @@ export interface WenshuLibrary {
   lexcats: string[]
   drills: WenshuDrill[]
   quotes: WenshuDailyQuote[]
-  cognition: WenshuCognition | null
 }
 
 export interface WenshuLangupState {
