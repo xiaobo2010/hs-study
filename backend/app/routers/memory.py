@@ -12,7 +12,7 @@ from app.ai import billing
 from app.core.config import settings
 from app.core.deps import CurrentUser, apply_cursor, apply_user_scope, get_current_user
 from app.core.errors import error_body
-from app.core.memory_quota import limit_for
+from app.core.memory_quota import limit_for, lock_memory_quota
 from app.db.engine import get_db
 from app.models import MemoryChunk, MemoryItem
 from app.models.memory import MEMORY_KINDS, MEMORY_STATUSES, sanitize_metadata
@@ -20,15 +20,19 @@ from app.routers.jobs import _enqueue_job
 from app.schemas.memory import (
     MemoryCreate,
     MemoryDetailOut,
+    MemoryGraphOut,
+    MemoryKind,
     MemoryOut,
     MemoryQuotaOut,
     MemoryRetryAccepted,
     MemorySearchRequest,
     MemorySearchResponse,
+    MemorySubject,
     MemoryUpdate,
     to_memory_out,
 )
 from app.services.memory_chunking import ChunkingError, chunk_memory, normalize_content
+from app.services.memory_graph import build_memory_graph
 from app.services.memory_retrieval import RetrievalError, search_memory
 
 router = APIRouter(prefix="/memories", tags=["memory"])
@@ -120,9 +124,9 @@ async def create_memory(
     metadata = _validate_metadata(payload.metadata)
 
     # 同一事务：容量检查 + 条目插入 + 索引 Job 入队
-    # TODO: PG 生产可加用户维度 advisory lock 串行化最后名额并发
     limit = limit_for(user.plan)
     if limit is not None:
+        await lock_memory_quota(db, user.id)
         used = await _count_items(db, user.id)
         if used >= limit:
             return _limit_error_response(used, limit, user.plan)
@@ -216,6 +220,34 @@ async def search_memories(
     except RetrievalError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.code) from None
     return MemorySearchResponse(**result)
+
+
+@router.get("/graph", response_model=MemoryGraphOut)
+async def read_memory_graph(
+    kind: MemoryKind | None = Query(default=None),
+    subject: MemorySubject | None = Query(default=None),
+    limit: int = Query(default=120, ge=1, le=150),
+    min_similarity: float = Query(
+        default=0.65, ge=0.0, le=1.0, allow_inf_nan=False, alias="minSimilarity"
+    ),
+    neighbors: int = Query(default=3, ge=1, le=8),
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MemoryGraphOut:
+    if not await billing.rate_limited(
+        f"memory_graph:{user.id}", settings.memory_search_rate_per_minute
+    ):
+        return _rate_limited_response()
+    graph = await build_memory_graph(
+        db,
+        user.id,
+        kind=kind,
+        subject=subject,
+        limit=limit,
+        min_similarity=min_similarity,
+        neighbors=neighbors,
+    )
+    return MemoryGraphOut(**graph)
 
 
 @router.get("/{memory_id}", response_model=MemoryDetailOut)

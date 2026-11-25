@@ -194,7 +194,7 @@ def _entry(
     elif kind == "math_note":
         href = "/math/mistakes"
     elif kind == "memory":
-        href = "/profile"
+        href = f"/library/memories?memory={row_id}"
     else:
         href = "/library"
     view = {

@@ -15,12 +15,14 @@ export interface PlanView {
   maxUploadMb: number
   rateMultiplier: number
   models: string[]
+  memoryLimit: number | null
 }
 
 export interface StorageUsage {
   plan: PlanKey
   usedBytes: number
   limitBytes: number
+  maxUploadMb: number
   assets: { count: number; bytes: number }
   texts: { bytes: number }
 }

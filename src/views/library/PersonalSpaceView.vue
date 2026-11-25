@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
+  Brain,
   Download,
   ExternalLink,
   FolderOpen,
@@ -28,6 +29,8 @@ import {
 } from '@/api/library'
 import { useMock } from '@/lib/mode'
 import { useAuthStore } from '@/stores/auth'
+import { fetchWenshuMe } from '@/views/chinese/wenshuApi'
+import type { WenshuMyPassage } from '@/views/chinese/wenshuTypes'
 import MaterialItemPanel from './MaterialItemPanel.vue'
 import PracticeItemPanel from './PracticeItemPanel.vue'
 import { sameSession, sessionKey } from './sessionIdentity'
@@ -59,6 +62,45 @@ type ViewResource = LibraryItem & {
 }
 
 type ViewDetail = LibraryDetail & { localOnly?: boolean }
+
+const WENSHU_PASSAGE_PREFIX = 'wenshu-passage:'
+const WENSHU_VIEW_KEYS = new Set(['practice', 'imitation'])
+
+function isWenshuResource(id: string): boolean {
+  return id.startsWith(WENSHU_PASSAGE_PREFIX)
+}
+
+function passageHref(id: string): string {
+  return `/chinese/composition?w=passages&pass=${encodeURIComponent(id.slice(WENSHU_PASSAGE_PREFIX.length))}`
+}
+
+function passageResources(items: WenshuMyPassage[], needle: string): ViewResource[] {
+  const q = needle.trim().toLowerCase()
+  return items
+    .filter((item) => item && typeof item.text === 'string' && item.id)
+    .filter((item) => !q || item.text.toLowerCase().includes(q))
+    .map((item) => {
+      const body = item.text.trim()
+      const at = typeof item.at === 'number' && item.at > 0 ? item.at : Date.now()
+      const stamp = new Date(at).toISOString()
+      const id = `${WENSHU_PASSAGE_PREFIX}${item.id}`
+      return {
+        id,
+        kind: 'writing_practice',
+        title: body.slice(0, 24) || '我的语段',
+        summary: body,
+        status: 'ready',
+        sizeBytes: 0,
+        createdAt: stamp,
+        updatedAt: stamp,
+        href: passageHref(id),
+        deletable: false,
+        downloadable: false,
+        downloadUrl: null,
+        purpose: 'imitation',
+      }
+    })
+}
 
 const RENAME_FALLBACK_KINDS: LibraryKind[] = [
   'courseware',
@@ -222,34 +264,57 @@ async function load(more = false) {
   const nextCursors: Record<string, string | null> = {}
   const failures: string[] = []
   const exhaustive = Boolean(view.practiceKinds)
-  await Promise.all(view.kinds.map(async (kind) => {
-    let cursor = more ? cursors[kind] ?? null : null
-    let pages = 0
+  const owner = sessionKey()
+  const wantsWenshu = !more && WENSHU_VIEW_KEYS.has(view.key)
+  let wenshuFailure = ''
+  const wenshuTask = (async (): Promise<ViewResource[]> => {
+    if (!wantsWenshu) return []
     try {
-      for (;;) {
-        const page = await fetchLibrary({ kind, q, cursor, limit: 50 })
-        if (gen !== loadGen) return
-        merged.push(...(page.items as ViewResource[]))
-        if (page.storage) storage.value = page.storage
-        cursor = page.nextCursor
-        pages++
-        if (!cursor || !exhaustive || pages >= 20) break
-      }
-      nextCursors[kind] = cursor
+      const result = await fetchWenshuMe()
+      if (gen !== loadGen || disposed || !sameSession(owner)) return []
+      return passageResources(result.me.myPassages ?? [], q ?? '')
     } catch (cause) {
-      failures.push(`${kindMeta[kind].label}：${cause instanceof Error ? cause.message : '读取失败'}`)
+      if (gen === loadGen && !disposed && sameSession(owner)) {
+        wenshuFailure = `我的语段：${cause instanceof Error ? cause.message : '读取失败'}`
+      }
+      return []
     }
-  }))
-  if (gen !== loadGen) return
+  })()
+  const [, wenshuItems] = await Promise.all([
+    Promise.all(view.kinds.map(async (kind) => {
+      let cursor = more ? cursors[kind] ?? null : null
+      let pages = 0
+      try {
+        for (;;) {
+          const page = await fetchLibrary({ kind, q, cursor, limit: 50 })
+          if (gen !== loadGen || disposed || !sameSession(owner)) return
+          merged.push(...(page.items as ViewResource[]))
+          if (page.storage) storage.value = page.storage
+          cursor = page.nextCursor
+          pages++
+          if (!cursor || !exhaustive || pages >= 20) break
+        }
+        nextCursors[kind] = cursor
+      } catch (cause) {
+        failures.push(`${kindMeta[kind].label}：${cause instanceof Error ? cause.message : '读取失败'}`)
+      }
+    })),
+    wenshuTask,
+  ])
+  merged.push(...wenshuItems)
+  if (gen !== loadGen || disposed || !sameSession(owner)) return
   const seen = new Set<string>()
   resources.value = merged
     .filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)))
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
   Object.keys(cursors).forEach((key) => { delete cursors[key] })
   Object.assign(cursors, nextCursors)
-  if (failures.length) {
-    if (failures.length >= view.kinds.length) loadError.value = failures.join('；')
-    else loadNotice.value = `部分资料没读到：${failures.join('；')}`
+  const totalSources = view.kinds.length + (wantsWenshu ? 1 : 0)
+  const failedSources = failures.length + (wenshuFailure ? 1 : 0)
+  if (failedSources) {
+    const messages = [...failures, ...(wenshuFailure ? [wenshuFailure] : [])]
+    if (failedSources >= totalSources) loadError.value = messages.join('；')
+    else loadNotice.value = `部分资料没读到：${messages.join('；')}`
   }
   resolvePurposes(resources.value)
   loading.value = false
@@ -301,6 +366,10 @@ function onSearchInput() {
 }
 
 async function openResource(resource: ViewResource) {
+  if (isWenshuResource(resource.id)) {
+    void router.push(resource.href || passageHref(resource.id))
+    return
+  }
   selectedId.value = resource.id
   selected.value = resource as ViewDetail
   detailLoading.value = false
@@ -342,6 +411,10 @@ async function loadDetail(id: string) {
 function openById(id: string) {
   const row = resources.value.find((item) => item.id === id)
   if (row) return openResource(row)
+  if (isWenshuResource(id)) {
+    void router.push(passageHref(id))
+    return Promise.resolve()
+  }
   const kind = id.split(':')[0] as LibraryKind
   if (!kindMeta[kind]) {
     loadError.value = `打不开这条资源：标识「${id}」无法识别。`
@@ -572,6 +645,7 @@ onMounted(() => {
       <RouterLink to="/courseware" class="btn-brand min-h-10"><Plus class="size-4" />导入课件</RouterLink>
       <RouterLink to="/chinese/composition" class="btn-ghost min-h-10"><Sparkles class="size-4" />去语文写作</RouterLink>
       <RouterLink to="/math/lab" class="btn-ghost min-h-10"><LineChart class="size-4" />开始数学探究</RouterLink>
+      <RouterLink to="/library/memories" class="btn-ghost min-h-10"><Brain class="size-4" />记忆图谱</RouterLink>
     </div>
 
     <section class="card mb-4 grid gap-4 p-4 sm:grid-cols-3 sm:p-5" aria-label="个人空间概览">
@@ -653,7 +727,7 @@ onMounted(() => {
             <span class="mt-1 line-clamp-2 text-xs leading-5 text-ink-soft">{{ resource.summary }}</span>
             <span class="mt-1 block text-2xs text-ink-faint">{{ kindMeta[resource.kind].label }} · 更新于 {{ formatDate(resource.updatedAt) }}<template v-if="resource.sizeBytes"> · {{ formatBytes(resource.sizeBytes) }}</template></span>
           </button>
-          <button type="button" class="btn-ghost min-h-10 shrink-0 px-3" @click="openResource(resource)">管理</button>
+          <button type="button" class="btn-ghost min-h-10 shrink-0 px-3" @click="openResource(resource)">{{ isWenshuResource(resource.id) ? '打开' : '管理' }}</button>
         </li>
       </ul>
       <div v-if="hasMore" class="mt-4 text-center">

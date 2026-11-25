@@ -58,6 +58,7 @@ let earlyEdits = false
 let dirtySeq = 0
 let saveTimer: ReturnType<typeof setTimeout> | null = null
 let inflight: Promise<void> | null = null
+let savePromise: Promise<void> | null = null
 
 function currentIdentity(): { key: string; settled: boolean } {
   try {
@@ -90,6 +91,7 @@ function resetMe(nextKey: string): void {
     saveTimer = null
   }
   inflight = null
+  savePromise = null
   replaceMe(emptyWenshuMe())
   meState.version = 0
   meState.loaded = false
@@ -213,10 +215,15 @@ async function pushSnapshot(gen: number, seq: number, snapshot: WenshuMe, versio
 }
 
 function enqueueSave(): Promise<void> {
-  if (meState.saving || !canPush()) return Promise.resolve()
+  if (meState.saving || !canPush()) return savePromise ?? Promise.resolve()
   const gen = generation
   const seq = dirtySeq
-  return pushSnapshot(gen, seq, cloneMe(meState.me), meState.version)
+  const promise = pushSnapshot(gen, seq, cloneMe(meState.me), meState.version)
+  savePromise = promise
+  void promise.finally(() => {
+    if (savePromise === promise) savePromise = null
+  })
+  return promise
 }
 
 function scheduleSave(): void {
@@ -347,40 +354,64 @@ export function mergeBackup(raw: unknown): boolean {
   return true
 }
 
-export function useWenshuMe() {
-  function ensure(): Promise<void> {
-    checkIdentity()
-    if (fetchedOnce || inflight) return inflight ?? Promise.resolve()
-    const gen = generation
-    meState.loading = true
-    inflight = fetchWenshuMe()
-      .then((result) => {
-        if (gen !== generation) return
-        fetchedOnce = true
-        meState.version = result.version
-        if (earlyEdits) {
-          replaceMe(mergeDocs(result.me, meState.me))
-          meState.dirty = true
-          void enqueueSave()
-        } else {
-          replaceMe(result.me)
-          meState.dirty = false
-        }
-        meState.loaded = true
-        meState.error = ''
-      })
-      .catch((err: unknown) => {
-        if (gen !== generation) return
-        meState.error = err instanceof Error ? err.message : String(err)
-      })
-      .finally(() => {
-        if (gen !== generation) return
-        meState.loading = false
-        inflight = null
-      })
-    return inflight
-  }
+function ensureLoaded(): Promise<void> {
+  checkIdentity()
+  if (fetchedOnce || inflight) return inflight ?? Promise.resolve()
+  const gen = generation
+  meState.loading = true
+  inflight = fetchWenshuMe()
+    .then((result) => {
+      if (gen !== generation) return
+      fetchedOnce = true
+      meState.version = result.version
+      if (earlyEdits) {
+        replaceMe(mergeDocs(result.me, meState.me))
+        meState.dirty = true
+        void enqueueSave()
+      } else {
+        replaceMe(result.me)
+        meState.dirty = false
+      }
+      meState.loaded = true
+      meState.error = ''
+    })
+    .catch((err: unknown) => {
+      if (gen !== generation) return
+      meState.error = err instanceof Error ? err.message : String(err)
+    })
+    .finally(() => {
+      if (gen !== generation) return
+      meState.loading = false
+      inflight = null
+    })
+  return inflight
+}
 
+export async function flushWenshuMe(): Promise<boolean> {
+  checkIdentity()
+  const gen = generation
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+  if (!fetchedOnce) await ensureLoaded()
+  for (let i = 0; i < 5 && gen === generation; i++) {
+    checkIdentity()
+    if (gen !== generation) break
+    if (meState.conflict) break
+    if (meState.saving) {
+      await (savePromise ?? Promise.resolve())
+      continue
+    }
+    if (!meState.dirty || !canPush()) break
+    await enqueueSave()
+    if (meState.error) break
+  }
+  if (gen !== generation) return false
+  return !meState.dirty && !meState.error && !meState.conflict
+}
+
+export function useWenshuMe() {
   function mutate(fn: (me: WenshuMe) => void): void {
     mutateMe(fn)
   }
@@ -407,10 +438,10 @@ export function useWenshuMe() {
     checkIdentity()
     resetMe(identityKey ?? currentIdentity().key)
     meState.error = ''
-    await ensure()
+    await ensureLoaded()
   }
 
-  return { state: meState, me: meState.me, ensure, mutate, overwriteWithLocal, useRemoteDiscardLocal }
+  return { state: meState, me: meState.me, ensure: ensureLoaded, mutate, overwriteWithLocal, useRemoteDiscardLocal }
 }
 
 let handoff: WenshuHandoff | null = null

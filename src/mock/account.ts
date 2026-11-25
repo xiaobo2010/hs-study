@@ -13,6 +13,7 @@ const plans: PlanView[] = [
     maxUploadMb: 10,
     rateMultiplier: 1,
     models: ['gpt-4o-mini'],
+    memoryLimit: 200,
   },
   {
     key: 'premium',
@@ -22,6 +23,7 @@ const plans: PlanView[] = [
     maxUploadMb: 25,
     rateMultiplier: 3,
     models: ['gpt-4o-mini'],
+    memoryLimit: 5000,
   },
   {
     key: 'owner',
@@ -31,6 +33,7 @@ const plans: PlanView[] = [
     maxUploadMb: 100,
     rateMultiplier: 0,
     models: ['gpt-4o-mini'],
+    memoryLimit: null,
   },
 ]
 
@@ -50,6 +53,7 @@ export async function mockStorage(): Promise<StorageUsage> {
     plan,
     usedBytes: assetsBytes + textsBytes,
     limitBytes: limitBytes * 1024 * 1024,
+    maxUploadMb: plan === 'owner' ? 100 : plan === 'premium' ? 25 : 10,
     assets: { count: 23, bytes: assetsBytes },
     texts: { bytes: textsBytes },
   }

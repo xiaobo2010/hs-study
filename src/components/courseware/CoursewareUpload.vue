@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { FileCode2, FileUp, LoaderCircle, ShieldCheck } from 'lucide-vue-next'
+import { fetchStorage } from '@/api/account'
 import { uploadCourseware, type CoursewareMeta } from '@/api/courseware'
 import { useMock } from '@/lib/mode'
+import { describeUploadError, oversizeMessage } from './uploadErrors'
 
 export interface CoursewarePagePreview { number: number; title: string; text: string; html: string }
 export interface CoursewareLocalPreview { id: string; title: string; sourceType: 'html'; pages: CoursewarePagePreview[]; createdAt: string }
@@ -63,12 +65,24 @@ async function handle(file?: File) {
   }
   if (!useMock) {
     reading.value = true
+    let maxUploadMb: number | null = null
     try {
+      try {
+        const storage = await fetchStorage()
+        const raw = (storage as { maxUploadMb?: unknown }).maxUploadMb
+        if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) maxUploadMb = raw
+      } catch {
+        maxUploadMb = null
+      }
+      if (maxUploadMb && file.size > maxUploadMb * 1024 * 1024) {
+        error.value = oversizeMessage(file.size, maxUploadMb)
+        return
+      }
       const result = await uploadCourseware(file, file.name.replace(/\.[^.]+$/, ''))
       emit('uploaded', result.courseware)
       emit('notice', `「${result.courseware.title}」已保存到个人空间，共 ${result.courseware.pageCount} 页。`)
     } catch (cause) {
-      error.value = cause instanceof Error ? cause.message : '课件上传或转码失败，请重试。'
+      error.value = describeUploadError(cause, maxUploadMb)
     } finally {
       reading.value = false
     }
