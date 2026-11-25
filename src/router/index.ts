@@ -91,6 +91,11 @@ const router = createRouter({
           component: preloadableRoute(() => import('@/views/library/PersonalSpaceView.vue')),
         },
         {
+          path: 'library/memories',
+          name: 'library-memories',
+          component: preloadableRoute(() => import('@/views/library/MemoryGraphView.vue')),
+        },
+        {
           path: 'chinese/composition',
           name: 'chinese-composition',
           component: loadComposition,

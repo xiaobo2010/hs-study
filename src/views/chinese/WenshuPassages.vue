@@ -1,26 +1,32 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { MessageCircle, PenLine, Plus } from 'lucide-vue-next'
 import { classifyTheme, count, findMaterials } from './wenshuEngine'
 import { useWenshuLibrary } from './wenshuApi'
 import { askCoachImitate } from './wenshuCoach'
 import { goW } from './wenshuNav'
-import { copyText, mutateMe, showToast, useWenshuMe } from './wenshuStore'
+import { copyText, flushWenshuMe, showToast, useWenshuMe } from './wenshuStore'
 import { usePracticeSaver } from './wenshuPracticeSave'
 import type { WenshuMyPassage, WenshuPassage } from './wenshuTypes'
+import { sameSession, sessionKey } from '../library/sessionIdentity'
 import MaterialMatches from './MaterialMatches.vue'
 import WenshuState from './WenshuState.vue'
 
 const route = useRoute()
 const router = useRouter()
 const { state: lib, ensure, reload } = useWenshuLibrary()
-const { me, ensure: ensureMe, mutate } = useWenshuMe()
+const { state: meState, me, ensure: ensureMe, mutate } = useWenshuMe()
 const practice = usePracticeSaver()
+let disposed = false
 
 onMounted(() => {
   void ensure()
   void ensureMe()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
 })
 
 const tab = ref<'all' | 'mine'>('all')
@@ -28,6 +34,9 @@ const themeFilter = ref('')
 const kw = ref('')
 const openIds = ref<Set<string>>(new Set())
 const savingId = ref('')
+const formSaving = ref(false)
+const formPending = ref(false)
+const retrying = ref(false)
 const form = ref<{ id: string; text: string; source: string; themes: string; frame: string; hint: string } | null>(null)
 
 const all = computed<(WenshuPassage | WenshuMyPassage)[]>(() => [...(lib.data?.passages ?? []), ...(me.myPassages ?? [])])
@@ -60,11 +69,24 @@ function toggle(id: string): void {
   openIds.value = next
 }
 
+const targetPass = ref('')
+
 watch(() => route.query.pass, (id) => {
   if (typeof id === 'string' && id) {
     tab.value = 'all'
+    themeFilter.value = ''
+    kw.value = ''
+    targetPass.value = id
     openIds.value = new Set([id])
   }
+}, { immediate: true })
+
+watch([list, targetPass, () => lib.loaded], async ([rows, id, loaded]) => {
+  if (!loaded || !id || !rows.some((p) => p.id === id)) return
+  targetPass.value = ''
+  await nextTick()
+  if (disposed) return
+  document.getElementById(`passage-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }, { immediate: true })
 
 function noteOf(id: string): string {
@@ -80,52 +102,112 @@ function hitsOf(p: WenshuPassage | WenshuMyPassage) {
 }
 
 function openForm(p?: WenshuMyPassage): void {
+  if (formSaving.value) return
+  formPending.value = false
   form.value = p
     ? { id: p.id, text: p.text, source: p.source, themes: (p.themes || []).join('，'), frame: p.frame === '（待整理）' ? '' : p.frame, hint: p.hint }
     : { id: '', text: '', source: '', themes: '', frame: '', hint: '' }
 }
 
-function saveForm(): void {
+function closeForm(): void {
+  if (formSaving.value) return
+  if (formPending.value && !window.confirm('这段语段还没保存成功，关闭后只能留在本页本地改动里。建议先复制正文或重试保存。确定关闭？')) return
+  form.value = null
+  formPending.value = false
+}
+
+onBeforeRouteLeave(() => {
+  if (!formPending.value) return true
+  return window.confirm('这段语段还没保存成功，离开后只能留在本页本地改动里。建议先复制正文或重试保存。确定离开？')
+})
+
+async function saveForm(): Promise<void> {
   const f = form.value
-  if (!f) return
+  if (!f || formSaving.value) return
   if (count(f.text) < 20) {
     showToast('至少写 20 字再存')
     return
   }
   const themes = f.themes.split(/[，,、;；\s]+/).filter(Boolean)
   const resolved = themes.length ? themes : classifyTheme(f.text).map((x) => x.key)
-  mutate((m) => {
-    const obj: WenshuMyPassage = {
-      id: f.id || 'mp' + Date.now(),
-      text: f.text,
-      source: f.source || '我写的',
-      themes: resolved.length ? resolved : ['我的语段'],
-      frame: f.frame || '（待整理）',
-      hint: f.hint || '我的语段，骨架和理由可以稍后补。',
-      skill: ['我的'],
-      at: Date.now(),
-      rev: null,
+  const editing = Boolean(f.id)
+  const owner = sessionKey()
+  if (!f.id) f.id = 'mp' + Date.now()
+  formSaving.value = true
+  try {
+    mutate((m) => {
+      const obj: WenshuMyPassage = {
+        id: f.id,
+        text: f.text,
+        source: f.source || '我写的',
+        themes: resolved.length ? resolved : ['我的语段'],
+        frame: f.frame || '（待整理）',
+        hint: f.hint || '我的语段，骨架和理由可以稍后补。',
+        skill: ['我的'],
+        at: Date.now(),
+        rev: null,
+      }
+      const idx = m.myPassages.findIndex((x) => x.id === obj.id)
+      if (idx >= 0) m.myPassages[idx] = { ...obj, rev: m.myPassages[idx]!.rev, prev: m.myPassages[idx]!.prev }
+      else m.myPassages.unshift(obj)
+    })
+    const persisted = await flushWenshuMe()
+    if (disposed || !sameSession(owner) || form.value !== f) return
+    if (!persisted) {
+      formPending.value = true
+      return
     }
-    const idx = m.myPassages.findIndex((x) => x.id === obj.id)
-    if (idx >= 0) m.myPassages[idx] = { ...obj, rev: m.myPassages[idx]!.rev, prev: m.myPassages[idx]!.prev }
-    else m.myPassages.unshift(obj)
-  })
-  form.value = null
-  tab.value = 'mine'
-  showToast(f.id ? '已保存' : '已存入我的语段')
+    formPending.value = false
+    form.value = null
+    tab.value = 'mine'
+    showToast(editing ? '已保存' : '已存入我的语段')
+  } catch (cause) {
+    if (!disposed && sameSession(owner) && form.value === f) {
+      formPending.value = true
+      showToast(cause instanceof Error ? cause.message : '保存失败，内容还在表单里，请重试')
+    }
+  } finally {
+    if (!disposed) formSaving.value = false
+  }
 }
 
-function removePass(id: string): void {
+async function retrySave(): Promise<void> {
+  if (retrying.value) return
+  if (form.value) {
+    await saveForm()
+    return
+  }
+  const owner = sessionKey()
+  retrying.value = true
+  try {
+    const persisted = await flushWenshuMe()
+    if (disposed || !sameSession(owner)) return
+    if (persisted) {
+      formPending.value = false
+      showToast('已保存')
+    } else {
+      showToast('仍未保存成功，内容还在本地')
+    }
+  } finally {
+    if (!disposed) retrying.value = false
+  }
+}
+
+async function removePass(id: string): Promise<void> {
   if (!window.confirm('删掉这段我的语段？改后的稿子也会一起删。')) return
+  const owner = sessionKey()
   mutate((m) => {
     m.myPassages = m.myPassages.filter((x) => x.id !== id)
     delete m.drafts.passNotes[id]
   })
-  showToast('已删除')
+  const persisted = await flushWenshuMe()
+  if (disposed || !sameSession(owner)) return
+  showToast(persisted ? '已删除' : '删除未保存成功，改动还在本地')
 }
 
-function adoptRevision(p: WenshuMyPassage): void {
+async function adoptRevision(p: WenshuMyPassage): Promise<void> {
   if (!p.rev) return
+  const owner = sessionKey()
   mutate((m) => {
     const target = m.myPassages.find((x) => x.id === p.id)
     if (!target || !target.rev) return
@@ -133,7 +215,9 @@ function adoptRevision(p: WenshuMyPassage): void {
     target.text = target.rev.t
     target.rev = null
   })
-  showToast('已采用改后的版本为正文')
+  const persisted = await flushWenshuMe()
+  if (disposed || !sameSession(owner)) return
+  showToast(persisted ? '已采用改后的版本为正文' : '采用结果未保存成功，改动还在本地')
 }
 
 function sendToRewrite(p: WenshuMyPassage): void {
@@ -144,13 +228,16 @@ function sendToRewrite(p: WenshuMyPassage): void {
   showToast('已带入片段修改')
 }
 
-function saveRevision(p: WenshuMyPassage, text: string, kind: string, notes: string[]): void {
+async function saveRevision(p: WenshuMyPassage, text: string, kind: string, notes: string[]): Promise<void> {
+  const owner = sessionKey()
   mutate((m) => {
     const target = m.myPassages.find((x) => x.id === p.id)
     if (!target) return
     target.rev = { t: text, at: Date.now(), kind, notes: notes.slice(0, 6) }
   })
-  showToast('改后稿已存回，可对照原文')
+  const persisted = await flushWenshuMe()
+  if (disposed || !sameSession(owner)) return
+  showToast(persisted ? '改后稿已存回，可对照原文' : '改后稿未保存成功，改动还在本地')
 }
 
 async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
@@ -185,6 +272,10 @@ async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
 
 <template>
   <div class="min-w-0">
+    <div v-if="meState.dirty && meState.error" class="card mb-3 flex flex-wrap items-center gap-2 border border-danger/30 bg-danger/[0.03] p-3 text-sm leading-6 text-danger" role="alert">
+      <p class="min-w-0 flex-1">有语段改动还没保存成功，内容仍保留在本地。可以先重试保存；若遇到冲突，请用页面顶部的「以本地为准覆盖远端」或「放弃本地改用远端」，操作前先复制正文。</p>
+      <button type="button" class="btn-ink h-8 shrink-0" :disabled="retrying || formSaving" @click="retrySave">{{ retrying || formSaving ? '保存中…' : '重试保存' }}</button>
+    </div>
     <WenshuState
       :loading="lib.loading && !lib.loaded"
       :error="lib.error && !lib.loaded ? lib.error : ''"
@@ -236,7 +327,7 @@ async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
       </template>
 
       <div class="space-y-3">
-        <article v-for="(p, i) in list" :key="p.id" class="card min-w-0 p-4 sm:p-5">
+        <article v-for="(p, i) in list" :id="`passage-${p.id}`" :key="p.id" class="card min-w-0 p-4 sm:p-5">
           <button type="button" class="flex w-full items-baseline gap-2.5 text-left" :aria-expanded="openIds.has(p.id)" @click="toggle(p.id)">
             <span class="chip shrink-0 border border-danger/25 bg-danger/[0.05] text-danger">{{ tab === 'mine' ? '我' : i + 1 }}</span>
             <span class="min-w-0 flex-1 break-words text-[15px] font-medium leading-7 text-ink">{{ p.text.slice(0, 30) }}……</span>
@@ -342,34 +433,36 @@ async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
       </div>
     </template>
 
-    <div v-if="form" class="fixed inset-0 z-40 flex items-end justify-center bg-ink/40 p-3 sm:items-center" @click.self="form = null">
+    <div v-if="form" class="fixed inset-0 z-40 flex items-end justify-center bg-ink/40 p-3 sm:items-center" @click.self="closeForm">
       <div class="card max-h-[88vh] w-full max-w-xl overflow-y-auto p-5" role="dialog" aria-modal="true">
         <h2 class="font-display text-xl font-medium text-ink">{{ form.id ? '编辑我的语段' : '加一段我的语段' }}</h2>
         <div class="mt-4 space-y-3">
           <div>
             <label for="pf-text" class="label">语段正文</label>
-            <textarea id="pf-text" v-model="form.text" rows="6" class="input block resize-y !text-base" placeholder="把你写的、改过的段落贴进来。一段 150—400 字最好用。" />
+            <textarea id="pf-text" v-model="form.text" rows="6" class="input block resize-y !text-base" :disabled="formSaving" placeholder="把你写的、改过的段落贴进来。一段 150—400 字最好用。" />
           </div>
           <div>
             <label for="pf-src" class="label">来源 / 题目（可留空）</label>
-            <input id="pf-src" v-model="form.source" class="input" placeholder="例：2026 杭州一模 · 我的第 3 稿" />
+            <input id="pf-src" v-model="form.source" class="input" :disabled="formSaving" placeholder="例：2026 杭州一模 · 我的第 3 稿" />
           </div>
           <div>
             <label for="pf-theme" class="label">主题（逗号分隔，留空自动判）</label>
-            <input id="pf-theme" v-model="form.themes" class="input" placeholder="例：苦难与创造，人与自我" />
+            <input id="pf-theme" v-model="form.themes" class="input" :disabled="formSaving" placeholder="例：苦难与创造，人与自我" />
           </div>
           <div>
             <label for="pf-frame" class="label">骨架（可留空）</label>
-            <textarea id="pf-frame" v-model="form.frame" rows="2" class="input block resize-y !text-base" placeholder="例：真正值得追问的，不是【A】，而是【B】。" />
+            <textarea id="pf-frame" v-model="form.frame" rows="2" class="input block resize-y !text-base" :disabled="formSaving" placeholder="例：真正值得追问的，不是【A】，而是【B】。" />
           </div>
           <div>
             <label for="pf-hint" class="label">为什么好（一句就行）</label>
-            <textarea id="pf-hint" v-model="form.hint" rows="2" class="input block resize-y !text-base" />
+            <textarea id="pf-hint" v-model="form.hint" rows="2" class="input block resize-y !text-base" :disabled="formSaving" />
           </div>
         </div>
+        <p v-if="meState.conflict" class="mt-4 rounded-xl border border-warn/30 bg-warn/[0.05] px-3 py-2 text-xs leading-6 text-warn" role="alert">我的数据已在其他页面更新，内容仍保留在表单里。请先用当前作文页顶部的「以本地为准覆盖远端」或「放弃本地改用远端」处理冲突；操作前先复制正文，不建议直接刷新页面。</p>
+        <p v-else-if="meState.error" class="mt-4 rounded-xl border border-danger/30 bg-danger/[0.04] px-3 py-2 text-xs leading-6 text-danger" role="alert">保存失败：{{ meState.error }}。内容还在表单里，可直接重试。</p>
         <div class="mt-4 flex flex-wrap justify-end gap-2">
-          <button type="button" class="btn-ghost" @click="form = null">取消</button>
-          <button type="button" class="btn-ink" @click="saveForm">{{ form.id ? '保存' : '存入我的语段' }}</button>
+          <button type="button" class="btn-ghost" :disabled="formSaving" @click="closeForm">取消</button>
+          <button type="button" class="btn-ink" :disabled="formSaving" @click="saveForm">{{ formSaving ? '保存中…' : (form.id ? '保存' : '存入我的语段') }}</button>
         </div>
       </div>
     </div>

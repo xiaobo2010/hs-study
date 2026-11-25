@@ -106,6 +106,31 @@ class MemorySearchResponse(APIModel):
     meta: MemorySearchMeta
 
 
+class MemoryGraphNode(APIModel):
+    id: int
+    title: str
+    kind: str
+    subject: str | None
+    status: str
+    updated_at: datetime
+    indexed: bool
+
+
+class MemoryGraphEdge(APIModel):
+    source: int
+    target: int
+    similarity: float
+
+
+class MemoryGraphOut(APIModel):
+    nodes: list[MemoryGraphNode]
+    edges: list[MemoryGraphEdge]
+    total: int
+    truncated: bool
+    embedding_model: str
+    min_similarity: float
+
+
 def to_memory_out(item, chunk_count: int | None = None):
     values = {
         "id": item.id,

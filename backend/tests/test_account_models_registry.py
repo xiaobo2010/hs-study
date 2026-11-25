@@ -46,6 +46,7 @@ def test_plan_view_contract_unchanged(client):
             "dailyAf",
             "storageMb",
             "maxUploadMb",
+            "memoryLimit",
             "rateMultiplier",
             "models",
         }

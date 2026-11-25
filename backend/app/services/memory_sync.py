@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import CurrentUser
 from app.core.errors import error_body
-from app.core.memory_quota import limit_for
+from app.core.memory_quota import limit_for, lock_memory_quota
 from app.models import MemoryChunk, MemoryItem, User, WritingMaterial
 from app.models.memory import sanitize_metadata
 from app.routers.jobs import _enqueue_job
@@ -109,6 +109,7 @@ async def upsert_source_memory(
     - "skip"：新建时配额已满 → 不创建条目、不抛错，记一条 info 日志后返回 None。
       素材路径专用：素材照常保存，同步条目计入配额但不阻断素材创建。
     """
+    await lock_memory_quota(db, user.id)
     item = await load_source_memory(db, user.id, source_type, source_id)
     if item is None and await _over_limit(db, user):
         if on_over_limit == "skip":

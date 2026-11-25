@@ -18,6 +18,7 @@ PNG_BYTES = b"\x89PNG\r\n\x1a\n storage quota payload"
 PNG_OTHER = b"\x89PNG\r\n\x1a\n another payload"
 FREE = auth_headers()
 PREMIUM = auth_headers(uid="uid-premium", username="premium", groups="study-users,study-premium")
+OWNER = auth_headers(uid="uid-owner", username="owner", groups="admins,study-users")
 
 
 def _blob_count() -> int:
@@ -81,10 +82,20 @@ def test_me_storage_empty_user(client, storage_dir: Path):
         "plan": "free",
         "usedBytes": 0,
         "limitBytes": settings.storage_mb_free * 1024 * 1024,
+        "maxUploadMb": settings.asset_max_mb_free,
         "assets": {"count": 0, "bytes": 0},
         "texts": {"bytes": 0},
         "library": {"count": 0, "bytes": 0},
     }
+
+
+def test_me_storage_max_upload_mb_follows_plan(client, storage_dir: Path):
+    free = client.get("/api/v1/me/storage", headers=FREE).json()
+    premium = client.get("/api/v1/me/storage", headers=PREMIUM).json()
+    owner = client.get("/api/v1/me/storage", headers=OWNER).json()
+    assert free["maxUploadMb"] == 10
+    assert premium["maxUploadMb"] == 25
+    assert owner["maxUploadMb"] == 100
 
 
 def test_me_storage_tracks_assets_and_texts(client, storage_dir: Path):
@@ -161,12 +172,14 @@ def test_plans_public_and_gate_filtered(client):
     assert plans["premium"]["dailyAf"] == 200
     assert plans["premium"]["storageMb"] == 10240
     assert plans["premium"]["maxUploadMb"] == 25
+    assert plans["premium"]["memoryLimit"] == 5000
     assert plans["premium"]["rateMultiplier"] == 3
     assert plans["premium"]["models"] == ["gpt-4o-mini", "o3-pro"]
 
     assert plans["free"]["monthlyAf"] == 500
     assert plans["free"]["storageMb"] == 1024
     assert plans["free"]["maxUploadMb"] == 10
+    assert plans["free"]["memoryLimit"] == 200
     assert plans["free"]["rateMultiplier"] == 1
     assert plans["free"]["models"] == ["gpt-4o-mini"]
     assert "gpt-disabled" not in plans["free"]["models"]
