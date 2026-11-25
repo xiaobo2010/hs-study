@@ -34,7 +34,7 @@ const tab = computed<MainTab>(() => props.mode ?? 'answer')
 const pageMeta = computed(() => ({
   answer: { title: '默写训练', description: '凭记忆作答，可手动输入或拍照录入。' },
   review: { title: '本轮错题', description: '回看这次练习里写错的地方，分清是记忆、字形，还是题意。' },
-  due: { title: '到期复习', description: '把之前没记牢的内容再默一遍，让记忆更稳一点。' },
+  due: { title: '到期复习', description: '把之前没记牢的内容再默一遍。' },
 }[tab.value]))
 
 const KIND_TABS: { key: KindTab; label: string; queueKind?: DictationKind }[] = [
@@ -538,7 +538,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
         <div v-if="!currentDiff" class="mt-4">
           <label for="dictation-answer" class="label">我的作答</label>
           <textarea id="dictation-answer" v-model="input" rows="4" class="input min-h-32 text-base leading-8" :disabled="submitting" :placeholder="KIND_META[kindTab].placeholder" aria-describedby="dictation-ocr-hint" @keydown.ctrl.enter="submitOne" />
-          <p id="dictation-ocr-hint" class="mb-3 mt-2 text-xs leading-5 text-ink-soft">也可以拍下纸上的答案。识别后会追加到上方，请先校对，再提交判分。</p>
+          <p id="dictation-ocr-hint" class="mb-3 mt-2 text-xs leading-5 text-ink-soft">也可以拍下纸上的答案；识别后追加到上方，校对后再提交。</p>
           <OcrInput :key="current?.id" :disabled="submitting" @recognized="appendOcr" />
           <button class="btn-ink mt-3" :disabled="!input.trim() || submitting" @click="submitOne">
             {{ submitting ? '判分中…' : '提交本题' }}
@@ -589,7 +589,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
         <p class="text-[15px] font-medium text-ink-soft">
           {{ reviewItems.length ? `本轮错题 ${reviewItems.length} 题` : '还没有本轮错题' }}
         </p>
-        <p class="mt-2 text-sm leading-6 text-ink-soft">刷新页面或开始新一轮时会清空这份记录。需要跨天重练的题目，请到「到期复习」。</p>
+        <p class="mt-2 text-sm leading-6 text-ink-soft">刷新页面或开始新一轮会清空记录；要跨天重练，请到「到期复习」。</p>
         <RouterLink v-if="!reviewItems.length" to="/chinese/dictation" class="btn-ink mt-4">去默写训练</RouterLink>
       </div>
       <div class="mt-3 space-y-3">
@@ -658,10 +658,10 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
       <div v-else-if="dueDone" class="card p-6 text-center">
         <CheckCircle2 class="mx-auto h-10 w-10 text-success" />
         <p class="mt-3 font-display text-xl font-medium text-ink">到期复习完成 · 答对 {{ dueCorrect }} / {{ dueTotal }} 题</p>
-        <p class="mt-1.5 text-[15px] text-ink-faint">答对的题已完结对应复习任务；答错的题已重新安排明天再来。</p>
+        <p class="mt-1.5 text-[15px] text-ink-faint">答对的题已完成复习；答错的题已安排到明天。</p>
         <div class="mt-4 flex flex-wrap justify-center gap-2">
           <button class="btn-ghost" @click="exitDue">返回到期列表</button>
-          <button class="btn-ink" @click="exitDueAndRefresh">刷新服务端列表</button>
+          <button class="btn-ink" @click="exitDueAndRefresh">重新加载列表</button>
         </div>
       </div>
 
@@ -684,7 +684,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
         <div v-if="!dueDiff" class="mt-4">
           <label for="dictation-due-answer" class="label">我的作答</label>
           <textarea id="dictation-due-answer" v-model="dueInput" rows="4" class="input min-h-32 text-base leading-8" :disabled="dueSubmitting" placeholder="凭记忆作答，按题面写下答案…" aria-describedby="dictation-due-ocr-hint" @keydown.ctrl.enter="submitDue" />
-          <p id="dictation-due-ocr-hint" class="mb-3 mt-2 text-xs leading-5 text-ink-soft">拍照识别会追加文字，保留已经输入的内容。请校对后再提交。</p>
+          <p id="dictation-due-ocr-hint" class="mb-3 mt-2 text-xs leading-5 text-ink-soft">拍照识别会追加文字，保留已输入内容；校对后再提交。</p>
           <OcrInput :key="dueCurrent?.id" :disabled="dueSubmitting" @recognized="appendDueOcr" />
           <button class="btn-ink mt-3" :disabled="!dueInput.trim() || dueSubmitting" @click="submitDue">
             {{ dueSubmitting ? '判分中…' : '提交本题' }}

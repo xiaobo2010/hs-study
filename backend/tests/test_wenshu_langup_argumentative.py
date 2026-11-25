@@ -3,14 +3,22 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import re
+import shutil
+from pathlib import Path
 
+import pytest
 from sqlalchemy import select
 
 from app.db.engine import SessionLocal
 from app.models import ContentItem, User, WenshuProfile
 from app.seeds import (
     DEFAULT_DATA_DIR,
+    WENSHU_ARGUMENTATIVE_COLLECTIONS,
+    WENSHU_ARGUMENTATIVE_EDITION,
+    WENSHU_ARGUMENTATIVE_REVISION,
+    WENSHU_LANGUP_ARGUMENTATIVE_EDITION,
+    WENSHU_LANGUP_ARGUMENTATIVE_IDS,
+    WENSHU_LANGUP_ARGUMENTATIVE_REVISION,
     import_wenshu_records_with_stats,
     load_wenshu,
     run_import,
@@ -18,9 +26,10 @@ from app.seeds import (
 
 WENSHU_DIR = DEFAULT_DATA_DIR / "chinese" / "wenshu"
 LANGUP_PATH = WENSHU_DIR / "langup.json"
-EDITION_PATH = WENSHU_DIR / "langup-narrative.json"
+EDITION_PATH = WENSHU_DIR / WENSHU_LANGUP_ARGUMENTATIVE_EDITION
+ARCHIVE_PATH = WENSHU_DIR / "langup-narrative.json"
+LEXICON_PATH = WENSHU_DIR / "lexicon.json"
 MANIFEST_PATH = WENSHU_DIR / "manifest.json"
-COUNTABLE_RE = re.compile(r"[0-9一二三四五六七八九十百千两]")
 
 
 def _run(coro):
@@ -53,26 +62,51 @@ def _legacy_stem(record: dict) -> dict:
     return stem
 
 
-def test_narrative_edition_covers_every_drill_with_narrative_fields():
+def _edition_dir(tmp_path, name: str, mutate) -> Path:
+    target = tmp_path / name
+    shutil.copytree(WENSHU_DIR, target)
+    document = _json(target / WENSHU_LANGUP_ARGUMENTATIVE_EDITION)
+    mutate(document)
+    (target / WENSHU_LANGUP_ARGUMENTATIVE_EDITION).write_text(
+        json.dumps(document, ensure_ascii=False), encoding="utf-8"
+    )
+    return target
+
+
+def test_argumentative_langup_edition_matches_contract():
     source = _json(LANGUP_PATH)
     edition = _json(EDITION_PATH)
+    lexicon = {item["w"] for item in _json(LEXICON_PATH)}
 
     assert len(source) == 22
     assert [item["id"] for item in edition] == [item["id"] for item in source]
-    assert len({item["id"] for item in edition}) == 22
+    assert tuple(item["id"] for item in edition) == WENSHU_LANGUP_ARGUMENTATIVE_IDS
+    assert len(lexicon) == 55
 
     for item, original in zip(edition, source):
-        assert item["genre"] == "narrative"
-        assert item["editorialRevision"] == "0.1.6"
+        assert set(item) == {
+            "id",
+            "plain",
+            "words",
+            "skill",
+            "cards",
+            "demo",
+            "why",
+            "miss",
+            "genre",
+            "editorialRevision",
+        }
+        assert item["genre"] == "argumentative"
+        assert item["editorialRevision"] == WENSHU_LANGUP_ARGUMENTATIVE_REVISION
         assert len(item["words"]) == 3
-        assert all(word and word in item["demo"] for word in item["words"])
-        assert 120 <= len(item["demo"]) <= 180
-        assert COUNTABLE_RE.search(item["demo"])
-        assert "我" in item["demo"]
-        assert item["cards"] == []
+        assert len(set(item["words"])) == 3
+        assert all(word in lexicon for word in item["words"])
+        assert all(len(word) >= 2 for word in item["words"])
+        assert 120 <= len(item["demo"]) <= 240
+        assert isinstance(item["cards"], list)
+        assert all(isinstance(card, str) for card in item["cards"])
         for key in ("plain", "skill", "demo", "why", "miss"):
             assert item[key].strip()
-        assert item["plain"] != original["plain"] or item["demo"] != original["demo"]
         assert item["demo"] != original["demo"]
         assert item["miss"] != original["miss"]
 
@@ -80,7 +114,68 @@ def test_narrative_edition_covers_every_drill_with_narrative_fields():
     assert len(set(demos)) == 22
 
 
-def test_load_wenshu_overlays_langup_and_keeps_extraction_provenance():
+def test_narrative_archive_is_preserved_but_inactive():
+    archive = _json(ARCHIVE_PATH)
+
+    assert len(archive) == 22
+    assert [item["id"] for item in archive] == list(WENSHU_LANGUP_ARGUMENTATIVE_IDS)
+    for item in archive:
+        assert item["genre"] == "narrative"
+        assert item["editorialRevision"] == "0.1.6"
+        assert item["cards"] == []
+        assert 120 <= len(item["demo"]) <= 180
+
+    records = _langup_records()
+    assert all(record["editorial_edition"] == WENSHU_LANGUP_ARGUMENTATIVE_EDITION for record in records)
+    assert all(record["payload"]["genre"] == "argumentative" for record in records)
+
+
+def test_missing_active_edition_fails_closed_without_narrative_fallback(tmp_path):
+    target = tmp_path / "without-active-edition"
+    shutil.copytree(
+        WENSHU_DIR,
+        target,
+        ignore=shutil.ignore_patterns(WENSHU_LANGUP_ARGUMENTATIVE_EDITION),
+    )
+    assert (target / "langup-narrative.json").is_file()
+
+    with pytest.raises(ValueError, match="missing wenshu langup edition"):
+        load_wenshu(target)
+
+
+def test_langup_argumentative_edition_rejects_word_contract_violations(tmp_path):
+    def duplicate_words(document):
+        document[0]["words"] = [document[0]["words"][0]] * 3
+
+    def one_character_words(document):
+        document[0]["words"] = ["数", "走", "停"]
+
+    def words_absent_from_demo(document):
+        document[0]["demo"] = "议" * 150
+
+    cases = (
+        ("duplicate-words", duplicate_words, "words must be unique"),
+        ("one-character-words", one_character_words, "at least 2 characters"),
+        ("words-absent-from-demo", words_absent_from_demo, "must appear in demo"),
+    )
+    for name, mutate, message in cases:
+        target = _edition_dir(tmp_path, name, mutate)
+        with pytest.raises(ValueError, match=message):
+            load_wenshu(target)
+
+
+@pytest.mark.parametrize("field", ("plain", "skill", "why", "miss"))
+def test_langup_argumentative_edition_rejects_empty_text_fields(tmp_path, field):
+    target = _edition_dir(
+        tmp_path,
+        f"empty-{field}",
+        lambda document: document[0].__setitem__(field, "   "),
+    )
+    with pytest.raises(ValueError, match="field must not be empty"):
+        load_wenshu(target)
+
+
+def test_load_wenshu_overlays_argumentative_langup_and_keeps_extraction_provenance():
     records = load_wenshu(WENSHU_DIR)
     edition = _edition_langup()
     manifest = _json(MANIFEST_PATH)
@@ -107,20 +202,30 @@ def test_load_wenshu_overlays_langup_and_keeps_extraction_provenance():
         assert source["seed_meta"] == manifest["seed_meta"]
 
         editorial = source["editorial"]
-        assert editorial["revision"] == "0.1.6"
-        assert editorial["genre"] == "narrative"
-        assert editorial["source_file"] == "langup-narrative.json"
+        assert editorial["revision"] == WENSHU_LANGUP_ARGUMENTATIVE_REVISION
+        assert editorial["genre"] == "argumentative"
+        assert editorial["source_file"] == WENSHU_LANGUP_ARGUMENTATIVE_EDITION
         assert editorial["source_sha256"] == edition_sha
         assert editorial["source_bytes"] == EDITION_PATH.stat().st_size
         assert editorial["derived_from"]["file"] == "langup.json"
         assert editorial["derived_from"]["sha256"] == original_sha
 
     for record in records:
-        if record["collection"] != "langup":
+        collection = record["collection"]
+        if collection == "langup":
+            continue
+        if collection in WENSHU_ARGUMENTATIVE_COLLECTIONS:
+            assert record["revised"] is True
+            editorial = record["stem"]["source"]["editorial"]
+            assert editorial["revision"] == WENSHU_ARGUMENTATIVE_REVISION
+            assert editorial["collection"] == collection
+            assert editorial["source_file"] == WENSHU_ARGUMENTATIVE_EDITION
+        else:
+            assert record["revised"] is False
             assert "editorial" not in record["stem"]["source"]
 
 
-def test_first_import_writes_narrative_payloads_and_rerun_is_noop():
+def test_first_import_writes_argumentative_langup_and_rerun_is_noop():
     async def run():
         async with SessionLocal() as db:
             first = await import_wenshu_records_with_stats(db, load_wenshu(WENSHU_DIR))
@@ -134,11 +239,12 @@ def test_first_import_writes_narrative_payloads_and_rerun_is_noop():
     assert first == {"total": 424, "created": 424, "updated": 0, "skipped": 0}
     assert second == {"total": 424, "created": 0, "updated": 0, "skipped": 424}
     assert len(rows) == 424
-    assert sum(1 for row in rows if row.stem["collection"] == "langup") == 22
+    langup = [row for row in rows if row.stem["collection"] == "langup"]
+    assert len(langup) == 22
+    assert all(row.stem["payload"]["genre"] == "argumentative" for row in langup)
     assert all(
-        row.stem["payload"]["genre"] == "narrative"
-        for row in rows
-        if row.stem["collection"] == "langup"
+        row.stem["payload"]["editorialRevision"] == WENSHU_LANGUP_ARGUMENTATIVE_REVISION
+        for row in langup
     )
 
     async def count_langup():
@@ -207,7 +313,7 @@ def test_reseed_upgrades_legacy_langup_once_then_stays_idempotent():
     langup = [row for row in wenshu if row.stem["collection"] == "langup"]
     assert len(wenshu) == 424
     assert len(langup) == 22
-    assert all(row.stem["payload"]["genre"] == "narrative" for row in langup)
+    assert all(row.stem["payload"]["genre"] == "argumentative" for row in langup)
     assert all("editorial" in row.stem["source"] for row in langup)
     assert len(contexts) == 24 + 185
 
@@ -216,10 +322,10 @@ def test_reseed_preserves_user_wenshu_profile_and_personal_material():
     async def seed_user():
         async with SessionLocal() as db:
             user = User(
-                authentik_uid="uid-narrative-user",
-                username="narrative-user",
-                email="narrative@example.com",
-                name="Narrative",
+                authentik_uid="uid-langup-user",
+                username="langup-user",
+                email="langup@example.com",
+                name="Langup",
             )
             db.add(user)
             await db.flush()

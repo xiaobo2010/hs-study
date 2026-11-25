@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookmarkPlus, Check, MessageCircle, Pencil, Plus, Star, Trash2 } from 'lucide-vue-next'
+import { BookmarkPlus, Check, MessageCircle, Star } from 'lucide-vue-next'
 import { composeFrame, typeName } from './wenshuEngine'
 import { useWenshuLibrary } from './wenshuApi'
 import { createWritingMaterial } from '@/api/chinese'
@@ -13,9 +13,8 @@ import type { WenshuMaterial, WenshuMyPassage } from './wenshuTypes'
 import WenshuMaterialDetail from './WenshuMaterialDetail.vue'
 import WenshuState from './WenshuState.vue'
 
-const props = withDefaults(defineProps<{ embedded?: boolean; scope?: 'all' | 'public' | 'mine' }>(), {
+withDefaults(defineProps<{ embedded?: boolean }>(), {
   embedded: false,
-  scope: 'all',
 })
 const emit = defineEmits<{ (e: 'saved-personal'): void }>()
 
@@ -49,7 +48,7 @@ watch(identity, () => {
 const route = useRoute()
 const router = useRouter()
 const { state: lib, ensure, reload } = useWenshuLibrary()
-const { state: meState, me, ensure: ensureMe, mutate } = useWenshuMe()
+const { me, ensure: ensureMe, mutate } = useWenshuMe()
 
 onMounted(() => {
   void ensure()
@@ -74,15 +73,10 @@ const themeFilter = ref('')
 const favOnly = ref(false)
 const kw = ref('')
 const detail = ref<WenshuMaterial | null>(null)
-const form = ref<{ id: string; type: string; title: string; text: string; quote: string; themes: string; usage: string } | null>(null)
 const tryClaim = ref('')
 const tryOut = ref<ReturnType<typeof composeFrame> | null>(null)
 
-const all = computed<WenshuMaterial[]>(() => {
-  if (props.scope === 'public') return lib.data?.cards ?? []
-  if (props.scope === 'mine') return me.myCards ?? []
-  return [...(me.myCards ?? []), ...(lib.data?.cards ?? [])]
-})
+const all = computed<WenshuMaterial[]>(() => lib.data?.cards ?? [])
 
 const themes = computed(() => {
   const map: Record<string, number> = {}
@@ -187,49 +181,6 @@ function toggleFav(m: WenshuMaterial): void {
   showToast('正在保存…')
 }
 
-function openForm(m?: WenshuMaterial): void {
-  form.value = m
-    ? { id: m.id, type: m.type, title: m.title, text: m.text, quote: m.quote || '', themes: (m.themes || []).join('，'), usage: m.usage || '' }
-    : { id: '', type: 'person', title: '', text: '', quote: '', themes: '', usage: '' }
-}
-
-function saveForm(): void {
-  const f = form.value
-  if (!f) return
-  if (!f.text.trim()) {
-    showToast('表述不能为空')
-    return
-  }
-  mutate((s) => {
-    const patch: Pick<WenshuMaterial, 'type' | 'title' | 'text' | 'quote' | 'themes' | 'usage'> = {
-      type: f.type,
-      title: f.title.trim() || '未命名素材',
-      text: f.text.trim(),
-      quote: f.quote.trim() || undefined,
-      themes: f.themes.split(/[，,、\s]+/).filter(Boolean),
-      usage: f.usage.trim() || undefined,
-    }
-    const idx = s.myCards.findIndex((x) => x.id === f.id)
-    if (idx >= 0) {
-      s.myCards[idx] = { ...s.myCards[idx]!, ...patch }
-    } else {
-      s.myCards.unshift({ id: f.id || 'my' + Date.now(), ...patch, source: '我添加的', mine: true })
-    }
-  })
-  form.value = null
-  showToast('正在保存…')
-}
-
-function removeCard(m: WenshuMaterial): void {
-  if (!window.confirm(`删掉素材卡「${m.title}」？`)) return
-  mutate((s) => {
-    s.myCards = s.myCards.filter((x) => x.id !== m.id)
-    s.fav = s.fav.filter((x) => x !== m.id)
-  })
-  if (detail.value?.id === m.id) detail.value = null
-  showToast('正在保存…')
-}
-
 function runTry(): void {
   const m = detail.value
   if (!m) return
@@ -301,16 +252,15 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
 <template>
   <div class="min-w-0">
     <WenshuState
-      :loading="scope === 'mine' ? meState.loading && !meState.loaded : lib.loading && !lib.loaded"
-      :error="scope === 'mine' ? (meState.error && !meState.loaded ? meState.error : '') : (lib.error && !lib.loaded ? lib.error : '')"
-      :empty="scope === 'mine' ? meState.loaded && !list.length : lib.loaded && !list.length"
-      :empty-title="scope === 'mine' ? '还没有历史素材卡' : '没有匹配的素材'"
-      :empty-text="scope === 'mine' ? '旧版素材卡会出现在这里，仍可查看与编辑；新素材请用「录入素材」或「AI 生成」。' : '换个筛选条件试试。'"
-      @retry="scope === 'mine' ? ensureMe() : reload()"
+      :loading="lib.loading && !lib.loaded"
+      :error="lib.error && !lib.loaded ? lib.error : ''"
+      :empty="lib.loaded && !list.length"
+      empty-title="没有匹配的素材"
+      empty-text="换个筛选条件试试。"
+      @retry="reload()"
     >
       <template #actions>
         <button type="button" class="btn-ghost" @click="pickType(''); favOnly = false; kw = ''">清掉筛选</button>
-        <button v-if="!embedded" type="button" class="btn-ink" @click="openForm()">新建素材卡</button>
       </template>
     </WenshuState>
 
@@ -334,10 +284,9 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
         </div>
         <label for="card-kw" class="sr-only">搜人物、金句、话题</label>
         <input id="card-kw" v-model="kw" class="input ml-auto h-10 min-w-40 flex-1 sm:max-w-56" placeholder="搜人物、金句、话题" />
-        <button v-if="!embedded" type="button" class="btn-ink h-10" @click="openForm()"><Plus class="h-4 w-4" aria-hidden="true" />新建素材卡</button>
       </div>
 
-      <div v-if="scope !== 'mine' && typeFilter === 'person'" class="mb-2 flex flex-wrap items-center gap-1.5">
+      <div v-if="typeFilter === 'person'" class="mb-2 flex flex-wrap items-center gap-1.5">
         <span class="text-xs text-ink-faint">时代</span>
         <button
           type="button"
@@ -354,7 +303,7 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
           @click="eraFilter = e[0]"
         >{{ e[1] }}</button>
       </div>
-      <div v-if="scope !== 'mine' && (typeFilter === 'theory' || typeFilter === 'event' || typeFilter === 'person')" class="mb-2 flex flex-wrap items-center gap-1.5">
+      <div v-if="typeFilter === 'theory' || typeFilter === 'event' || typeFilter === 'person'" class="mb-2 flex flex-wrap items-center gap-1.5">
         <span class="text-xs text-ink-faint">领域</span>
         <button
           type="button"
@@ -371,7 +320,7 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
           @click="fieldFilter = f"
         >{{ f }}</button>
       </div>
-      <div v-if="scope !== 'mine' && (typeFilter === 'quote' || typeFilter === 'poem')" class="mb-2 flex flex-wrap items-center gap-1.5">
+      <div v-if="typeFilter === 'quote' || typeFilter === 'poem'" class="mb-2 flex flex-wrap items-center gap-1.5">
         <span class="text-xs text-ink-faint">国别</span>
         <button
           v-for="r in ['', '中国', '外国']"
@@ -411,7 +360,6 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="chip border border-chinese/25 bg-chinese/[0.05] text-chinese">{{ typeName(m.type) }}</span>
               <span v-if="(m.type === 'person' || m.type === 'theory') && m.field" class="chip border border-line text-ink-soft">{{ m.field }}</span>
-              <span v-if="m.mine" class="chip border border-warn/30 bg-warn/[0.06] text-warn">我的</span>
               <button type="button" class="btn-ghost ml-auto h-8 w-8 p-0" :aria-label="me.fav.includes(m.id) ? '取消收藏' : '收藏'" @click="toggleFav(m)">
                 <Star class="h-4 w-4" :class="me.fav.includes(m.id) ? 'fill-warn text-warn' : 'text-ink-faint'" aria-hidden="true" />
               </button>
@@ -427,7 +375,6 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
               <button type="button" class="btn-ghost h-8" @click="detail = m">配段</button>
               <button type="button" class="btn-ghost h-8" @click="copyText(m.text, '表述已复制')">复制</button>
               <button
-                v-if="!m.mine"
                 type="button"
                 class="btn-ghost h-8"
                 :disabled="savingId === m.id || savedIds.has(m.id)"
@@ -437,10 +384,6 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
                 <BookmarkPlus v-else class="h-3.5 w-3.5" aria-hidden="true" />
                 {{ savedIds.has(m.id) ? '已存入个人素材库' : savingId === m.id ? '存入中…' : '存到个人素材库' }}
               </button>
-              <template v-if="m.mine">
-                <button type="button" class="btn-ghost h-8" @click="openForm(m)"><Pencil class="h-3.5 w-3.5" aria-hidden="true" />编辑</button>
-                <button type="button" class="btn-ghost h-8 text-danger" @click="removeCard(m)"><Trash2 class="h-3.5 w-3.5" aria-hidden="true" />删</button>
-              </template>
             </div>
           </article>
         </div>
@@ -495,46 +438,6 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
               <button type="button" class="btn-ink h-8" @click="pushToPractice(detail)">带去主题练习</button>
             </div>
           </div>
-        </div>
-      </div>
-    </div>
-
-    <div v-if="form" class="fixed inset-0 z-40 flex items-end justify-center bg-ink/40 p-3 sm:items-center" @click.self="form = null">
-      <div class="card max-h-[88vh] w-full max-w-xl overflow-y-auto p-5" role="dialog" aria-modal="true">
-        <h2 class="font-display text-xl font-medium text-ink">{{ form.id ? '编辑素材卡' : '新建素材卡' }}</h2>
-        <div class="mt-4 space-y-3">
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label for="fm-type" class="label">类型</label>
-              <select id="fm-type" v-model="form.type" class="input h-10">
-                <option v-for="t in [['person', '人物'], ['theory', '理论'], ['quote', '名言'], ['poem', '诗歌'], ['event', '现象']] as const" :key="t[0]" :value="t[0]">{{ t[1] }}</option>
-              </select>
-            </div>
-            <div>
-              <label for="fm-title" class="label">标题（人物名／概念名）</label>
-              <input id="fm-title" v-model="form.title" class="input" placeholder="如：伦勃朗" />
-            </div>
-          </div>
-          <div>
-            <label for="fm-text" class="label">可直接写进段落的表述</label>
-            <textarea id="fm-text" v-model="form.text" rows="4" class="input block resize-y !text-base" />
-          </div>
-          <div>
-            <label for="fm-quote" class="label">金句（可留空）</label>
-            <input id="fm-quote" v-model="form.quote" class="input" placeholder="原句，注意作者与出处准确" />
-          </div>
-          <div>
-            <label for="fm-themes" class="label">话题标签（逗号分隔）</label>
-            <input id="fm-themes" v-model="form.themes" class="input" placeholder="苦难，创造，尊严" />
-          </div>
-          <div>
-            <label for="fm-usage" class="label">适用话题说明</label>
-            <input id="fm-usage" v-model="form.usage" class="input" placeholder="论……；反驳……" />
-          </div>
-        </div>
-        <div class="mt-4 flex flex-wrap justify-end gap-2">
-          <button type="button" class="btn-ghost" @click="form = null">取消</button>
-          <button type="button" class="btn-ink" @click="saveForm">保存</button>
         </div>
       </div>
     </div>

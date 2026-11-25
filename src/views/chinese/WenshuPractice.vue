@@ -9,6 +9,7 @@ import { fetchWenshuCards, useWenshuLibrary } from './wenshuApi'
 import { askCoachCompose } from './wenshuCoach'
 import { goW } from './wenshuNav'
 import { copyText, setHandoff, showToast, useWenshuMe } from './wenshuStore'
+import { usePracticeSaver } from './wenshuPracticeSave'
 import type { WenshuMaterial, WenshuQuestion } from './wenshuTypes'
 import WenshuMaterialDetail from './WenshuMaterialDetail.vue'
 import WenshuState from './WenshuState.vue'
@@ -17,6 +18,7 @@ const route = useRoute()
 const router = useRouter()
 const { state: lib, ensure, reload } = useWenshuLibrary()
 const { me, ensure: ensureMe, mutate } = useWenshuMe()
+const practice = usePracticeSaver()
 
 onMounted(() => {
   void ensure()
@@ -30,6 +32,7 @@ const detail = ref<WenshuMaterial | null>(null)
 const feedback = ref<FrameworkFeedback | null>(null)
 const feedbackBusy = ref(false)
 const feedbackError = ref('')
+const savingBlocks = ref(false)
 
 const questions = computed<WenshuQuestion[]>(() => {
   const libQs = lib.data?.questions ?? []
@@ -218,6 +221,40 @@ function sendToReview(): void {
   showToast('已带入作文批改')
 }
 
+async function saveParagraph(): Promise<void> {
+  const q = currentQ.value
+  if (!q || savingBlocks.value) return
+  const text = fullText(q.id)
+  if (count(text) < 20) {
+    showToast('先写满两三格再保存')
+    return
+  }
+  savingBlocks.value = true
+  try {
+    const result = await practice.save({
+      title: `主体段 · ${q.year} ${q.region}`,
+      kind: 'paragraph',
+      content: text,
+      source: `practice:${q.id}`,
+      metadata: {
+        sourceType: 'question',
+        sourceId: q.id,
+        mother: q.mother,
+        slots: { ...blocksOf(q.id) },
+        genre: 'argumentative',
+      },
+    })
+    if (result.status === 'stale') return
+    if (result.status === 'failed') {
+      showToast(`保存失败：${result.error}`)
+      return
+    }
+    showToast('已保存到我的练习')
+  } finally {
+    savingBlocks.value = false
+  }
+}
+
 function clearCurrent(): void {
   const q = currentQ.value
   if (!q) return
@@ -255,7 +292,7 @@ watch(() => route.query.card, (id) => {
       :error="lib.error && !lib.loaded ? lib.error : ''"
       :empty="lib.loaded && !questions.length"
       empty-title="题库还没有题目"
-      empty-text="书库导入完成后可选题练习；也可以先去真题题库补录一道。"
+      empty-text="书库导入完成后可选题练习，也可以先去真题题库补录一道。"
       @retry="reload"
     >
       <template #actions>
@@ -333,9 +370,9 @@ watch(() => route.query.card, (id) => {
               <button type="button" class="btn-ghost h-9" :disabled="feedbackBusy" @click="judgeFramework">
                 <Sparkles class="h-4 w-4" aria-hidden="true" />{{ feedbackBusy ? '评判中…' : 'AI 评判框架' }}
               </button>
-              <span class="text-xs text-ink-faint">写完分论点再匹配素材，按话题词挑人，不是随机给卡。</span>
+              <span class="text-xs text-ink-faint">先写分论点再匹配素材，按话题词挑人，不是随机给卡。</span>
             </div>
-            <p v-if="feedbackBusy" class="mt-2 text-sm text-ink-faint" role="status">正在评判分论点与结构，通常需要十几秒。</p>
+            <p v-if="feedbackBusy" class="mt-2 text-sm text-ink-faint" role="status">正在评判，约十几秒。</p>
             <p v-if="feedbackError" class="mt-2 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">框架评判失败：{{ feedbackError }}</p>
             <div v-if="feedback" class="mt-4 space-y-3">
               <div class="rounded-xl border-l-2 border-chinese bg-chinese/[0.03] p-4">
@@ -412,7 +449,7 @@ watch(() => route.query.card, (id) => {
               <button type="button" class="btn-ghost ml-auto h-8" @click="detail = currentCard">看卡全文</button>
             </div>
             <p v-if="relTopics.length" class="mt-2 break-words text-sm leading-6 text-success">共用话题：{{ relTopics.map((x) => '「' + x + '」').join('') }}——接得上。</p>
-            <p v-else class="mt-2 break-words text-sm leading-6 text-warn">这张卡和分论点几乎没有共用话题，接起来会各说各话：换一张更贴的，或把分论点关键词改成素材里的话题词。</p>
+            <p v-else class="mt-2 break-words text-sm leading-6 text-warn">这张卡和分论点话题不搭，换一张更贴的，或改分论点关键词。</p>
             <div class="mt-3 space-y-2">
               <div v-for="part in composed.parts" :key="part.role" class="flex items-baseline gap-2">
                 <span class="chip shrink-0 border border-line text-ink-soft">{{ part.role }}</span>
@@ -433,7 +470,7 @@ watch(() => route.query.card, (id) => {
               ><MessageCircle class="h-4 w-4" aria-hidden="true" />请教练补写缺环</button>
               <button type="button" class="btn-ghost h-9" :disabled="!composed.text" @click="copyText(composed.text, '整段已复制')">复制已装配部分</button>
             </div>
-            <p class="mt-2 text-xs leading-6 text-ink-faint">只装配真实内容：观点句来自你的分论点，其余来自素材卡原文，空缺不编造句子。</p>
+            <p class="mt-2 text-xs leading-6 text-ink-faint">观点句来自你的分论点，其余取自素材卡原文，空缺不补写。</p>
           </section>
 
           <section class="card min-w-0 p-4 sm:p-5" aria-label="我的主体段">
@@ -443,7 +480,7 @@ watch(() => route.query.card, (id) => {
                 {{ SLOTS.reduce((n, s) => n + count(blocksOf(currentQ.id)[s] || ''), 0) }} 字 · {{ SLOTS.filter((s) => count(blocksOf(currentQ.id)[s] || '') > 4).length }}/6 格
               </span>
             </div>
-            <p class="mt-1 text-xs leading-6 text-ink-faint">按表达需要组织观点、阐释、事例和分析，可补充不同视角或收束。无需填满每一项，结构齐全也不代表论证已经充分。</p>
+            <p class="mt-1 text-xs leading-6 text-ink-faint">按需要组织观点、阐释、事例和分析。不必填满，结构齐全也不等于论证充分。</p>
             <div class="mt-3 space-y-3">
               <div v-for="slot in SLOTS" :key="slot" class="grid items-start gap-1.5 sm:grid-cols-[8rem_minmax(0,1fr)]">
                 <div>
@@ -462,6 +499,7 @@ watch(() => route.query.card, (id) => {
               </div>
             </div>
             <div class="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
+              <button type="button" class="btn-ink h-10 disabled:opacity-40" :disabled="count(fullText(currentQ.id)) < 20 || savingBlocks" @click="saveParagraph">{{ savingBlocks ? '保存中…' : '保存到我的练习' }}</button>
               <button type="button" class="btn-ghost h-10" :disabled="!fullText(currentQ.id)" @click="copyText(fullText(currentQ.id), '整段已复制')">复制整段</button>
               <button type="button" class="btn-ghost h-10" :disabled="count(fullText(currentQ.id)) < 20" @click="sendToRewrite"><PenLine class="h-4 w-4" aria-hidden="true" />送去诊断</button>
               <button type="button" class="btn-ghost h-10" :disabled="count(fullText(currentQ.id)) < 20" @click="sendToReview">送去作文批改</button>

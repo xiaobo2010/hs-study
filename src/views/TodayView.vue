@@ -55,8 +55,8 @@ const activityMetrics = [
 const numberFormat = new Intl.NumberFormat('zh-CN')
 
 function metricDetail(key: (typeof activityMetrics)[number]['key']) {
-  if (key === 'attempts') return '每次作答都记录，不限对错'
-  if (key === 'words') return activityRange.value === 'today' ? '今天练过的单词，重复只记一次' : '历史练过的单词，重复只记一次'
+  if (key === 'attempts') return '每次作答都记录，对错都算'
+  if (key === 'words') return activityRange.value === 'today' ? '今天练过的词，重复只算一次' : '历史练过的词，重复只算一次'
   return '每次提交的写作版本'
 }
 
@@ -85,7 +85,7 @@ const quickEntries = [
     <PageHeader
       :eyebrow="`今日学习 · ${dateLabel}`"
       :title="`${greeting}，今天也拾级而上`"
-      desc="从一道题、一个词或一段文字开始。每一次真实练习，都在慢慢积累。"
+      desc="从一道题、一个词或一段文字开始。"
       accent="brand"
     />
 
@@ -138,7 +138,7 @@ const quickEntries = [
             >开始练习 <ArrowUpRight class="h-4 w-4" aria-hidden="true" /></RouterLink>
           </div>
         </div>
-        <p v-else class="px-5 py-7 text-sm leading-7 text-ink-soft sm:px-7">学习记录暂时无法显示，你仍可以从下面的入口开始练习。</p>
+        <p v-else class="px-5 py-7 text-sm leading-7 text-ink-soft sm:px-7">学习记录暂时无法显示，可从下面入口开始练习。</p>
       </section>
 
       <div class="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">

@@ -224,7 +224,7 @@ onBeforeUnmount(() => askController?.abort())
 
 <template>
   <div class="mx-auto max-w-[88rem]" data-od-id="math-lab-page">
-    <PageHeader eyebrow="数学 · 探究实验室" title="把问题画出来，也算清楚" desc="函数图像与科学计算共享一个探究工作台。AI 可以提出建议，但只有你能应用修改和保存结果。" accent="math" compact />
+    <PageHeader eyebrow="数学 · 探究实验室" title="把问题画出来，也算清楚" desc="函数图像与科学计算共用一个工作台；AI 只提建议，改不改、存不存由你决定。" accent="math" compact />
 
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <SegmentedTabs v-model="tab" :tabs="tabs" accent="math" aria-label="数学探究工具" />
@@ -243,7 +243,7 @@ onBeforeUnmount(() => askController?.abort())
         <button type="submit" class="btn-brand min-h-11 bg-math text-on-accent hover:bg-math/90" :disabled="saving || !saveTitle.trim()">{{ saving ? '保存中…' : '确认保存' }}</button>
         <button type="button" class="btn-ghost min-h-11" @click="saveOpen = false">取消</button>
       </div>
-      <p id="save-exploration-title" class="mt-2 text-xs leading-6 text-ink-soft">演示模式会保存到此浏览器；正式模式由个人账户存储，不会伪装保存成功。</p>
+      <p id="save-exploration-title" class="mt-2 text-xs leading-6 text-ink-soft">演示模式存到本机浏览器；正式模式存进个人账户。</p>
       <p v-if="saveError" class="mt-2 text-xs text-danger" role="alert">{{ saveError }}</p>
     </form>
     <p v-if="saveMessage" class="mb-4 flex items-center gap-2 rounded-xl border border-success/30 bg-success/[0.05] px-4 py-3 text-sm text-success" role="status"><Check class="size-4" aria-hidden="true" />{{ saveMessage }}。<RouterLink to="/library" class="inline-flex items-center gap-1 font-medium underline underline-offset-4">去管理<ArrowUpRight class="size-3.5" /></RouterLink></p>
@@ -257,7 +257,7 @@ onBeforeUnmount(() => askController?.abort())
       <aside class="card min-w-0 p-4 sm:p-5 xl:sticky xl:top-[calc(var(--shell-header-height)+1.5rem)]" aria-labelledby="math-ai-title">
         <div class="flex items-center gap-2">
           <span class="grid size-9 place-items-center rounded-xl bg-math/[0.07] text-math"><Sparkles class="size-4" aria-hidden="true" /></span>
-          <div><h2 id="math-ai-title" class="font-display text-xl font-medium text-ink">问 AI，也保留决定权</h2><p class="text-xs text-ink-faint">{{ useMock ? '演示回复 · 不消耗 AF' : '提议经校验后才会展示' }}</p></div>
+          <div><h2 id="math-ai-title" class="font-display text-xl font-medium text-ink">AI 提议</h2><p class="text-xs text-ink-faint">{{ useMock ? '演示回复 · 不消耗 AF' : '经校验后才会展示' }}</p></div>
         </div>
         <form class="mt-4" @submit.prevent="ask">
           <label for="math-lab-question" class="label">关于当前{{ activeLabel }}的问题</label>

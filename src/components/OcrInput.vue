@@ -59,7 +59,7 @@ function addImages(event: Event) {
     queue.value.push({ id: ++nextId, file })
   }
   selectionError.value = rejected
-    ? `${rejected} 张图片无法添加。请选择非空且不超过 8 MB 的 JPG、PNG 或 WebP 图片。`
+    ? `${rejected} 张图片未能添加：仅支持 JPG、PNG、WebP，单张不超过 8 MB。`
     : ''
 }
 
@@ -117,10 +117,10 @@ function errorText(error: unknown, uploaded: boolean): string {
     if (error.code === 'storage_quota_exceeded') return '图片存储空间不足，释放空间后可重试。'
     if (error.code === 'AI_NO_PROVIDER') return '图片识别服务暂不可用，请稍后重试。'
     if (error.code === 'AI_OCR_IMAGE_TOO_LARGE' || error.status === 413) {
-      return '图片超过服务允许的大小，请移除后换一张较小的图片。'
+      return '图片太大，换一张再试。'
     }
     if (error.code === 'AI_UNSUPPORTED_MEDIA' || error.status === 415) {
-      return '图片格式不受支持，请移除后换一张图片。'
+      return '格式不支持，换一张图片。'
     }
   }
   return uploaded ? '识别失败，请重试。' : '上传失败，请重试。'
@@ -176,19 +176,19 @@ async function recognize() {
       if (!text) {
         failure.value = {
           id: item.id,
-          text: `「${activeFile.value}」未识别到文字。可以重试，或移除后换一张清晰的图片。`,
+          text: `「${activeFile.value}」没识别到文字，换一张清晰的图再试。`,
         }
         return
       }
 
       if (props.maxLength && appendOcrText(props.currentText ?? '', text).length > props.maxLength) {
-        failure.value = { id: item.id, text: `追加后超过 ${props.maxLength} 字上限。请先精简输入文字，再点重试；本次识别结果已保留。` }
+        failure.value = { id: item.id, text: `追加后超过 ${props.maxLength} 字。精简后重试，识别结果已保留。` }
         return
       }
 
       queue.value.shift()
       recognized++
-      notice.value = `已识别 ${recognized} 张图片，请核对识别文字。`
+      notice.value = `已识别 ${recognized} 张，请校对文字。`
       emit('recognized', text)
       await nextTick()
     }
@@ -255,8 +255,7 @@ async function recognize() {
       <button v-if="preserveImage && queue.length === 1" type="button" class="btn-ghost min-h-11 px-3 text-xs" :disabled="disabled || busy" @click="useOriginalImage">含图形，按原图解题</button>
     </div>
     <p :id="hintId" class="text-xs leading-5 text-ink-soft">
-      JPG / PNG / WebP · 每张 ≤ 8 MB · 按顺序追加，识别后请校对。
-      {{ useMock ? '演示不上传、不消耗 AF。' : '开始识别后上传，可能消耗 AF。' }}
+      {{ useMock ? '演示模式不上传，按顺序追加。' : '识别时上传，按顺序追加，可能消耗 AF。' }}
     </p>
     <ol v-if="queue.length" class="list-decimal space-y-1 pl-5 text-sm text-ink">
       <li v-for="item in queue" :key="item.id" class="marker:text-ink-soft">

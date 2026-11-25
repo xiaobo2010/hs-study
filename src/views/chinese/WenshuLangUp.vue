@@ -7,6 +7,7 @@ import { useWenshuLibrary } from './wenshuApi'
 import { askCoachLangUp } from './wenshuCoach'
 import { goMaterials, goW } from './wenshuNav'
 import { copyText, fmtDay, showToast, useWenshuMe } from './wenshuStore'
+import { usePracticeSaver } from './wenshuPracticeSave'
 import type { WenshuDrill, WenshuLexiconItem } from './wenshuTypes'
 import WenshuState from './WenshuState.vue'
 
@@ -14,6 +15,7 @@ const route = useRoute()
 const router = useRouter()
 const { state: lib, ensure, reload } = useWenshuLibrary()
 const { me, ensure: ensureMe, mutate } = useWenshuMe()
+const practice = usePracticeSaver()
 
 const lexCat = ref('')
 const lexKw = ref('')
@@ -21,6 +23,8 @@ const showDemo = ref(false)
 const sel = ref(-1)
 const noteEdit = ref(false)
 const noteText = ref('')
+const savingDraft = ref(false)
+const starBusy = ref('')
 
 onMounted(() => {
   void ensure()
@@ -32,7 +36,7 @@ const tab = computed({
   set: (v: 'drill' | 'lex') => { mutate((m) => { m.langup.tab = v }) },
 })
 
-const drills = computed<WenshuDrill[]>(() => lib.data?.drills ?? [])
+const drills = computed<WenshuDrill[]>(() => (lib.data?.drills ?? []).filter((d) => d.genre === 'argumentative'))
 const cards = computed(() => [...(lib.data?.cards ?? []), ...(me.myCards ?? [])])
 
 const current = computed<WenshuDrill | null>(() => {
@@ -81,7 +85,10 @@ const draft = computed({
   },
 })
 
-const history = computed(() => (current.value ? me.langup.hist[current.value.id] ?? [] : []))
+const history = computed(() => {
+  if (!current.value) return []
+  return (me.langup.hist[current.value.id] ?? []).filter((entry) => entry.genre === 'argumentative')
+})
 const lastVersion = computed(() => (history.value.length ? history.value[history.value.length - 1]! : null))
 
 const demoSents = computed(() => (current.value ? splitSent(current.value.demo) : []))
@@ -103,8 +110,10 @@ const notesList = computed(() => {
 function starIdx(i: number): number {
   const d = current.value
   if (!d) return -1
-  return me.langup.star.findIndex((s) => s.id === d.id && s.i === i)
+  return me.langup.star.findIndex((s) => s.id === d.id && s.i === i && s.genre === 'argumentative')
 }
+
+const starPending = computed(() => !!starBusy.value)
 
 const usedWords = computed(() => {
   const d = current.value
@@ -182,41 +191,106 @@ function saveNote(): void {
   showToast(txt ? '批注已存' : '批注已清空')
 }
 
-function toggleStar(): void {
+async function toggleStar(): Promise<void> {
   const d = current.value
-  if (!d || sel.value < 0) return
-  const k = starIdx(sel.value)
-  mutate((m) => {
+  const i = sel.value
+  if (!d || i < 0) return
+  const sentence = demoSents.value[i] || ''
+  if (!sentence.trim()) return
+  if (starBusy.value) return
+  const k = starIdx(i)
+  starBusy.value = `${d.id}:${i}`
+  try {
     if (k >= 0) {
-      m.langup.star.splice(k, 1)
+      const entry = me.langup.star[k]!
+      const result = await practice.removeCollection(entry.practiceId!)
+      if (result.status === 'stale') return
+      if (result.status === 'failed') {
+        showToast(`取消收藏失败：${result.error}`)
+        return
+      }
+      mutate((m) => {
+        const idx = m.langup.star.findIndex((s) => s.id === d.id && s.i === i && s.genre === 'argumentative')
+        if (idx >= 0) m.langup.star.splice(idx, 1)
+      })
       showToast('已取消收藏')
     } else {
-      m.langup.star.unshift({ id: d.id, i: sel.value, t: demoSents.value[sel.value] || '', at: Date.now() })
-      showToast('已收藏，可以在「我的练习」里回看')
+      const result = await practice.save({
+        title: `摘句 · ${(d.skill || '议论升格').slice(0, 18)}`,
+        kind: 'collection',
+        content: sentence,
+        source: `langup:${d.id}#${i}`,
+        metadata: {
+          sourceType: 'langup-sentence',
+          drillId: d.id,
+          sentenceIndex: i,
+          genre: 'argumentative',
+        },
+      })
+      if (result.status === 'stale') return
+      if (result.status === 'failed') {
+        showToast(`收藏失败：${result.error}`)
+        return
+      }
+      mutate((m) => {
+        if (m.langup.star.some((s) => s.id === d.id && s.i === i && s.genre === 'argumentative')) return
+        m.langup.star.unshift({
+          id: d.id,
+          i,
+          t: sentence,
+          at: Date.now(),
+          genre: 'argumentative',
+          practiceId: result.practice.id,
+        })
+      })
+      showToast('已收藏到我的练习')
     }
-  })
+  } finally {
+    starBusy.value = ''
+  }
 }
 
-function pushVersion(final: boolean): void {
+async function pushVersion(final: boolean): Promise<void> {
   const d = current.value
-  if (!d) return
-  const txt = (me.langup.draft[d.id] || '').trim()
+  if (!d || savingDraft.value) return
+  const snapshotDraft = me.langup.draft[d.id] ?? ''
+  const txt = snapshotDraft.trim()
   if (txt.length < 8) {
     showToast('先写一点再存')
     return
   }
-  const list = me.langup.hist[d.id] ?? []
-  const last = list[list.length - 1]
-  if (last && last.t === txt) {
-    showToast('这一稿和上一稿一样，没重复存')
-    return
+  savingDraft.value = true
+  try {
+    const result = await practice.save({
+      title: `语言升格 · ${d.plain.slice(0, 18)}`,
+      kind: 'language',
+      content: txt,
+      source: `langup:${d.id}`,
+      metadata: {
+        sourceType: 'langup',
+        drillId: d.id,
+        words: d.words,
+        genre: 'argumentative',
+      },
+    })
+    if (result.status === 'stale') return
+    if (result.status === 'failed') {
+      showToast(`保存失败：${result.error}`)
+      return
+    }
+    mutate((m) => {
+      m.langup.hist[d.id] = [{
+        t: txt,
+        at: Date.now(),
+        genre: 'argumentative',
+        practiceId: result.practice.id,
+      }]
+      if (final && (m.langup.draft[d.id] ?? '') === snapshotDraft) m.langup.draft[d.id] = ''
+    })
+    showToast(final ? '已保存，开始写下一版' : '已保存到我的练习')
+  } finally {
+    savingDraft.value = false
   }
-  mutate((m) => {
-    if (!m.langup.hist[d.id]) m.langup.hist[d.id] = []
-    m.langup.hist[d.id]!.push({ t: txt, at: Date.now() })
-    if (final) m.langup.draft[d.id] = ''
-  })
-  showToast(final ? '已收进档案，开始写下一版' : '已存档')
 }
 
 function sendToDiagnose(): void {
@@ -258,30 +332,31 @@ watch(current, () => {
       :error="lib.error && !lib.loaded ? lib.error : ''"
       :empty="lib.loaded && !drills.length && !lexicon.length"
       empty-title="练习还没装进来"
-      empty-text="书库导入完成后，这里会出现换词练习与词库。"
+      empty-text="书库导入完成后，这里会出现议论升格练习与词库。"
       @retry="reload"
     />
 
     <template v-if="lib.loaded">
       <div class="mb-4 flex flex-wrap items-center gap-1.5">
-        <button type="button" class="chip border" :class="tab === 'drill' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'drill'">细节表达 <span class="opacity-60">{{ drills.length }}</span></button>
+        <button type="button" class="chip border" :class="tab === 'drill' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'drill'">论证表达 <span class="opacity-60">{{ drills.length }}</span></button>
         <button type="button" class="chip border" :class="tab === 'lex' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'lex'">词库 <span class="opacity-60">{{ lexicon.length }}</span></button>
         <RouterLink to="/library?tab=practice" class="chip border border-line text-ink-soft"><UserRound class="h-3.5 w-3.5" aria-hidden="true" />我的练习</RouterLink>
-        <span class="ml-auto self-center text-xs text-ink-faint">记叙文 · 细节表达：把画面、动作与感受写具体，写完的稿子收在「我的练习」</span>
+        <span class="ml-auto self-center text-xs text-ink-faint">议论文 · 论证表达：把观点、概念、因果与边界说清楚，稿子存进「我的练习」</span>
       </div>
 
       <template v-if="tab === 'drill'">
         <div v-if="!current" class="card p-8 text-center text-[15px] text-ink-faint">练习还没装进来。</div>
         <div v-else class="grid gap-4 xl:grid-cols-2">
           <section class="card paper-workspace min-w-0 p-4 sm:p-5" aria-label="本轮任务">
-            <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">本 轮 原 句</p>
+            <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">本 轮 议 题 句</p>
             <p class="mt-2.5 break-words font-display text-lg leading-8 text-ink">{{ current.plain }}</p>
-            <p class="mt-3 break-words text-sm leading-7 text-ink-soft">写成一段 120—180 字的记叙文字：<b class="text-ink">至少用上下面一个词</b>，写出场景、动作与感受，别只把原句拉长。</p>
+            <p class="mt-3 break-words text-sm leading-7 text-ink-soft">写一段 120—240 字，至少用一个下面的词：先界定概念或条件，再分析因果，必要时补出适用边界，别只把原句拉长。</p>
 
             <p class="mt-5 text-xs font-medium tracking-[0.18em] text-ink-faint">本 轮 可 用 的 词</p>
             <div class="mt-2 space-y-1.5">
               <div v-for="w in current.words" :key="w" class="flex flex-wrap items-baseline gap-2">
-                <button type="button" class="font-display text-base font-medium text-chinese underline-offset-4 hover:underline" @click="lexKw = w; tab = 'lex'">{{ w }}</button>
+                <button v-if="lexWord(w)" type="button" class="font-display text-base font-medium text-chinese underline-offset-4 hover:underline" @click="lexKw = w; tab = 'lex'">{{ w }}</button>
+                <span v-else class="font-display text-base font-medium text-ink">{{ w }}</span>
                 <span v-if="lexWord(w)" class="min-w-0 break-words text-xs leading-5 text-ink-faint">{{ lexWord(w)!.gloss }}</span>
               </div>
             </div>
@@ -303,10 +378,10 @@ watch(current, () => {
             </div>
           </section>
 
-          <section class="card flex min-w-0 flex-col overflow-hidden p-4 pb-0 sm:p-5 sm:pb-0" aria-label="我的升格">
+          <section class="card flex min-w-0 flex-col overflow-hidden p-4 pb-0 sm:p-5 sm:pb-0" aria-label="我的议论升格">
             <div class="flex items-baseline justify-between">
-              <b class="font-display text-lg font-medium text-ink">我的升格</b>
-              <span class="text-xs tabular-nums text-ink-faint">{{ count(draft) }} 字 · 建议 120—180 字</span>
+              <b class="font-display text-lg font-medium text-ink">我的议论升格</b>
+              <span class="text-xs tabular-nums text-ink-faint">{{ count(draft) }} 字 · 建议 120—240 字</span>
             </div>
             <div v-if="lastVersion" class="mt-2 rounded-xl bg-ink/[0.03] p-3">
               <details>
@@ -314,19 +389,19 @@ watch(current, () => {
                 <p class="mt-2 break-words whitespace-pre-wrap text-sm leading-7 text-ink-soft">{{ lastVersion.t }}</p>
               </details>
             </div>
-            <label for="cw-input" class="sr-only">我的升格</label>
+            <label for="cw-input" class="sr-only">我的议论升格</label>
             <textarea
               id="cw-input"
               v-model="draft"
               rows="9"
               class="input mt-2 mb-4 block resize-y !text-base sm:min-h-[15rem]"
-              :placeholder="`用上「${current.words[0] || ''}」${current.words[1] ? '或「' + current.words[1] + '」' : ''}，把这句话展开成一段记叙文字，写出画面与感受。`"
+              :placeholder="`用上「${current.words[0] || ''}」${current.words[1] ? '或「' + current.words[1] + '」' : ''}，把这句话展开成一段议论：界定核心概念，说明因果或条件，指出适用边界，把判断推到可检验处。`"
             />
             <div class="mt-auto -mx-4 border-t border-line bg-ink/[0.03] sm:-mx-5" role="group" aria-label="这一稿可以做什么">
               <div class="grid grid-cols-2 gap-px bg-line sm:grid-cols-3">
                 <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05]" @click="showDemoPanel">写完看示例</button>
-                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05]" @click="pushVersion(false)">存进档案</button>
-                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05]" @click="pushVersion(true)">再写一版</button>
+                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05] disabled:opacity-40" :disabled="savingDraft" @click="pushVersion(false)">{{ savingDraft ? '保存中…' : '保存到我的练习' }}</button>
+                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05] disabled:opacity-40" :disabled="savingDraft" @click="pushVersion(true)">{{ savingDraft ? '保存中…' : '保存并再写一版' }}</button>
                 <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05]" @click="sendToDiagnose">送去修改</button>
                 <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05] disabled:opacity-40" :disabled="!draft.trim()" @click="copyText(draft, '仿写已复制')">复制</button>
                 <button type="button" class="h-11 whitespace-nowrap px-2 text-sm font-medium text-chinese transition-colors hover:bg-chinese/[0.06]" @click="askAi">AI 升格示范</button>
@@ -335,9 +410,9 @@ watch(current, () => {
           </section>
         </div>
 
-        <section v-if="showDemo && current" class="card mt-4 min-w-0 p-4 sm:p-5" aria-label="原句与升格">
+        <section v-if="showDemo && current" class="card mt-4 min-w-0 p-4 sm:p-5" aria-label="原句与议论升格">
           <div class="flex flex-wrap items-baseline gap-2">
-            <b class="font-display text-lg font-medium text-ink">原句与升格</b>
+            <b class="font-display text-lg font-medium text-ink">原句与议论升格</b>
             <span class="text-xs text-ink-faint">点任意一句 → 划线 / 标重点 / 批注 / 收藏</span>
             <button type="button" class="btn-ghost ml-auto h-8" @click="showDemo = false; sel = -1">收起</button>
           </div>
@@ -371,7 +446,7 @@ watch(current, () => {
               <button type="button" class="btn-ghost h-8" :class="markOf(sel).u ? 'border border-chinese/40 text-chinese' : ''" @click="toggleMark('u')">{{ markOf(sel).u ? '已划线' : '划线' }}</button>
               <button type="button" class="btn-ghost h-8" :class="markOf(sel).h ? 'border border-chinese/40 text-chinese' : ''" @click="toggleMark('h')">{{ markOf(sel).h ? '已标重点' : '标重点' }}</button>
               <button type="button" class="btn-ghost h-8" @click="noteEdit = true; noteText = markOf(sel).note || ''">{{ markOf(sel).note ? '改批注' : '写批注' }}</button>
-              <button type="button" class="btn-ghost h-8" @click="toggleStar()">{{ starIdx(sel) >= 0 ? '★ 已收藏' : '☆ 收藏' }}</button>
+              <button type="button" class="btn-ghost h-8 disabled:opacity-40" :disabled="starPending" @click="toggleStar()">{{ starPending ? '处理中…' : starIdx(sel) >= 0 ? '★ 已收藏' : '☆ 收藏' }}</button>
               <button type="button" class="btn-ghost h-8" @click="copyText(demoSents[sel] || '', '这句已复制')">复制这句</button>
               <button type="button" class="btn-ghost h-8" @click="sel = -1; noteEdit = false">完成</button>
             </div>
@@ -384,7 +459,7 @@ watch(current, () => {
               </div>
             </div>
           </div>
-          <p v-else class="mt-3 text-xs leading-6 text-ink-faint">点示例里的句子就能标注。划线／标重点只给你自己看；<b>收藏</b>会进「我的练习」，以后能回头找。</p>
+          <p v-else class="mt-3 text-xs leading-6 text-ink-faint">点句子就能标注。划线、标重点只给自己看；<b>收藏</b>进「我的练习」，以后能找回。</p>
 
           <div v-if="notesList.length" class="mt-3 rounded-xl bg-ink/[0.03] p-3.5">
             <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">我 的 批 注</p>
@@ -396,18 +471,21 @@ watch(current, () => {
 
           <div v-if="usedWords.length" class="mt-3 flex flex-wrap items-center gap-1.5">
             <span class="text-xs font-medium tracking-[0.12em] text-ink-faint">这段用上了</span>
-            <button v-for="w in usedWords" :key="w" type="button" class="chip border border-chinese/25 text-chinese" @click="lexKw = w; tab = 'lex'">{{ w }} →</button>
+            <template v-for="w in usedWords" :key="w">
+              <button v-if="lexWord(w)" type="button" class="chip border border-chinese/25 text-chinese" @click="lexKw = w; tab = 'lex'">{{ w }} →</button>
+              <span v-else class="chip border border-line text-ink-soft">{{ w }}</span>
+            </template>
           </div>
 
           <div class="mt-4 rounded-xl bg-ink/[0.03] p-3.5">
-            <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">为什么这样改更打动人</p>
+            <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">为什么这样改更有说服力</p>
             <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ current.why }}</p>
           </div>
 
           <div class="mt-3 rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5">
             <p class="text-xs font-medium tracking-[0.12em] text-warn">如果只把原句拉长</p>
             <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ current.miss }}</p>
-            <p class="mt-1.5 text-xs leading-6 text-ink-faint">字数变多了，信息没有变多——这是最容易被看穿的「努力」。</p>
+            <p class="mt-1.5 text-xs leading-6 text-ink-faint">字数多了，论证没多，这是最容易被看穿的「努力」。</p>
           </div>
 
           <p v-if="current.skill" class="mt-3 flex flex-wrap items-baseline gap-2 text-sm leading-7 text-ink-soft">
@@ -415,13 +493,13 @@ watch(current, () => {
           </p>
 
           <div class="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
-            <button type="button" class="btn-ghost h-9" @click="pushVersion(true)">再写一版</button>
+            <button type="button" class="btn-ghost h-9 disabled:opacity-40" :disabled="savingDraft" @click="pushVersion(true)">{{ savingDraft ? '保存中…' : '保存并再写一版' }}</button>
             <button type="button" class="btn-ghost h-9" @click="nextDrill">下一组 →</button>
             <RouterLink to="/library?tab=practice" class="btn-ghost h-9">去我的练习看存稿</RouterLink>
-            <button type="button" class="btn-ghost h-9" @click="sendToDiagnose">把我的升格送去修改</button>
+            <button type="button" class="btn-ghost h-9" @click="sendToDiagnose">把我的升格稿送去修改</button>
             <button type="button" class="btn-ghost h-9" @click="copyText(current.demo, '示例已复制')">复制示例</button>
             <button type="button" class="btn-ghost h-9" @click="tab = 'lex'">去词库</button>
-            <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />示例是书库内容；想要按你的话重写，用「AI 升格示范」。</span>
+            <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />示例来自书库；按你的话重写，用「AI 升格示范」。</span>
           </div>
         </section>
       </template>

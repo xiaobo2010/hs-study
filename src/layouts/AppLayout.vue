@@ -17,6 +17,7 @@ import AccountMenu from '@/components/AccountMenu.vue'
 import CoachWorkspace from '@/layouts/CoachWorkspace.vue'
 import CompositionRail from '@/layouts/CompositionRail.vue'
 import { compositionActiveKey } from '@/layouts/compositionRail'
+import { pageTransitionName } from '@/layouts/pageTransition'
 import DemoBanner from '@/components/DemoBanner.vue'
 import CoachLauncher from '@/components/coach/CoachLauncher.vue'
 import CoachDrawer from '@/components/coach/CoachDrawer.vue'
@@ -102,53 +103,63 @@ function openCoach() {
 </script>
 
 <template>
-  <CoachWorkspace v-if="isCoachPage">
-    <RouterView v-slot="{ Component }">
-      <component :is="Component" :badge="badge?.text" :badge-class="badge?.class" />
-    </RouterView>
-  </CoachWorkspace>
-  <div v-else class="shell-layout min-h-screen bg-paper" :data-sidebar-collapsed="ui.sidebarCollapsed">
-    <CompositionRail
-      v-if="useCompositionRail"
-      class="shell-sidebar fixed inset-y-0 left-0 z-40 hidden flex-col md:flex"
-      @toggle="ui.toggleSidebar()"
-    />
-    <AppSidebar
-      v-else
-      class="shell-sidebar fixed inset-y-0 left-0 z-40 hidden flex-col md:flex"
-      :groups="groups"
-      :collapsed="ui.sidebarCollapsed"
-      tagline="高中生 AI 学习助手"
-      @toggle="ui.toggleSidebar()"
-    />
-    <div class="shell-content">
-      <header class="sticky top-0 z-20 border-b border-line bg-paper">
-        <div class="shell-header mx-auto flex max-w-[96rem] items-center justify-between gap-3 px-5 md:px-12 lg:px-14">
-          <RouterLink to="/" class="inline-flex items-center gap-2 font-display text-lg font-medium text-ink md:hidden" aria-label="拾级首页">
-            <span class="flex h-5 items-end gap-0.5 pb-0.5" aria-hidden="true">
-              <span class="h-1.5 w-1 rounded-sm bg-brand" />
-              <span class="h-2.5 w-1 rounded-sm bg-brand" />
-              <span class="h-4 w-1 rounded-sm bg-brand" />
-            </span>
-            拾级
-          </RouterLink>
-          <AccountMenu class="ml-auto" :subtitle="`连续学习 ${study.streak} 天`" :badge="badge?.text" :badge-class="badge?.class" />
+  <div>
+    <Transition :name="pageTransitionName" mode="out-in">
+      <CoachWorkspace v-if="isCoachPage">
+        <RouterView v-slot="{ Component }">
+          <component :is="Component" :badge="badge?.text" :badge-class="badge?.class" />
+        </RouterView>
+      </CoachWorkspace>
+      <div v-else class="shell-layout min-h-screen bg-paper" :data-sidebar-collapsed="ui.sidebarCollapsed">
+        <Transition name="fade">
+          <CompositionRail
+            v-if="useCompositionRail"
+            class="shell-sidebar fixed inset-y-0 left-0 z-40 hidden flex-col md:flex"
+            @toggle="ui.toggleSidebar()"
+          />
+          <AppSidebar
+            v-else
+            class="shell-sidebar fixed inset-y-0 left-0 z-40 hidden flex-col md:flex"
+            :groups="groups"
+            :collapsed="ui.sidebarCollapsed"
+            tagline="高中生 AI 学习助手"
+            @toggle="ui.toggleSidebar()"
+          />
+        </Transition>
+        <div class="shell-content">
+          <header class="sticky top-0 z-20 border-b border-line bg-paper">
+            <div class="shell-header mx-auto flex max-w-[96rem] items-center justify-between gap-3 px-5 md:px-12 lg:px-14">
+              <RouterLink to="/" class="inline-flex items-center gap-2 font-display text-lg font-medium text-ink md:hidden" aria-label="拾级首页">
+                <span class="flex h-5 items-end gap-0.5 pb-0.5" aria-hidden="true">
+                  <span class="h-1.5 w-1 rounded-sm bg-brand" />
+                  <span class="h-2.5 w-1 rounded-sm bg-brand" />
+                  <span class="h-4 w-1 rounded-sm bg-brand" />
+                </span>
+                拾级
+              </RouterLink>
+              <AccountMenu class="ml-auto" :subtitle="`连续学习 ${study.streak} 天`" :badge="badge?.text" :badge-class="badge?.class" />
+            </div>
+          </header>
+          <main class="mx-auto max-w-[96rem] px-5 pb-24 pt-6 md:px-12 md:pb-16 md:pt-7 lg:px-14">
+            <DemoBanner />
+            <RouterView v-slot="{ Component }">
+              <Transition :name="pageTransitionName" mode="out-in">
+                <component :is="Component" />
+              </Transition>
+            </RouterView>
+          </main>
         </div>
-      </header>
-      <main class="mx-auto max-w-[96rem] px-5 pb-24 pt-6 md:px-12 md:pb-16 md:pt-7 lg:px-14">
-        <DemoBanner />
-        <RouterView />
-      </main>
-    </div>
-    <MobileNav
-      :items="mobileNavItems"
-      :groups="mobileSubjectGroups"
-      :suspended="coach.drawerOpen"
-      @expanded-change="mobileNavExpanded = $event"
-    />
-    <div :class="mobileNavExpanded || isMobileWorkspace ? 'hidden md:block' : ''">
-      <CoachLauncher :expanded="coach.drawerOpen" @open="openCoach" />
-    </div>
+        <MobileNav
+          :items="mobileNavItems"
+          :groups="mobileSubjectGroups"
+          :suspended="coach.drawerOpen"
+          @expanded-change="mobileNavExpanded = $event"
+        />
+        <div :class="mobileNavExpanded || isMobileWorkspace ? 'hidden md:block' : ''">
+          <CoachLauncher :expanded="coach.drawerOpen" @open="openCoach" />
+        </div>
+      </div>
+    </Transition>
+    <CoachDrawer />
   </div>
-  <CoachDrawer />
 </template>

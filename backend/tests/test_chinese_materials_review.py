@@ -242,7 +242,7 @@ def test_review_worker_annotates_materials_and_bumps_prompt_version(client, monk
     }
     job = _wait_job(client, _insert_job("composition.review", params))
     assert job["status"] == "done", job
-    assert job["result"]["promptVersion"] == "composition-review-v2"
+    assert job["result"]["promptVersion"] == "composition-review-argumentative-v3-materials"
     assert "锲而不舍" in captured["user_text"]
     assert "《劝学》荀子" in captured["user_text"]
     assert "未核实，仅作参考" in captured["user_text"]
@@ -266,5 +266,5 @@ def test_review_worker_without_materials_keeps_v1_prompt(client, monkeypatch):
         _insert_job("composition.review", {"text": "那年夏天，我站在报名表前久久没有落笔。"}),
     )
     assert job["status"] == "done", job
-    assert job["result"]["promptVersion"] == "composition-review-v1"
+    assert job["result"]["promptVersion"] == "composition-review-argumentative-v3"
     assert "materials" not in captured["user_text"]

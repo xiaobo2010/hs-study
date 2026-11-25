@@ -86,7 +86,7 @@ onMounted(async () => {
       class="mb-5"
       eyebrow="我的 · 账户"
       title="账户与套餐"
-      description="查看当前档位、AF 和存储空间用量，并比较各档位权益。"
+      description="查看档位、AF 与存储用量，比较各档位权益。"
     />
 
     <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint">正在加载账户信息…</div>
@@ -133,9 +133,9 @@ onMounted(async () => {
           <p class="mt-3 text-[13px] text-ink-faint">
             <template v-if="effectivePlan === 'owner'">管理账号，AF 额度无限。</template>
             <template v-else-if="status.grant">
-              档位来自兑换码授予，{{ status.grant.expiresAt ? `${formatDate(status.grant.expiresAt)} 到期` : '长期有效' }}。
+              兑换码档位，{{ status.grant.expiresAt ? `${formatDate(status.grant.expiresAt)} 到期` : '长期有效' }}。
             </template>
-            <template v-else>档位来自账号分组{{ status.groupPlan !== 'free' ? `（${accountPlanLabel(status.groupPlan)}）` : '（免费档）' }}。</template>
+            <template v-else>随账号分组{{ status.groupPlan !== 'free' ? `（${accountPlanLabel(status.groupPlan)}）` : '（免费档）' }}。</template>
           </p>
         </template>
         <p v-else class="mt-3 text-[14px] text-ink-faint">额度信息暂不可用。</p>
@@ -147,7 +147,7 @@ onMounted(async () => {
 
       <div class="card p-5 md:p-6">
         <h2 class="font-display text-xl font-medium text-ink">套餐对比</h2>
-        <p class="mt-1 text-xs text-ink-faint">数据来自后端套餐端点，各档位权益如下</p>
+        <p class="mt-1 text-xs text-ink-faint">各档位权益</p>
         <div class="mt-5 grid gap-4 sm:grid-cols-2">
           <div
             v-for="plan in plans"
@@ -172,7 +172,7 @@ onMounted(async () => {
           </div>
         </div>
         <p class="mt-4 rounded-xl bg-ink/[0.03] p-3 text-[13px] leading-6 text-ink-faint">
-          记忆条目额度即将上线（规划中：免费档 200 条、赞助档 5000 条），后端套餐字段就绪后将自动展示，当前不做硬编码。
+          记忆条目额度即将上线。
         </p>
       </div>
 

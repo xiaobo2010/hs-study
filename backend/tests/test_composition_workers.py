@@ -29,47 +29,47 @@ FRAMEWORK_JSON = {
 OUTLINE_JSON = {
     "title": "在取舍中成长",
     "sections": [
-        {"stage": "开头", "content": "由一次具体的选择场景切入。"},
-        {"stage": "主体一", "content": "写选择时的犹豫与代价。"},
-        {"stage": "结尾", "content": "回到场景，点明取舍的意义。"},
+        {"stage": "提出论点", "content": "选择需要比较目标与代价，而非只凭一时热情。"},
+        {"stage": "论据与分析", "content": "以学习时间有限时的任务取舍为例，分析比较依据。"},
+        {"stage": "条件与结论", "content": "信息变化时应重新判断，坚持不等于拒绝调整。"},
     ],
 }
 
 REVIEW_JSON = {
     "title": "选择与坚持",
-    "prompt": "以选择为话题写一篇不少于 800 字的记叙文。",
+    "prompt": "以选择为话题写一篇不少于 800 字的议论文。",
     "paragraphs": [
         {
-            "text": "那年夏天，我站在报名表前久久没有落笔。",
+            "text": "选择需要比较目标与代价，不能只凭一时热情。",
             "comments": [
                 {
-                    "anchor": "久久没有落笔",
-                    "note": "细节能传达犹豫，可再补一个动作。",
+                    "anchor": "比较目标与代价",
+                    "note": "判断清楚，可补充一个论据并分析比较的依据。",
                     "kind": "suggestion",
                 }
             ],
         },
         {
-            "text": "最终我写下了自己的名字，也写下了此后一年的清晨。",
+            "text": "判断所依据的信息变化时，调整选择也是负责，而非轻易放弃。",
             "comments": [
                 {
-                    "anchor": "写下了自己的名字",
-                    "note": "收束自然，扣题准确。",
+                    "anchor": "信息变化时",
+                    "note": "交代判断的条件，避免把坚持绝对化。",
                     "kind": "highlight",
                 }
             ],
         },
     ],
     "dimensions": [
-        {"name": "立意", "score": 9, "max": 10, "comment": "切题且有个人体验。"},
+        {"name": "立意", "score": 9, "max": 10, "comment": "观点切题且明确。"},
         {"name": "结构", "score": 7, "max": 10, "comment": "两段之间缺少过渡。"},
-        {"name": "语言", "score": 6, "max": 10, "comment": "描写偏概括。"},
-        {"name": "素材", "score": 6, "max": 10, "comment": "素材单薄，可补充细节。"},
+        {"name": "语言", "score": 6, "max": 10, "comment": "部分概念需要界定。"},
+        {"name": "素材", "score": 6, "max": 10, "comment": "缺少具体论据及其分析。"},
     ],
     "totalScore": 28,
     "totalMax": 40,
     "grade": "二类文",
-    "overall": "叙事完整，情感真实。下一步重点是把概括性叙述换成具体场景。",
+    "overall": "论点清楚，也说明了调整选择的条件。下一步补充具体论据，解释论据如何支持判断。",
 }
 
 MATERIAL_JSON = {
@@ -217,6 +217,7 @@ def seed_material() -> int:
 
 def test_framework_review_done_with_usage_log(client, ai_ready, monkeypatch):
     async def fake_completion(payload):
+        assert "只按议论文的逻辑展开" in payload["messages"][0]["content"]
         return chat_body(FRAMEWORK_JSON, fenced=True)
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -237,7 +238,7 @@ def test_framework_review_done_with_usage_log(client, ai_ready, monkeypatch):
     assert result["thesis"]["comment"]
     assert [item["verdict"] for item in result["points"]] == ["可行", "需调整"]
     assert result["overall"].startswith("整体框架成立")
-    assert result["promptVersion"] == "composition-framework-v1"
+    assert result["promptVersion"] == "composition-framework-argumentative-v2"
     assert result["units"] == 2
 
     rows = load_rows()
@@ -328,7 +329,8 @@ def test_question_text_contract_rejects_blank_and_oversize(field, schema):
 
 def test_outline_done_with_sections(client, ai_ready, monkeypatch):
     async def fake_completion(payload):
-        assert "作文提纲" in payload["messages"][0]["content"]
+        assert "议论文提纲" in payload["messages"][0]["content"]
+        assert "论据并解释其证明关系" in payload["messages"][0]["content"]
         return chat_body(OUTLINE_JSON)
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -340,16 +342,17 @@ def test_outline_done_with_sections(client, ai_ready, monkeypatch):
     assert result["title"] == "在取舍中成长"
     assert len(result["sections"]) == 3
     assert all(section["stage"] and section["content"] for section in result["sections"])
-    assert result["promptVersion"] == "composition-outline-v1"
+    assert result["promptVersion"] == "composition-outline-argumentative-v2"
     assert result["units"] == 2
 
 
 def test_review_creates_work_version_feedback_and_second_version(client, ai_ready, monkeypatch):
     async def fake_completion(payload):
+        assert "只按议论文的逻辑展开" in payload["messages"][0]["content"]
         return chat_body(REVIEW_JSON)
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
-    text = "那年夏天，我站在报名表前久久没有落笔。\n\n最终我写下了自己的名字，也写下了此后一年的清晨。"
+    text = "选择需要比较目标与代价，不能只凭一时热情。\n\n判断所依据的信息变化时，调整选择也是负责，而非轻易放弃。"
     first = run_job(
         client,
         "composition.review",
@@ -359,7 +362,7 @@ def test_review_creates_work_version_feedback_and_second_version(client, ai_read
     result = first["result"]
     assert result["workId"] > 0
     assert result["versionId"] > 0
-    assert result["promptVersion"] == "composition-review-v1"
+    assert result["promptVersion"] == "composition-review-argumentative-v3"
     assert result["units"] == 2
     essay = result["essay"]
     assert essay["title"] == "选择与坚持"
@@ -408,6 +411,7 @@ def test_review_creates_work_version_feedback_and_second_version(client, ai_read
 
 def test_material_generate_persists_ai_material(client, ai_ready, monkeypatch):
     async def fake_completion(payload):
+        assert "高中议论文论据编辑" in payload["messages"][0]["content"]
         return chat_body(MATERIAL_JSON)
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -422,7 +426,7 @@ def test_material_generate_persists_ai_material(client, ai_ready, monkeypatch):
     assert material["verification"] == "unverified"
     assert material["source"] == "《居业录》"
     assert material["themes"] == ["坚持", "学习"]
-    assert result["promptVersion"] == "material-generate-v1"
+    assert result["promptVersion"] == "material-generate-argumentative-v2"
     assert result["units"] == 2
 
     rows = load_rows()

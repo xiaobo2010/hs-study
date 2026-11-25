@@ -59,11 +59,11 @@ function run(): void {
 function loadSample(): void {
   const e = lib.data?.essays[0]
   if (!e) {
-    showToast('书库里还没有范文可作示例')
+    showToast('书库里还没有范文')
     return
   }
   text.value = e.title + '\n' + e.paras.join('\n')
-  showToast('已载入一篇范文（示例内容）')
+  showToast('已载入示例范文')
   run()
 }
 
@@ -159,7 +159,7 @@ function sendToReview(): void {
       />
       <div class="mt-2.5 flex flex-wrap gap-2">
         <button type="button" class="btn-ink h-10" @click="run"><ScanLine class="h-4 w-4" aria-hidden="true" />开始解析</button>
-        <button type="button" class="btn-ghost h-10" @click="loadSample">载入一篇范文试试（示例内容）</button>
+        <button type="button" class="btn-ghost h-10" @click="loadSample">载入示例范文</button>
         <button type="button" class="btn-ghost h-10" @click="clearAll">清空</button>
         <span class="self-center text-xs text-ink-faint">Ctrl / ⌘ + Enter 也可运行</span>
       </div>
@@ -196,7 +196,7 @@ function sendToReview(): void {
               <span>引证 <b class="tabular-nums text-ink">{{ parsed.stats.quotes }}</b></span>
             </div>
             <div class="space-y-2">
-              <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">形式指标（本地计算，非 AI 评分）</p>
+              <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">形式指标</p>
               <div v-for="x in parsed.parts" :key="x.k">
                 <div class="flex items-baseline justify-between text-xs">
                   <span class="text-ink-soft">{{ x.k }}</span>
@@ -206,7 +206,7 @@ function sendToReview(): void {
                   <div class="h-full rounded-full bg-chinese" :style="{ width: `${x.v}%` }" />
                 </div>
               </div>
-              <p class="text-xs leading-6 text-ink-faint">这些指标只看篇幅、结构、句式等形式要素，不判立意，也不是阅卷分数。需要进一步反馈可送作文批改，AI 反馈供修改参考。</p>
+              <p class="text-xs leading-6 text-ink-faint">只看形式，不判立意，也非阅卷分数；需要深入反馈可送作文批改。</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button type="button" class="btn-ink h-10" @click="saveToLibrary">存入我的范文库</button>
@@ -237,12 +237,12 @@ function sendToReview(): void {
               <span class="text-xs tabular-nums text-ink-faint">权重 {{ t.score }}</span>
             </div>
           </div>
-          <p class="mt-2 text-xs leading-6 text-ink-faint">自动归类靠关键词，命中的词少不代表写得差。</p>
+          <p class="mt-2 text-xs leading-6 text-ink-faint">按关键词粗判，命中少不代表写得差。</p>
         </section>
 
         <section class="card min-w-0 p-4 sm:p-5" aria-label="字面匹配的素材">
           <b class="font-display text-lg font-medium text-ink">字面匹配的素材 · {{ parsed.materials.length }}</b>
-          <p v-if="!parsed.materials.length" class="mt-2 text-sm text-ink-faint">未匹配到公开素材条目。这里只做关键词匹配，不能据此判断文章是否使用了素材。</p>
+          <p v-if="!parsed.materials.length" class="mt-2 text-sm text-ink-faint">未匹配到公开素材；关键词匹配不代表文章用过素材。</p>
           <div v-else class="mt-2 space-y-1.5">
             <div v-for="h in parsed.materials" :key="h.id + h.word" class="flex items-baseline gap-2">
               <b class="min-w-0 break-words text-sm font-medium text-ink">{{ h.name }}</b>

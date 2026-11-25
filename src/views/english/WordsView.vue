@@ -136,7 +136,7 @@ const currentAttempt = computed(() => {
 
 function attemptHint(r: WordAttemptResult): string {
   const stateLabel = r.state === 'new' ? '新词' : r.state === 'learning' ? '巩固中' : '复习巩固'
-  if (!r.dueAt) return `已记录作答 · ${stateLabel}，复习时间以服务端调度为准`
+  if (!r.dueAt) return `已记录 · ${stateLabel}，复习时间以服务端为准`
   const days = Math.max(1, Math.ceil((new Date(r.dueAt).getTime() - Date.now()) / 86400000))
   return `${stateLabel} · ${days} 天后复习`
 }
@@ -198,9 +198,9 @@ const doneSummary = computed(() => {
   const dueList = [...attemptResults.values()]
     .map((r) => (r.dueAt ? new Date(r.dueAt).getTime() : null))
     .filter((t): t is number => t !== null)
-  if (!dueList.length) return '作答已记录，复习安排以服务端调度为准。'
+  if (!dueList.length) return '已记录，复习安排以服务端为准。'
   const days = Math.max(1, Math.ceil((Math.min(...dueList) - Date.now()) / 86400000))
-  return `按记忆曲线分别调度，最近的词 ${days} 天后到期复习。`
+  return `最近的词 ${days} 天后复习。`
 })
 </script>
 
@@ -233,7 +233,7 @@ const doneSummary = computed(() => {
     <div v-else-if="!words.length" class="card p-8 text-center">
       <CheckCircle2 class="mx-auto h-9 w-9 text-english" aria-hidden="true" />
       <h2 class="mt-4 font-display text-2xl font-medium text-ink">暂时没有待练单词</h2>
-      <p class="mt-2 text-sm leading-6 text-ink-soft">暂时没有新词或到期复习。可以稍后再来，也可以请 AI 帮你梳理记忆方法。</p>
+      <p class="mt-2 text-sm leading-6 text-ink-soft">暂无新词或到期复习，稍后再来，或请 AI 梳理记忆方法。</p>
       <button class="btn-ghost mt-5" @click="load"><RefreshCw class="h-4 w-4" aria-hidden="true" />刷新词单</button>
     </div>
 

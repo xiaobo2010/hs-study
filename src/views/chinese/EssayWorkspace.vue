@@ -118,7 +118,7 @@ function startNewEssay() {
       back-to="/chinese/composition"
       back-label="返回作文工作台"
       title="作文批改"
-      description="录入全文，查看逐段批注、分项评价与评分参考。"
+      description="录入议论文，检查观点、论据与分析，查看逐段批注和评分参考。"
       artwork="essay"
     />
     <nav class="mb-4 flex flex-wrap gap-2" aria-label="作文批改工作区">
@@ -155,14 +155,14 @@ function startNewEssay() {
               v-model="text"
               rows="8"
               class="input block resize-y !text-base sm:min-h-[22rem]"
-              placeholder="在这里输入或粘贴作文全文，也可以拍照识别。"
+              placeholder="输入或粘贴全文，也可拍照识别。"
               aria-describedby="essay-ocr-hint"
               :disabled="reviewing"
             />
           </div>
           <div class="space-y-2">
             <OcrInput :target-key="`${topic?.id ?? 'custom'}:${draftVersion}`" :disabled="reviewing || history" @recognized="appendOcr" />
-            <p id="essay-ocr-hint" class="text-xs leading-5 text-ink-faint">识别文字会追加到正文末尾，提交前可以修改。</p>
+            <p id="essay-ocr-hint" class="text-xs leading-5 text-ink-faint">识别文字追加到文末，提交前可改。</p>
           </div>
           <WritingMaterialPicker v-model="materialIds" :max="10" :disabled="reviewing" />
           <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
@@ -172,11 +172,11 @@ function startNewEssay() {
               <Send class="h-4 w-4" aria-hidden="true" />{{ reviewing ? '批改中…' : '提交批改' }}
             </button>
           </div>
-          <p v-if="reviewing" class="text-sm text-ink-faint" role="status">正在生成逐段批注和评分，通常需要几十秒。</p>
+          <p v-if="reviewing" class="text-sm text-ink-faint" role="status">正在生成批注和评分，约几十秒。</p>
           <p v-if="reviewError" class="rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
             批改失败：{{ reviewError }}
           </p>
-          <p v-if="versionId && !useMock" class="text-xs text-ink-faint" role="status">已存入习作库。修改后再次提交会生成新版本。</p>
+          <p v-if="versionId && !useMock" class="text-xs text-ink-faint" role="status">已存入习作库；再次提交会生成新版本。</p>
         </section>
       </div>
       <EssayReview v-if="review" :review="review" accent="chinese" />

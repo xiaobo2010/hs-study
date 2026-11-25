@@ -195,7 +195,7 @@ export function roleOf(para: string, idx: number, total: number): string {
   if (/^(因为|由于|正因|正是)/.test(head)) return '因果分论点'
   if (/^(倘若|如果|假如|若|假使)/.test(head)) return '假设追问'
   if (/^(或许|即便|即使|纵使|就算)/.test(head)) return '让步推进'
-  if (/^(自|从|在|当)/.test(head)) return '情境铺陈'
+  if (/^(自|从|在|当)/.test(head)) return '背景（现象切入）'
   if (count(t) < 40) return '过渡（短段）'
   if (count(t) < 110) return '阐释段'
   return '论证段'
@@ -351,7 +351,7 @@ export function diagnose(raw: string): WenshuDiagnoseResult | null {
       lv: 'm',
       title: '套话起手 · ' + clHit.length + ' 处',
       detail: '命中：' + clHit.join('、') + '。这类开头阅卷老师一天要看几百遍。',
-      advice: '换成一个具体场景或一个人物动作：某个具体的人在某件事上第一次意识到这件事。',
+      advice: '从材料中的具体矛盾提出一个可讨论的问题，再明确中心判断，说明判断成立的理由与条件。',
     })
   }
 

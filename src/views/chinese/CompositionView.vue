@@ -44,48 +44,56 @@ watch(current, (w) => {
 </script>
 
 <template>
-  <EssayWorkspace v-if="mode === 'essay'" />
-  <OutlineWorkspace v-else-if="mode === 'outline'" />
-  <div v-else class="min-w-0">
-    <div class="lg:flex lg:items-start lg:gap-8">
-      <WenshuDirectory :current="current" class="mb-5 lg:mb-0 lg:w-60 lg:shrink-0" :class="ui.sidebarCollapsed ? 'md:hidden' : ''" />
+  <div class="min-w-0">
+    <Transition name="fade" mode="out-in">
+      <EssayWorkspace v-if="mode === 'essay'" />
+      <OutlineWorkspace v-else-if="mode === 'outline'" />
+      <div v-else class="min-w-0">
+        <div class="lg:flex lg:items-start lg:gap-8">
+          <WenshuDirectory :current="current" class="mb-5 lg:mb-0 lg:w-60 lg:shrink-0" :class="ui.sidebarCollapsed ? 'md:hidden' : ''" />
 
-      <div class="min-w-0 flex-1">
-        <header v-if="current !== 'home' && meta" class="mb-4 min-w-0">
-          <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">{{ meta.group }}</p>
-          <h1 class="mt-1 break-words font-display text-2xl font-medium leading-snug text-ink">{{ meta.item.title }}</h1>
-          <p class="mt-1 break-words text-sm leading-6 text-ink-soft">{{ meta.item.desc }}</p>
-        </header>
+          <div class="min-w-0 flex-1">
+            <header v-if="current !== 'home' && meta" class="mb-4 min-w-0">
+              <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">{{ meta.group }}</p>
+              <h1 class="mt-1 break-words font-display text-2xl font-medium leading-snug text-ink">{{ meta.item.title }}</h1>
+              <p class="mt-1 break-words text-sm leading-6 text-ink-soft">{{ meta.item.desc }}</p>
+            </header>
 
-        <p v-if="me.conflict" class="mb-4 rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="alert">
-          我的练习数据在别处更新过，保存被拦下，本地编辑都还在。可以先导出备份，再决定以哪边为准：以本地覆盖远端，或放弃本地改用远端。
-          <span class="mt-2 flex flex-wrap gap-2">
-            <button type="button" class="btn-ink h-8" @click="overwriteWithLocal">以本地为准覆盖远端</button>
-            <button type="button" class="btn-ghost h-8" @click="useRemoteDiscardLocal">放弃本地改用远端</button>
-            <RouterLink to="/chinese/composition?w=home" class="btn-ghost h-8">去导出备份</RouterLink>
-          </span>
-        </p>
-        <p v-else-if="me.error && me.loaded" class="mb-4 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
-          我的练习数据保存失败：{{ me.error }}
-        </p>
+            <p v-if="me.conflict" class="mb-4 rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="alert">
+              我的练习数据在别处更新过，保存被拦下，本地编辑都还在。可以先导出备份，再决定以哪边为准：以本地覆盖远端，或放弃本地改用远端。
+              <span class="mt-2 flex flex-wrap gap-2">
+                <button type="button" class="btn-ink h-8" @click="overwriteWithLocal">以本地为准覆盖远端</button>
+                <button type="button" class="btn-ghost h-8" @click="useRemoteDiscardLocal">放弃本地改用远端</button>
+                <RouterLink to="/chinese/composition?w=home" class="btn-ghost h-8">去导出备份</RouterLink>
+              </span>
+            </p>
+            <p v-else-if="me.error && me.loaded" class="mb-4 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
+              我的练习数据保存失败：{{ me.error }}
+            </p>
 
-        <WenshuWorkbench v-if="current === 'home'" />
-        <WenshuEssayLibrary v-else-if="current === 'essays'" />
-        <WenshuPassages v-else-if="current === 'passages'" />
-        <WenshuQuestions v-else-if="current === 'questions'" />
-        <WenshuPractice v-else-if="current === 'practice'" />
-        <WenshuLangUp v-else-if="current === 'langup'" />
-        <WenshuRewrite v-else-if="current === 'rewrite'" />
-        <WenshuParse v-else-if="current === 'parse'" />
+            <Transition name="fade" mode="out-in">
+              <WenshuWorkbench v-if="current === 'home'" />
+              <WenshuEssayLibrary v-else-if="current === 'essays'" />
+              <WenshuPassages v-else-if="current === 'passages'" />
+              <WenshuQuestions v-else-if="current === 'questions'" />
+              <WenshuPractice v-else-if="current === 'practice'" />
+              <WenshuLangUp v-else-if="current === 'langup'" />
+              <WenshuRewrite v-else-if="current === 'rewrite'" />
+              <WenshuParse v-else-if="current === 'parse'" />
+            </Transition>
+          </div>
+        </div>
+
+        <SubjectEntryCards class="mt-10" />
       </div>
-    </div>
+    </Transition>
 
-    <SubjectEntryCards class="mt-10" />
+    <Transition name="fade">
+      <div
+        v-if="wenshuToast.on"
+        class="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-white shadow-pop"
+        role="status"
+      >{{ wenshuToast.message }}</div>
+    </Transition>
   </div>
-
-  <div
-    v-if="wenshuToast.on"
-    class="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-white shadow-pop"
-    role="status"
-  >{{ wenshuToast.message }}</div>
 </template>

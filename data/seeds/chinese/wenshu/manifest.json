@@ -281,6 +281,27 @@
  },
  "integrity": {
   "raw_json_matches_parsed": true,
-  "entry_keys_preserved": true
+  "entry_keys_preserved": true,
+  "editorial_overlays_are_separate": true
+ },
+ "editorial_overlays": {
+  "langup-argumentative.json": {
+   "revision": "argumentative-langup-2026-11-25",
+   "status": "active platform-original argumentative exercises; not part of raw extraction",
+   "collections": {
+    "langup": 22
+   },
+   "note": "The only active language-upgrade edition. langup.json and langup-narrative.json remain extraction and historical archives; neither is an alternate exercise mode. IDs u01-u22 are retained."
+  },
+  "argumentative-passages.json": {
+   "revision": "argumentative-2026-11-25",
+   "status": "independently maintained overlay; not part of the raw extraction",
+   "collections": {
+    "passages": 32,
+    "frames": 25,
+    "lexicon": 55
+   },
+   "note": "Import replaces only these payloads at read time. Raw collection files, seed.raw.json, counts and sha256 above remain the untouched extraction source and do not share bytes with the overlay."
+  }
  }
 }

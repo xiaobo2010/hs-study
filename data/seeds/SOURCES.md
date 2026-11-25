@@ -1,5 +1,7 @@
 # 种子资料数据说明（SOURCES）
 
+2026-11-25 作文练习统一为高中议论文。`chinese/composition-topics.md` 的 12 道平台自编题采用议论文要求；`chinese/wenshu/langup-argumentative.json` 为平台原创的 22 组议论文升格练习，revision 为 `argumentative-langup-2026-11-25`，词语取自议论文词库。`langup.json` 原始提取与 `langup-narrative.json` 历史快照不改动，后者不再加载。生产更新使用仅匹配现有受管记录的专用脚本，保留记录 ID，不运行通用种子导入。
+
 采集与整理日期：**2026-11-20**（UTC）
 落盘目录：`local-user-home/hs-study/data/seeds/`
 全部文件均为 **UTF-8 无 BOM**，行尾 LF。用途：后续导入 `content_items` / `words` / `knowledge_points` 表前的原始结构化文本。
@@ -332,6 +334,19 @@ python -m app.seeds --subject chinese
 ```
 
 仅当 `data/seeds/chinese/wenshu/` 存在时执行；输出 `chinese_wenshu_total`、`chinese_wenshu_created` 及各集合计数。重跑新增为 0。
+
+### 议论文编辑覆盖层（`argumentative-passages.json`）
+
+`data/seeds/chinese/wenshu/argumentative-passages.json` 是**独立维护的编辑覆盖层**，不属于原始提取产物。固定 `revision = argumentative-2026-11-25`，完整覆盖 `passages` 32 条、`frames` 25 条、`lexicon` 55 条，共 112 条对象；版本、集合与条目 ID 必须与原始集合一一对应，字段也须与原始对象兼容（`passages` 以 `id`、`frames` 以 `id`、`lexicon` 以 `w` 匹配）。
+
+- 文件存在时：导入器校验 revision、集合数量、ID 全量匹配与字段兼容，然后以覆盖层对象替换对应 payload；`source_key`、条目 ID 与原始顺序保持不变，并在 `stem.source.editorial` 写入 revision、覆盖文件 sha256/字节数与原始集合的 `derived_from` 来源。
+- 文件不存在时：完全维持原始导入行为，原始 payload 不受影响。
+- 仅这 112 条受控记录会按 `source_key` 定点更新 `ContentItem.stem`；`id`、`answer`、`difficulty`、`verification_status`、`created_by`、`source_type` 等数据库字段不被覆盖。`version` 由 SQLAlchemy 乐观锁在更新时自动递增，不由覆盖层写入。
+- **管理端若修改过这 112 条记录的 stem，下次导入会被该 revision 覆盖。** 需要长期保留的人工改动应改到覆盖层文件，或使用记录之外的个人数据；不要直接改库后期待导入保留。
+- `--dry-run` 会在回滚事务内给出准确的 planned `chinese_wenshu_updated`（库中已有原始记录且覆盖层生效时为 112）；真实重复导入第二次为 0 变更。
+- 原始 `passages.json` / `frames.json` / `lexicon.json`、`seed.raw.json`、`manifest.json` 中的字节数与 sha256 仍代表**原始提取**，不是覆盖层内容的校验值；不要用覆盖层回写或伪装原文件字节相同。
+
+当前文件格式为顶层 `{"revision": "...", "collections": {"passages": [...], "frames": [...], "lexicon": [...]}}`；也接受带 `collection` 与 `editorialRevision` 的扁平数组。覆盖层条目允许带 `editorialRevision` 元数据，导入时不会写入 payload。
 
 ---
 

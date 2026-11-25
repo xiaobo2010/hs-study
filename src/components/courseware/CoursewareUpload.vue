@@ -75,7 +75,7 @@ async function handle(file?: File) {
     return
   }
   if (['ppt', 'pptx'].includes(extension)) {
-    error.value = '演示模式不运行 PPT 转码；正式模式会上传并转码，不会调用 AI 生成课件。'
+    error.value = '演示模式不转码 PPT；正式模式会上传转码，不调用 AI 生成。'
     return
   }
   if (file.size > 5 * 1024 * 1024) {
@@ -118,7 +118,7 @@ function drop(event: DragEvent) {
   <section class="card p-4 sm:p-5" aria-labelledby="courseware-upload-title" data-od-id="courseware-upload">
     <div class="flex items-start gap-3">
       <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-brand/[0.07] text-brand"><FileUp class="size-5" aria-hidden="true" /></span>
-      <div><h2 id="courseware-upload-title" class="font-display text-xl font-medium text-ink">导入一份课件</h2><p class="mt-1 text-sm leading-7 text-ink-soft">HTML 可先在本机解析预览；PPT / PPTX 上传后只转码为 HTML，不使用 AI 生成内容。</p></div>
+      <div><h2 id="courseware-upload-title" class="font-display text-xl font-medium text-ink">导入一份课件</h2><p class="mt-1 text-sm leading-7 text-ink-soft">HTML 可先在本机预览；PPT / PPTX 上传后只转成 HTML，不用 AI 生成内容。</p></div>
     </div>
     <input ref="input" type="file" class="sr-only" :accept="accepted" @change="choose" />
     <button
@@ -138,7 +138,7 @@ function drop(event: DragEvent) {
       <span class="mt-2 text-sm font-medium text-ink">{{ reading ? (useMock ? '正在解析 HTML…' : '正在上传并解析…') : '选择或拖入课件文件' }}</span>
       <span class="mt-1 text-xs text-ink-faint">{{ fileName || 'HTML / PPT / PPTX' }}</span>
     </button>
-    <p :id="helpId" class="mt-3 flex items-start gap-2 text-xs leading-6 text-ink-soft"><ShieldCheck class="mt-1 size-4 shrink-0" aria-hidden="true" />本机预览会移除脚本、表单、外链和嵌入内容，并使用隔离画布显示。</p>
+    <p :id="helpId" class="mt-3 flex items-start gap-2 text-xs leading-6 text-ink-soft"><ShieldCheck class="mt-1 size-4 shrink-0" aria-hidden="true" />本机预览会移除脚本、表单、外链和嵌入内容。</p>
     <p v-if="error" class="mt-3 rounded-xl border border-danger/30 bg-danger/[0.04] px-3 py-2 text-sm leading-6 text-danger" role="alert">{{ error }}</p>
   </section>
 </template>

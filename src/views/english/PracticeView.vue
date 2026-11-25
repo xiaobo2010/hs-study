@@ -362,7 +362,7 @@ async function runGenerate() {
         ? err.status === 429
           ? '今日 AI 出题额度已用完，请明天再试'
           : err.code === 'job_timeout'
-            ? '生成时间较长，新题可能稍后就绪，可稍后刷新页面查看'
+            ? '生成较慢，新题可能稍后就绪，稍后刷新看看'
             : err.message
         : '出题请求失败，请稍后重试'
   } finally {
@@ -405,7 +405,7 @@ async function reloadGenerated(type: PracticeGenerateType, origin: string) {
     <StudyWorkspaceHeader
       eyebrow="英语 · 出题训练"
       :title="inWorkspace ? currentTitle : '英语练习'"
-      :description="inWorkspace ? '读懂题意，写下判断。提交整组后，回看每一道题的解析。' : '选一个题型，开始一组专注训练。语篇与完形还可以按主题出新题。'"
+      :description="inWorkspace ? '读懂题意再作答，提交后回看解析。' : '选一个题型开始练习；语篇和完形可按主题出新题。'"
       subject="english"
       artwork="/workspace-art/english.webp"
       :back-to="inWorkspace ? '/english/practice' : '/'"
@@ -458,7 +458,7 @@ async function reloadGenerated(type: PracticeGenerateType, origin: string) {
         </button>
       </form>
     </details>
-    <p v-if="genLoading" class="text-sm leading-6 text-ink-soft" role="status">AI 正在出题，通常需要一两分钟。</p>
+    <p v-if="genLoading" class="text-sm leading-6 text-ink-soft" role="status">正在出题，约一两分钟。</p>
     <p v-if="genMessage" class="text-sm leading-6 text-success" role="status">{{ genMessage }}</p>
     <p v-if="genError" class="text-sm leading-6 text-danger" role="alert">{{ genError }}</p>
 
@@ -527,7 +527,7 @@ async function reloadGenerated(type: PracticeGenerateType, origin: string) {
           />
         </div>
         <OcrInput :key="q.id" class="mt-4" :disabled="grammarSubmitted || submitting" @recognized="appendGrammar(q.id, $event)" />
-        <p class="mt-2 text-xs leading-5 text-ink-soft">识别文字会追加到答案，请校对单词和标点后提交。</p>
+        <p class="mt-2 text-xs leading-5 text-ink-soft">识别文字追加到答案，校对单词和标点后提交。</p>
         <div v-if="grammarSubmitted" class="mt-3 rounded-xl bg-ink/[0.02] p-3.5 text-[15px] leading-7">
           <span :class="grammarCorrect(q) ? 'text-success' : 'text-danger'">
             {{ grammarCorrect(q) ? '答对' : '答错' }}
@@ -575,7 +575,7 @@ async function reloadGenerated(type: PracticeGenerateType, origin: string) {
         <div v-if="!gclozeSubmitted" class="card space-y-3 p-4">
           <label class="flex flex-wrap items-center gap-2 text-sm text-ink-soft">图片答案填入<select v-model="ocrBlank" class="input w-auto"><option v-for="b in set.grammarCloze.blanks" :key="b.no" :value="b.no">第 {{ b.no }} 空</option></select></label>
           <OcrInput :key="`${set.grammarCloze.passage}:${ocrBlank}`" @recognized="appendCloze" />
-          <p class="text-xs leading-5 text-ink-soft">识别文字会追加到所选空格，请逐空校对后提交。</p>
+          <p class="text-xs leading-5 text-ink-soft">识别文字追加到所选空格，逐空校对后提交。</p>
         </div>
         <div v-if="gclozeSubmitted" class="card p-4 md:p-5">
           <p class="mb-2 text-xs font-medium text-ink-soft">逐空解析</p>

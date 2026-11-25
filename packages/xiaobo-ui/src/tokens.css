@@ -25,6 +25,8 @@
   --dur-fast: 140ms;
   --dur-base: 200ms;
   --dur-slow: 240ms;
+  --dur-enter: var(--dur-base);
+  --dur-leave: var(--dur-fast);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 

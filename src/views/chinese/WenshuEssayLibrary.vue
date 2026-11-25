@@ -247,7 +247,7 @@ function sendToReview(e: WenshuEssay): void {
 
           <section v-if="auto" class="card min-w-0 p-4" aria-label="形式体检">
             <h2 class="text-sm font-medium text-ink">形式体检</h2>
-            <p class="mt-1 text-xs leading-5 text-ink-faint">本地形式指标（非 AI 评分），只看篇幅、结构、句式等形式要素，看不到立意是否准确。</p>
+            <p class="mt-1 text-xs leading-5 text-ink-faint">本地形式指标，非 AI 评分；只看篇幅、结构、句式，看不出立意是否准确。</p>
             <div class="mt-3 space-y-2">
               <div v-for="x in auto.parts" :key="x.k">
                 <div class="flex items-baseline justify-between text-xs">
@@ -281,7 +281,7 @@ function sendToReview(e: WenshuEssay): void {
 
           <section class="card min-w-0 p-4" aria-label="字面匹配的素材">
             <h2 class="text-sm font-medium text-ink">字面匹配的素材</h2>
-            <p v-if="!materialHits.length" class="mt-1.5 text-xs leading-6 text-ink-faint">未匹配到公开素材库中的条目，可以结合原文自行核对选材。</p>
+            <p v-if="!materialHits.length" class="mt-1.5 text-xs leading-6 text-ink-faint">未匹配到公开素材，可结合原文核对选材。</p>
             <div v-else class="mt-2 space-y-1.5">
               <div v-for="hit in materialHits.slice(0, 8)" :key="hit.id + hit.word" class="flex items-baseline gap-2">
                 <b class="min-w-0 break-words text-sm font-medium text-ink">{{ hit.name }}</b>
@@ -318,7 +318,7 @@ function sendToReview(e: WenshuEssay): void {
             <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ essay.comment }}</p>
           </section>
 
-          <p class="text-xs leading-6 text-ink-faint"><BookMarked class="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />读过的范文会记在「我的练习」。</p>
+          <p class="text-xs leading-6 text-ink-faint"><BookMarked class="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />阅读进度自动保存。</p>
         </div>
       </div>
     </template>

@@ -129,7 +129,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="math-solve mx-auto min-w-0 max-w-[76rem] space-y-4 sm:space-y-5">
-    <StudyWorkspaceHeader title="手写解答评分" eyebrow="数学 · 写下你的解法" description="拍下作答，或直接手写。先检查答案图片，再逐步看看哪里做对、哪里还可以补充。" :back-to="'/math/diagnose'" back-label="返回解题" />
+    <StudyWorkspaceHeader title="手写解答评分" eyebrow="数学 · 写下你的解法" description="拍下作答或直接手写，提交后逐步看批改。" :back-to="'/math/diagnose'" back-label="返回解题" />
 
     <p v-if="useMock" class="rounded-xl border border-line bg-sand/40 px-4 py-3 text-sm leading-7 text-ink-soft" role="note"><strong class="font-medium text-ink">演示模式</strong> · 可以体验拍照、手写与预览；批改展示固定示例，不会真实识别或评分。</p>
 
@@ -146,7 +146,7 @@ onBeforeUnmount(() => {
         <label for="solve-problem" class="mb-2 mt-3 block text-sm leading-7 text-ink-soft">题面文字 <span class="text-xs">· 选填</span></label>
         <textarea id="solve-problem" v-model="problemText" class="input block min-h-28 w-full resize-y text-base leading-7" rows="4" maxlength="6000" placeholder="可粘贴完整题目；题面已在照片中时可以留空。" :disabled="locked" />
         <OcrInput :disabled="locked || stage !== 'write'" :current-text="problemText" :max-length="6000" @recognized="problemText = appendOcrText(problemText, $event)" />
-        <p class="mt-3 text-sm leading-7 text-ink-soft">答案请写在右侧手写板，或上传包含解题步骤的照片。只有题面文字还不能批改。</p>
+        <p class="mt-3 text-sm leading-7 text-ink-soft">答案写在右侧手写板，或上传含步骤的照片；只有题面无法批改。</p>
       </section>
 
       <section class="min-w-0 rounded-2xl border border-line bg-surface p-4 sm:p-6" aria-labelledby="solve-answer-title" data-od-id="solve-answer">
@@ -166,7 +166,7 @@ onBeforeUnmount(() => {
       <div class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div class="min-w-0">
           <h2 id="solve-preview-title" tabindex="-1" class="font-display text-2xl font-medium leading-[1.4] text-ink focus:outline-none">检查一下，再交卷</h2>
-          <p class="mb-4 mt-2 text-sm leading-7 text-ink-soft">这是即将提交的完整图片，请确认照片清晰、笔迹和步骤没有缺失。</p>
+          <p class="mb-4 mt-2 text-sm leading-7 text-ink-soft">确认照片清晰、笔迹和步骤完整。</p>
           <img :src="previewUrl" alt="合成后的答案预览，包含照片底图和全部手写笔迹" class="block max-h-[70vh] w-full rounded-lg border border-line bg-white object-contain" />
         </div>
         <div class="min-w-0 rounded-xl bg-paper p-4 sm:p-5">

@@ -127,7 +127,7 @@ onMounted(async () => {
       class="mb-5"
       eyebrow="我的 · 账户"
       title="兑换码"
-      description="输入 STAIRS- 开头的兑换码，兑换 AF 额度或档位权益。"
+      description="输入 STAIRS- 开头的兑换码。"
       back-to="/account/plans"
       back-label="返回账户与套餐"
     />
@@ -179,7 +179,7 @@ onMounted(async () => {
           <li v-for="item in grantedItems" :key="item">{{ item }}</li>
         </ul>
         <p class="mt-2 text-xs text-ink-faint">
-          {{ refreshing ? '正在刷新额度与档位…' : '额度与档位已刷新，可在「账户与套餐」页查看。' }}
+          {{ refreshing ? '正在刷新额度与档位…' : '额度与档位已刷新，可在「账户与套餐」查看。' }}
         </p>
       </div>
       <div v-else-if="granted !== null" class="mt-4 rounded-xl border-l-2 border-warn bg-warn/[0.06] p-3 text-[14px] text-ink-soft">

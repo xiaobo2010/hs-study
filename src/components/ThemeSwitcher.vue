@@ -13,7 +13,7 @@ const options = [
 const currentIndex = computed(() => options.findIndex((option) => option.value === theme.preference))
 const current = computed(() => options[currentIndex.value]!)
 const next = computed(() => options[(currentIndex.value + 1) % options.length]!)
-const description = computed(() => `外观：${current.value.label}；点击切换为${next.value.label}。自动模式按此设备时间，07:00–18:00 为亮色。设置保存在此设备。`)
+const description = computed(() => `外观：${current.value.label}，点击切换为${next.value.label}。自动模式按本机时间切换，设置只存本机。`)
 
 function cycle() {
   theme.setPreference(next.value.value)

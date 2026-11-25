@@ -165,7 +165,7 @@ function resetQuestion(q: WenshuQuestion): void {
 }
 
 function removeQuestion(q: WenshuQuestion): void {
-  if (!window.confirm('删掉这道补录的题？这道题的作答草稿也会一并清空。')) return
+  if (!window.confirm('删掉这道补录题？作答草稿也会清空。')) return
   mutate((m) => {
     delete m.questionEdits[q.id]
     delete m.drafts.questionDrafts[q.id]
@@ -214,7 +214,7 @@ function sendToPractice(q: WenshuQuestion): void {
       :error="lib.error && !lib.loaded ? lib.error : ''"
       :empty="lib.loaded && !list.length"
       empty-title="这一类还是空的"
-      empty-text="换个类型，或者用「补录原题」把新题存进来。"
+      empty-text="换个类型，或用「补录原题」新建。"
       @retry="reload"
     >
       <template #actions>
@@ -226,7 +226,7 @@ function sendToPractice(q: WenshuQuestion): void {
       <section class="card mb-4 min-w-0 p-4" aria-label="原题补录">
         <div class="flex flex-wrap items-center gap-2">
           <b class="font-display text-lg font-medium text-ink">原题补录</b>
-          <p class="min-w-0 break-words text-xs leading-5 text-ink-faint">把题目材料粘进来存进题库，范文和练习都能挂到题下。</p>
+          <p class="min-w-0 break-words text-xs leading-5 text-ink-faint">题目入库后，范文和练习可挂到题下。</p>
           <div class="ml-auto flex flex-wrap gap-2">
             <button type="button" class="btn-ghost h-9" @click="quickOpen = !quickOpen">{{ quickOpen ? '收起' : '粘贴补录' }}</button>
             <button type="button" class="btn-ink h-9" @click="openForm()"><Plus class="h-4 w-4" aria-hidden="true" />新建原题</button>
@@ -234,7 +234,7 @@ function sendToPractice(q: WenshuQuestion): void {
         </div>
         <div v-if="quickOpen" class="mt-3 rounded-xl bg-ink/[0.03] p-3.5">
           <label for="qi-mat" class="sr-only">题目材料原文</label>
-          <textarea id="qi-mat" v-model="quick.material" rows="3" class="input block resize-y !text-base" placeholder="粘贴题目材料原文：引语段 + 写作要求。其余字段可以先空着，入库后再补。" />
+          <textarea id="qi-mat" v-model="quick.material" rows="3" class="input block resize-y !text-base" placeholder="粘贴题目材料：引语 + 写作要求，其余可后补。" />
           <div class="mt-2 flex flex-wrap gap-2">
             <label for="qi-year" class="sr-only">年份</label>
             <input id="qi-year" v-model="quick.year" class="input h-10 w-20" placeholder="年份" />
@@ -250,7 +250,7 @@ function sendToPractice(q: WenshuQuestion): void {
             <input id="qi-kw" v-model="quick.keywords" class="input h-10 min-w-36 flex-1" placeholder="关键词，逗号分隔（可空）" />
             <button type="button" class="btn-ink h-10" @click="quickSave">存入真题库</button>
           </div>
-          <p class="mt-2 text-xs leading-6 text-ink-faint">入库后可补「可写角度」与审题要点；关键词留空时按材料自动取词。</p>
+          <p class="mt-2 text-xs leading-6 text-ink-faint">可写角度、审题要点入库后补；关键词留空则按材料取词。</p>
         </div>
       </section>
 
@@ -310,7 +310,7 @@ function sendToPractice(q: WenshuQuestion): void {
                 <ol v-if="(q.angles || []).length" class="mt-2 list-decimal space-y-1.5 pl-5">
                   <li v-for="a in q.angles" :key="a" class="break-words text-sm leading-7 text-ink-soft">{{ a }}</li>
                 </ol>
-                <p v-else class="mt-2 break-words text-xs leading-6 text-ink-faint">还没写角度。点「修改本题」补两三条，主题练习里也能用上。</p>
+                <p v-else class="mt-2 break-words text-xs leading-6 text-ink-faint">还没写角度，可在「修改本题」补两三条。</p>
                 <p v-if="q.tips" class="mt-2.5 break-words rounded-xl bg-warn/[0.05] px-3.5 py-2.5 text-sm leading-6 text-warn">审题要点：{{ q.tips }}</p>
                 <p class="mt-3 text-xs font-medium tracking-[0.12em] text-ink-faint">关键词</p>
                 <div class="mt-1.5 flex flex-wrap gap-1.5">
@@ -333,7 +333,7 @@ function sendToPractice(q: WenshuQuestion): void {
                     <span class="mt-0.5 block text-xs text-ink-faint">{{ e.score ? e.score + ' 分 · ' : '' }}{{ e.exam }}</span>
                   </button>
                 </div>
-                <p v-else class="mt-2 break-words text-xs leading-6 text-ink-faint">这题还没有入库范文。可以先搜相近写法，或者直接动笔——写完贴在下面，既能诊断，也能解析归档。</p>
+                <p v-else class="mt-2 break-words text-xs leading-6 text-ink-faint">没有范文。可搜相近写法，或直接动笔，写完贴到下面诊断归档。</p>
               </div>
             </div>
 
@@ -348,7 +348,7 @@ function sendToPractice(q: WenshuQuestion): void {
                 :value="draftOf(q.id)"
                 rows="5"
                 class="input mt-2 block resize-y !text-base"
-                placeholder="把按这道题写的整篇或一个片段贴进来。写完可以送去片段修改诊断，或送去结构分析归档。"
+                placeholder="贴整篇或片段，写完可送去诊断或结构分析。"
                 @input="setDraft(q.id, ($event.target as HTMLTextAreaElement).value)"
               />
               <div class="mt-2.5 flex flex-wrap gap-2">
@@ -409,7 +409,7 @@ function sendToPractice(q: WenshuQuestion): void {
             <label for="fq-kw" class="label">关键词（逗号分隔）</label>
             <input id="fq-kw" v-model="form.keywords" class="input" />
           </div>
-          <p class="text-xs text-ink-faint">改动只写进你的「我的练习」，书库原版不受影响，可随时恢复原样。</p>
+          <p class="text-xs text-ink-faint">只改你的「我的练习」，书库原版不变。</p>
         </div>
         <div class="mt-4 flex flex-wrap justify-end gap-2">
           <button type="button" class="btn-ghost" @click="form = null">取消</button>

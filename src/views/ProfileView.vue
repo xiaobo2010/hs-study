@@ -21,7 +21,7 @@ const auth = useAuthStore()
 const voicePreference = useVoicePreferenceStore()
 const voicePreviewErrors = ref<Record<VoiceLanguage, string>>({ zh: '', en: '' })
 const voiceLanguages = [
-  { value: 'zh', label: '中文', sample: '循序渐进，每天学一点，让每一次练习都有收获。' },
+  { value: 'zh', label: '中文', sample: '今天的练习从一道题开始，先把已知条件写清楚。' },
   { value: 'en', label: '英文', sample: 'Step by step, a little practice every day makes a difference.' },
 ] as const
 const route = useRoute()
@@ -272,7 +272,7 @@ const statCards = computed(() => {
           </div>
           <input ref="avatarFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" @change="uploadAvatar" />
         </div>
-        <p id="profile-avatar-help" class="mt-2 text-[13px] text-ink-faint">点击头像上传。支持 PNG、JPEG、WebP，最大 2 MB。更换后请保存配置。</p>
+        <p id="profile-avatar-help" class="mt-2 text-[13px] text-ink-faint">点击头像更换，支持 PNG、JPEG、WebP，最大 2 MB。保存后生效。</p>
         <span role="status" class="sr-only">{{ avatarBusy ? '头像上传中…' : '' }}</span>
         <div class="mt-3 flex flex-wrap items-center gap-2">
           <span class="text-[13px] text-ink-faint">内置头像</span>
@@ -307,7 +307,7 @@ const statCards = computed(() => {
         </div>
         <div class="mt-5 border-t border-line pt-4" aria-labelledby="voice-preferences-heading">
           <h3 id="voice-preferences-heading" class="font-body text-sm font-medium text-ink">朗读音色</h3>
-          <p id="voice-preferences-help" class="mt-1 text-[13px] leading-6 text-ink-faint">选择后自动保存在此设备的浏览器中，用于后续朗读，不会同步到其他设备。</p>
+          <p id="voice-preferences-help" class="mt-1 text-[13px] leading-6 text-ink-faint">只保存在本机浏览器，用于朗读，不会同步到其他设备。</p>
           <div class="mt-4 grid gap-4 sm:grid-cols-2">
             <div v-for="language in voiceLanguages" :key="language.value" class="min-w-0">
               <label class="label" :for="`profile-voice-${language.value}`">{{ language.label }}音色</label>
@@ -334,7 +334,7 @@ const statCards = computed(() => {
               <p v-if="voicePreviewErrors[language.value]" class="mt-2 text-[13px] text-danger" role="alert">{{ voicePreviewErrors[language.value] }}</p>
             </div>
           </div>
-          <p v-if="useMock" id="voice-preview-demo-help" class="mt-3 text-[13px] leading-6 text-ink-faint">演示模式的试听使用浏览器语音，无法保证与所选 AI 音色一致。正式朗读使用所选 AI 音色。</p>
+          <p v-if="useMock" id="voice-preview-demo-help" class="mt-3 text-[13px] leading-6 text-ink-faint">演示试听用浏览器语音，可能与所选音色不同。</p>
           <p class="mt-2 text-[13px]" :class="voicePreference.storageError ? 'text-danger' : 'text-success'" role="status">{{ voicePreference.storageError || (voicePreference.saved ? '音色已保存到此设备' : '') }}</p>
         </div>
       </section>
@@ -345,7 +345,7 @@ const statCards = computed(() => {
           <h3 class="font-display text-xl font-medium text-ink">掌握度概览</h3>
           <p class="mt-1 text-xs text-ink-faint">按近 30 天练习正确率估算，越低越薄弱</p>
           <p v-if="masteryError" class="mt-4 text-[13px] text-danger" aria-live="polite">掌握度加载失败：{{ masteryError }} <button class="btn-soft h-8 px-3" @click="loadMastery">重试</button></p>
-          <p v-else-if="!mastery.some(group => group.items.length)" class="mt-5 text-sm leading-6 text-ink-faint">近 30 天暂无练习数据，完成练习后会展示掌握度。</p>
+          <p v-else-if="!mastery.some(group => group.items.length)" class="mt-5 text-sm leading-6 text-ink-faint">近 30 天暂无练习数据，完成练习后可见。</p>
           <div v-else class="mt-5 space-y-6">
             <div v-for="g in mastery" :key="g.key">
               <div class="flex items-center gap-2">

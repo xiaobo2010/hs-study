@@ -15,12 +15,6 @@ import {
   Target,
 } from 'lucide-vue-next'
 import type { LibraryItem, LibraryKind, WritingPracticeKind } from '@/api/library'
-import { useWenshuMe } from '@/views/chinese/wenshuStore'
-import type { WenshuEssay, WenshuMaterial, WenshuMyPassage } from '@/views/chinese/wenshuTypes'
-
-export type LegacyKind = 'card' | 'essay' | 'passage'
-
-export type MinePanelPurpose = 'all' | 'language' | 'imitation' | 'paragraph' | 'collection'
 
 export interface SpaceView {
   key: string
@@ -29,18 +23,15 @@ export interface SpaceView {
   icon: Component
   kinds: LibraryKind[]
   practiceKinds?: WritingPracticeKind[]
-  legacy?: LegacyKind[]
-  mine?: MinePanelPurpose
 }
 
 export const spaceViews: SpaceView[] = [
   {
     key: 'practice',
     label: '我的练习',
-    hint: '新版保存的练习 + 旧版练习档案',
+    hint: '保存过的写作练习',
     icon: Sparkles,
     kinds: ['writing_practice'],
-    mine: 'all',
   },
   {
     key: 'courseware',
@@ -52,18 +43,16 @@ export const spaceViews: SpaceView[] = [
   {
     key: 'material',
     label: '素材',
-    hint: '写作素材与旧版素材卡',
+    hint: '写作素材',
     icon: Layers,
     kinds: ['writing_material'],
-    legacy: ['card'],
   },
   {
     key: 'work',
     label: '习作',
-    hint: '作文与旧版成稿',
+    hint: '作文与成稿',
     icon: FileText,
     kinds: ['writing_work'],
-    legacy: ['essay'],
   },
   {
     key: 'language',
@@ -72,7 +61,6 @@ export const spaceViews: SpaceView[] = [
     icon: Sparkles,
     kinds: ['writing_practice'],
     practiceKinds: ['language', 'ai_revision'],
-    mine: 'language',
   },
   {
     key: 'imitation',
@@ -81,8 +69,6 @@ export const spaceViews: SpaceView[] = [
     icon: Quote,
     kinds: ['writing_practice'],
     practiceKinds: ['imitation'],
-    legacy: ['passage'],
-    mine: 'imitation',
   },
   {
     key: 'paragraph',
@@ -91,7 +77,6 @@ export const spaceViews: SpaceView[] = [
     icon: Target,
     kinds: ['writing_practice'],
     practiceKinds: ['paragraph'],
-    mine: 'paragraph',
   },
   {
     key: 'outline',
@@ -108,7 +93,6 @@ export const spaceViews: SpaceView[] = [
     icon: Star,
     kinds: ['writing_practice'],
     practiceKinds: ['collection'],
-    mine: 'collection',
   },
   {
     key: 'math',
@@ -154,12 +138,6 @@ export const kindMeta: Record<LibraryKind, { label: string; icon: Component }> =
   memory: { label: '记忆条目', icon: Brain },
   asset: { label: '上传文件', icon: File },
   coach_session: { label: 'AI 会话', icon: Bot },
-}
-
-export const legacyKindLabels: Record<LegacyKind, string> = {
-  card: '素材卡',
-  essay: '成稿',
-  passage: '我的语段',
 }
 
 export function normalizePurpose(raw: unknown): WritingPracticeKind | null {
@@ -217,64 +195,6 @@ export function formatClock(value: string): string {
     : new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date)
 }
 
-export function fmtLegacyTime(ts: number): string {
-  const date = new Date(ts || Date.now())
-  return Number.isNaN(date.getTime())
-    ? '时间未知'
-    : new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date)
-}
-
-export interface LegacyRow {
-  kind: LegacyKind
-  id: string
-  title: string
-  summary: string
-  at: number | null
-  note: string
-}
-
-export function legacyRows(
-  me: { myCards: WenshuMaterial[]; myEssays: WenshuEssay[]; myPassages: WenshuMyPassage[] },
-  kind: LegacyKind,
-  q: string,
-): LegacyRow[] {
-  const needle = q.trim().toLowerCase()
-  const keep = (text: string) => !needle || text.toLowerCase().includes(needle)
-  const rows: LegacyRow[] = []
-  if (kind === 'card') {
-    for (const card of me.myCards ?? []) {
-      const title = card.title || '未命名素材'
-      if (!keep(`${title} ${card.text}`)) continue
-      rows.push({ kind, id: card.id, title, summary: card.text, at: null, note: '旧版素材卡' })
-    }
-  } else if (kind === 'essay') {
-    for (const essay of me.myEssays ?? []) {
-      const title = essay.title || '未命名习作'
-      const body = (essay.paras ?? []).join('\n')
-      if (!keep(`${title} ${body}`)) continue
-      rows.push({
-        kind,
-        id: essay.id,
-        title,
-        summary: body,
-        at: null,
-        note: `旧版成稿 · ${essay.words || (essay.paras ?? []).reduce((n, p) => n + p.length, 0)} 字`,
-      })
-    }
-  } else {
-    for (const passage of me.myPassages ?? []) {
-      const title = passage.text.slice(0, 24) + (passage.text.length > 24 ? '…' : '')
-      if (!keep(passage.text)) continue
-      rows.push({ kind, id: passage.id, title, summary: passage.text, at: passage.at || null, note: '旧版语段' })
-    }
-  }
-  return rows
-}
-
-export function legacyWritable(state: { loaded: boolean; conflict: boolean }): boolean {
-  return state.loaded && !state.conflict
-}
-
 export interface MaterialRecord {
   kind: string
   title: string
@@ -305,93 +225,3 @@ export function materialRecord(item: { title: string; summary: string; material?
     verification: str(rec.verification),
   }
 }
-
-export function legacyRecord(me: { myCards: WenshuMaterial[]; myEssays: WenshuEssay[]; myPassages: WenshuMyPassage[] }, kind: LegacyKind, id: string): WenshuMaterial | WenshuEssay | WenshuMyPassage | null {
-  if (kind === 'card') return (me.myCards ?? []).find((x) => x.id === id) ?? null
-  if (kind === 'essay') return (me.myEssays ?? []).find((x) => x.id === id) ?? null
-  return (me.myPassages ?? []).find((x) => x.id === id) ?? null
-}
-
-export function updateLegacyCard(id: string, patch: Partial<WenshuMaterial>): boolean {
-  const { mutate } = useWenshuMe()
-  let hit = false
-  mutate((m) => {
-    const idx = (m.myCards ?? []).findIndex((x) => x.id === id)
-    if (idx < 0) return
-    hit = true
-    const prev = m.myCards[idx]!
-    m.myCards[idx] = { ...prev, ...patch, id: prev.id }
-  })
-  return hit
-}
-
-export function removeLegacyCard(id: string): boolean {
-  const { mutate } = useWenshuMe()
-  let hit = false
-  mutate((m) => {
-    const before = (m.myCards ?? []).length
-    m.myCards = m.myCards.filter((x) => x.id !== id)
-    hit = m.myCards.length !== before
-    const fav = m.fav.indexOf(id)
-    if (fav >= 0) m.fav.splice(fav, 1)
-  })
-  return hit
-}
-
-export function updateLegacyEssay(id: string, patch: Partial<WenshuEssay>): boolean {
-  const { mutate } = useWenshuMe()
-  let hit = false
-  mutate((m) => {
-    const idx = (m.myEssays ?? []).findIndex((x) => x.id === id)
-    if (idx < 0) return
-    hit = true
-    const prev = m.myEssays[idx]!
-    const paras = patch.paras ? patch.paras.filter((p) => p.trim().length) : prev.paras
-    m.myEssays[idx] = {
-      ...prev,
-      ...patch,
-      id: prev.id,
-      paras,
-      words: paras.reduce((n, p) => n + p.length, 0),
-    }
-  })
-  return hit
-}
-
-export function removeLegacyEssay(id: string): boolean {
-  const { mutate } = useWenshuMe()
-  let hit = false
-  mutate((m) => {
-    const before = (m.myEssays ?? []).length
-    m.myEssays = m.myEssays.filter((x) => x.id !== id)
-    hit = m.myEssays.length !== before
-  })
-  return hit
-}
-
-export function updateLegacyPassage(id: string, patch: Partial<WenshuMyPassage>): boolean {
-  const { mutate } = useWenshuMe()
-  let hit = false
-  mutate((m) => {
-    const idx = (m.myPassages ?? []).findIndex((x) => x.id === id)
-    if (idx < 0) return
-    hit = true
-    const prev = m.myPassages[idx]!
-    m.myPassages[idx] = { ...prev, ...patch, id: prev.id, rev: prev.rev, prev: prev.prev }
-  })
-  return hit
-}
-
-export function removeLegacyPassage(id: string): boolean {
-  const { mutate } = useWenshuMe()
-  let hit = false
-  mutate((m) => {
-    const before = (m.myPassages ?? []).length
-    m.myPassages = m.myPassages.filter((x) => x.id !== id)
-    hit = m.myPassages.length !== before
-    delete m.drafts.passNotes[id]
-  })
-  return hit
-}
-
-

@@ -120,19 +120,6 @@
       transition: padding-left var(--dur-slow) var(--ease-out);
     }
   }
-  .fade-slide-enter-active,
-  .fade-slide-leave-active {
-    transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
-  }
-  .fade-slide-enter-from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  .fade-slide-leave-to {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-
   .skeleton {
     background: rgb(var(--c-ink) / 0.06);
     animation: xui-skeleton 1.6s ease-in-out infinite;
@@ -155,6 +142,54 @@
     border-radius: 9999px;
     background: rgb(var(--c-ink) / 0.45);
     animation: xui-typing 1.2s ease-in-out infinite;
+  }
+}
+
+.fade-enter-active {
+  transition: opacity var(--dur-enter) var(--ease-out);
+}
+
+.fade-leave-active {
+  transition: opacity var(--dur-leave) var(--ease-out);
+  pointer-events: none;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.fade-slide-enter-active {
+  transition: opacity var(--dur-enter) var(--ease-out), transform var(--dur-enter) var(--ease-out);
+}
+
+.fade-slide-leave-active {
+  transition: opacity var(--dur-leave) var(--ease-out), transform var(--dur-leave) var(--ease-out);
+  pointer-events: none;
+}
+
+.fade-slide-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.fade-slide-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-enter-active,
+  .fade-leave-active,
+  .fade-slide-enter-active,
+  .fade-slide-leave-active {
+    transition-property: opacity !important;
+    transition-duration: var(--dur-fast) !important;
+  }
+
+  .fade-slide-enter-from,
+  .fade-slide-leave-to {
+    transform: none !important;
   }
 }
 

@@ -211,7 +211,7 @@ onUnmounted(() => {
             <Camera class="h-4 w-4" aria-hidden="true" />{{ ocrOpen ? '收起拍照识别' : ocrDraft === null ? '拍照录入答案' : '继续校对答案' }}
           </button>
           <div v-if="ocrOpen" id="daily-answer-ocr" class="mt-2 space-y-2">
-            <p class="text-xs leading-5 text-ink-soft">请拍最终答案，核对识别文字后再填入。</p>
+            <p class="text-xs leading-5 text-ink-soft">拍最终答案，校对后填入。</p>
             <OcrInput :key="`${daily.date}:${daily.problem.id}`" :disabled="submitting" @recognized="addRecognized" />
             <div v-if="ocrDraft !== null" class="space-y-2 rounded-xl border border-line p-3">
               <label for="daily-ocr-review" class="label mb-0">识别文字（可校对）</label>

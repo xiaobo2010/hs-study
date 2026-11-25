@@ -95,6 +95,7 @@ onMounted(loadTopics)
         @click="nextTopic"
       >使用题目</button>
     </div>
+    <p class="mt-2 text-xs leading-6 text-ink-soft">本平台统一练习议论文：提出观点，用论据和分析展开，说明必要的条件与边界。原题文体不限时，也按此要求练习。</p>
     <p v-if="loading" class="mt-3 text-sm text-ink-faint" role="status">正在加载题目…</p>
     <p v-else-if="error" class="mt-3 text-sm text-danger" role="alert">
       题目加载失败：{{ error }}
@@ -121,7 +122,7 @@ onMounted(loadTopics)
       <label for="composition-custom-topic" class="label">题目、材料与写作要求</label>
       <textarea id="composition-custom-topic" :value="customText" rows="6" maxlength="20000" class="input block resize-y text-base" placeholder="输入完整作文题，也可以拍照识别。" :disabled="disabled" @input="editCustom(($event.target as HTMLTextAreaElement).value)" />
       <OcrInput :target-key="targetVersion" :disabled="disabled" :current-text="customText" :max-length="20000" @recognized="editCustom(appendOcrText(customText, $event))" />
-      <p class="mt-2 text-xs leading-6 text-ink-soft">题面会随大纲、框架或作文一起提交，识别结果追加后可修改。</p>
+      <p class="mt-2 text-xs leading-6 text-ink-soft">题面会随大纲、框架或作文一起提交；识别文字可改。</p>
     </div>
   </section>
 </template>
