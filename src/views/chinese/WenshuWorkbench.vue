@@ -181,13 +181,11 @@ function importBackup(event: Event): void {
       <section class="card paper-workspace relative mt-5 overflow-hidden p-5 sm:p-6" aria-label="书库概览">
         <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">书 库 概 览</p>
         <h2 class="mt-2 font-display text-2xl font-medium leading-snug text-ink">把「写得还行」<br class="hidden sm:block" />变成「每一步都有依据」</h2>
-        <div class="mt-4 flex flex-wrap gap-x-8 gap-y-3">
-          <div class="ml-auto flex flex-wrap items-center gap-2">
-            <RouterLink to="/chinese/composition/essay" class="btn-ink min-h-11">开始写作文</RouterLink>
-            <RouterLink to="/library?tab=practice" class="btn-ghost min-h-11">
-              <UserRound class="h-4 w-4" aria-hidden="true" />我的练习 · 已存 {{ mineCount }} 份
-            </RouterLink>
-          </div>
+        <div class="mt-4 flex flex-wrap items-center gap-2">
+          <RouterLink to="/chinese/composition/essay" class="btn-ink min-h-11">开始写作文</RouterLink>
+          <RouterLink to="/library?tab=practice" class="btn-ghost min-h-11">
+            <UserRound class="h-4 w-4" aria-hidden="true" />我的练习 · 已存 {{ mineCount }} 份
+          </RouterLink>
         </div>
       </section>
 
