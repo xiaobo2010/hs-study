@@ -38,10 +38,6 @@ const quote = computed(() => {
   const i = ((daySeed.value + dailyOffset.value) % list.length + list.length) % list.length
   return list[i] ?? null
 })
-const dailyPassage = computed(() => {
-  const list = lib.data?.passages ?? []
-  return list.length ? list[daySeed.value % list.length]! : null
-})
 const dailyCard = computed(() => {
   const list = lib.data?.cards ?? []
   return list.length ? list[daySeed.value % list.length]! : null
@@ -207,7 +203,7 @@ function importBackup(event: Event): void {
         </div>
       </section>
 
-      <div class="mt-5 grid items-start gap-4 lg:grid-cols-3">
+      <div class="mt-5 grid items-start gap-4 lg:grid-cols-2">
         <section v-if="quote" class="card min-w-0 border-l-2 border-chinese p-5" aria-label="每日一言">
           <div class="flex items-baseline gap-2">
             <p class="text-xs font-medium tracking-[0.18em] text-chinese">每 日 一 言</p>
@@ -219,16 +215,6 @@ function importBackup(event: Event): void {
           <div class="mt-3 flex flex-wrap gap-2">
             <button type="button" class="btn-ghost h-8" @click="dailyOffset++">换一句</button>
             <button type="button" class="btn-ghost h-8" @click="copyText(`${quote.t}——${quote.a}，${quote.s}`)">复制</button>
-          </div>
-        </section>
-
-        <section v-if="dailyPassage" class="card min-w-0 p-5" aria-label="今日语段">
-          <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">今 日 语 段</p>
-          <p class="mt-3 break-words text-[15px] leading-7 text-ink-soft">{{ dailyPassage.text.slice(0, 150) }}{{ dailyPassage.text.length > 150 ? '……' : '' }}</p>
-          <p class="mt-2 text-xs text-ink-faint">—— {{ dailyPassage.source }} · {{ (dailyPassage.skill || []).slice(0, 3).join('／') }}</p>
-          <div class="mt-3 flex flex-wrap gap-2">
-            <button type="button" class="btn-ghost h-8" @click="goW(router, 'passages', { pass: dailyPassage.id })">看骨架与仿写</button>
-            <button type="button" class="btn-ghost h-8" @click="copyText(dailyPassage.text)">复制</button>
           </div>
         </section>
 

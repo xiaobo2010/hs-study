@@ -14,6 +14,9 @@ import { useStudyStore } from '@/stores/study'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 import AccountMenu from '@/components/AccountMenu.vue'
+import CoachWorkspace from '@/layouts/CoachWorkspace.vue'
+import CompositionRail from '@/layouts/CompositionRail.vue'
+import { compositionActiveKey } from '@/layouts/compositionRail'
 import DemoBanner from '@/components/DemoBanner.vue'
 import CoachLauncher from '@/components/coach/CoachLauncher.vue'
 import CoachDrawer from '@/components/coach/CoachDrawer.vue'
@@ -42,6 +45,7 @@ const isMobileWorkspace = computed(() =>
   || route.path.startsWith('/courseware/'),
 )
 const mobileSubjectGroups = navGroups.filter((group) => group.key !== 'brand' || group.label === '学习工具')
+const useCompositionRail = computed(() => Boolean(compositionActiveKey(route)) && ui.sidebarCollapsed)
 
 const planBadges: Record<Exclude<PlanKey, 'owner'>, { text: string; class: string }> = {
   premium: { text: '赞助档', class: 'bg-brand/10 text-brand' },
@@ -98,8 +102,19 @@ function openCoach() {
 </script>
 
 <template>
-  <div class="shell-layout min-h-screen bg-paper" :data-sidebar-collapsed="ui.sidebarCollapsed">
+  <CoachWorkspace v-if="isCoachPage">
+    <RouterView v-slot="{ Component }">
+      <component :is="Component" :badge="badge?.text" :badge-class="badge?.class" />
+    </RouterView>
+  </CoachWorkspace>
+  <div v-else class="shell-layout min-h-screen bg-paper" :data-sidebar-collapsed="ui.sidebarCollapsed">
+    <CompositionRail
+      v-if="useCompositionRail"
+      class="shell-sidebar fixed inset-y-0 left-0 z-40 hidden flex-col md:flex"
+      @toggle="ui.toggleSidebar()"
+    />
     <AppSidebar
+      v-else
       class="shell-sidebar fixed inset-y-0 left-0 z-40 hidden flex-col md:flex"
       :groups="groups"
       :collapsed="ui.sidebarCollapsed"
@@ -120,13 +135,8 @@ function openCoach() {
           <AccountMenu class="ml-auto" :subtitle="`连续学习 ${study.streak} 天`" :badge="badge?.text" :badge-class="badge?.class" />
         </div>
       </header>
-      <main
-        class="mx-auto"
-        :class="isCoachPage
-          ? 'flex h-[calc(100dvh_-_env(safe-area-inset-bottom)_-_4.5rem_-_var(--shell-header-height)_-_1px)] w-full max-w-none flex-col overflow-hidden px-3 pt-2 md:h-[calc(100dvh_-_var(--shell-header-height)_-_1px)] md:px-6'
-          : 'max-w-[96rem] px-5 pb-24 pt-6 md:px-12 md:pb-16 md:pt-7 lg:px-14'"
-      >
-        <DemoBanner v-if="!isCoachPage || !useMock" />
+      <main class="mx-auto max-w-[96rem] px-5 pb-24 pt-6 md:px-12 md:pb-16 md:pt-7 lg:px-14">
+        <DemoBanner />
         <RouterView />
       </main>
     </div>
@@ -136,9 +146,9 @@ function openCoach() {
       :suspended="coach.drawerOpen"
       @expanded-change="mobileNavExpanded = $event"
     />
-    <div v-if="!isCoachPage" :class="mobileNavExpanded || isMobileWorkspace ? 'hidden md:block' : ''">
+    <div :class="mobileNavExpanded || isMobileWorkspace ? 'hidden md:block' : ''">
       <CoachLauncher :expanded="coach.drawerOpen" @open="openCoach" />
     </div>
-    <CoachDrawer />
   </div>
+  <CoachDrawer />
 </template>

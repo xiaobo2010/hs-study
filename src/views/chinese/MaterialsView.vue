@@ -20,6 +20,7 @@ import WenshuCardsBook from './WenshuCardsBook.vue'
 import WenshuDirectory from './WenshuDirectory.vue'
 import { useWenshuLibrary } from './wenshuApi'
 import { useWenshuMe } from './wenshuStore'
+import { useUiStore } from '@/stores/ui'
 import { sameSession, sessionKey } from '@/views/library/sessionIdentity'
 
 import { materialKinds as KIND_OPTIONS, splitMaterialTags } from './materialForm'
@@ -33,6 +34,7 @@ const PAGE_SIZE = 20
 
 const route = useRoute()
 const router = useRouter()
+const ui = useUiStore()
 const { state: lib, ensure } = useWenshuLibrary()
 const { me, ensure: ensureMe } = useWenshuMe()
 
@@ -339,7 +341,7 @@ async function verifyMaterial(material: WritingMaterial) {
 <template>
   <div class="min-w-0">
     <div class="lg:flex lg:items-start lg:gap-8">
-      <WenshuDirectory current="materials" class="mb-5 lg:mb-0 lg:w-60 lg:shrink-0" />
+      <WenshuDirectory current="materials" class="mb-5 lg:mb-0 lg:w-60 lg:shrink-0" :class="ui.sidebarCollapsed ? 'md:hidden' : ''" />
 
       <div class="min-w-0 flex-1">
         <StudyWorkspaceHeader

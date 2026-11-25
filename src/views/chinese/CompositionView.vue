@@ -16,11 +16,13 @@ import SubjectEntryCards from './SubjectEntryCards.vue'
 import WenshuDirectory from './WenshuDirectory.vue'
 import { wenshuToast, useWenshuMe } from './wenshuStore'
 import { findWenshuDirItem, type WenshuViewName } from './wenshuNav'
+import { useUiStore } from '@/stores/ui'
 
 defineProps<{ mode?: 'essay' | 'outline' }>()
 
 const route = useRoute()
 const router = useRouter()
+const ui = useUiStore()
 const { state: me, overwriteWithLocal, useRemoteDiscardLocal } = useWenshuMe()
 
 const NAMES: WenshuViewName[] = ['home', 'cognition', 'essays', 'passages', 'cards', 'questions', 'practice', 'langup', 'rewrite', 'parse', 'mine']
@@ -47,7 +49,7 @@ watch(current, (w) => {
   <OutlineWorkspace v-else-if="mode === 'outline'" />
   <div v-else class="min-w-0">
     <div class="lg:flex lg:items-start lg:gap-8">
-      <WenshuDirectory :current="current" class="mb-5 lg:mb-0 lg:w-60 lg:shrink-0" />
+      <WenshuDirectory :current="current" class="mb-5 lg:mb-0 lg:w-60 lg:shrink-0" :class="ui.sidebarCollapsed ? 'md:hidden' : ''" />
 
       <div class="min-w-0 flex-1">
         <header v-if="current !== 'home' && meta" class="mb-4 min-w-0">
