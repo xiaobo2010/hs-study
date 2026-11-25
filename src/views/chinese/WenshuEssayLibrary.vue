@@ -8,6 +8,7 @@ import { goW } from './wenshuNav'
 import { askCoachStructure } from './wenshuCoach'
 import { copyText, mutateMe, showToast, useWenshuMe } from './wenshuStore'
 import type { WenshuEssay, WenshuQuestion } from './wenshuTypes'
+import MaterialMatches from './MaterialMatches.vue'
 import WenshuState from './WenshuState.vue'
 
 const route = useRoute()
@@ -63,6 +64,10 @@ const cards = computed(() => [...(lib.data?.cards ?? []), ...(me.myCards ?? [])]
 const auto = computed(() => (essay.value ? parseEssay(essay.value.paras.join('\n'), cards.value) : null))
 
 const materialHits = computed(() => (essay.value ? findMaterials(essay.value.paras.join('\n'), cards.value) : []))
+
+const matchText = computed(() => (essay.value?.paras ?? []).join('\n'))
+
+const matchSegments = computed(() => (essay.value?.paras ?? []).map((p, i) => ({ label: `第 ${i + 1} 段`, text: p })))
 
 function cardOf(id: string) {
   return cards.value.find((c) => c.id === id) ?? null
@@ -254,7 +259,7 @@ function sendToReview(e: WenshuEssay): void {
                 </div>
               </div>
             </div>
-            <button type="button" class="btn-ink mt-3 h-9 w-full" @click="sendToReview(essay)">拿真实评分 · 送去批改</button>
+            <button type="button" class="btn-ink mt-3 h-9 w-full" @click="sendToReview(essay)">送去 AI 批改</button>
           </section>
 
           <section class="card min-w-0 p-4" aria-label="段落功能">
@@ -274,9 +279,9 @@ function sendToReview(e: WenshuEssay): void {
             </div>
           </section>
 
-          <section class="card min-w-0 p-4" aria-label="素材指纹">
-            <h2 class="text-sm font-medium text-ink">素材指纹</h2>
-            <p v-if="!materialHits.length" class="mt-1.5 text-xs leading-6 text-ink-faint">未识别到书库素材——这一篇靠语言与思辨支撑。</p>
+          <section class="card min-w-0 p-4" aria-label="字面匹配的素材">
+            <h2 class="text-sm font-medium text-ink">字面匹配的素材</h2>
+            <p v-if="!materialHits.length" class="mt-1.5 text-xs leading-6 text-ink-faint">未匹配到公开素材库中的条目，可以结合原文自行核对选材。</p>
             <div v-else class="mt-2 space-y-1.5">
               <div v-for="hit in materialHits.slice(0, 8)" :key="hit.id + hit.word" class="flex items-baseline gap-2">
                 <b class="min-w-0 break-words text-sm font-medium text-ink">{{ hit.name }}</b>
@@ -285,6 +290,8 @@ function sendToReview(e: WenshuEssay): void {
               </div>
             </div>
           </section>
+
+          <MaterialMatches :text="matchText" :segments="matchSegments" />
 
           <section v-if="auto?.quotes.length" class="card min-w-0 p-4" aria-label="可摘金句">
             <h2 class="text-sm font-medium text-ink">可摘金句</h2>

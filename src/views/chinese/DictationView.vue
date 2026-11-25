@@ -38,7 +38,7 @@ const pageMeta = computed(() => ({
 }[tab.value]))
 
 const KIND_TABS: { key: KindTab; label: string; queueKind?: DictationKind }[] = [
-  { key: 'dictation', label: '情境默写', queueKind: 'context' },
+  { key: 'dictation', label: '理解性默写', queueKind: 'context' },
   { key: 'word_meaning', label: '词义默写', queueKind: 'word_meaning' },
   { key: 'translation', label: '文言翻译', queueKind: 'translation' },
 ]
@@ -99,6 +99,7 @@ const loading = ref(true)
 const loadError = ref('')
 let loaded = false
 let attemptActive = true
+let loadSequence = 0
 
 const started = ref(false)
 const idx = ref(0)
@@ -184,6 +185,7 @@ const phenomenaVisible = computed(() => {
 })
 
 async function load() {
+  const sequence = ++loadSequence
   loading.value = true
   loadError.value = ''
   try {
@@ -192,6 +194,7 @@ async function load() {
     const phenomenon = phenomenaSupported(tabConf) && phenomenonFilter.value !== 'all' ? phenomenonFilter.value : undefined
     const difficulty = difficultyFilter.value === 'all' ? undefined : difficultyFilter.value
     const fetched = await fetchDictationItems({ kind: queueKind, phenomenon, difficulty })
+    if (!attemptActive || sequence !== loadSequence) return
     allItems.value = fetched
     for (const item of fetched) {
       if (item.phenomenon && !knownPhenomena.value.includes(item.phenomenon)) {
@@ -200,11 +203,14 @@ async function load() {
     }
     sourceFilter.value = 'all'
   } catch (error) {
+    if (!attemptActive || sequence !== loadSequence) return
     allItems.value = []
     loadError.value = error instanceof Error ? error.message : '加载题库失败'
   } finally {
-    loaded = true
-    loading.value = false
+    if (attemptActive && sequence === loadSequence) {
+      loaded = true
+      loading.value = false
+    }
   }
 }
 
@@ -495,7 +501,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
             </select>
           </div>
         </div>
-        <p class="mt-3 text-xs text-ink-faint">共 {{ items.length }} 题。</p>
+        <p class="mt-3 text-xs text-ink-faint">题库已载入 {{ allItems.length }} 题，当前篇目可练 {{ items.length }} 题。</p>
         <button class="btn-ink mt-4" :disabled="items.length === 0" @click="start"><RefreshCw class="h-4 w-4" />开始默写</button>
         <p v-if="items.length === 0" class="mt-2 text-xs text-ink-faint">当前筛选下暂无题目，可切换题型、难度或现象类目。</p>
       </div>

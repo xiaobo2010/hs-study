@@ -44,8 +44,8 @@ export const navGroups: NavGroup[] = [
     label: '语文',
     key: 'chinese',
     items: [
-      { to: '/chinese/composition', title: '作文辅导工作台', icon: PenLine },
-      { to: '/chinese/materials', title: '我的素材', icon: BookMarked },
+      { to: '/chinese/composition', title: '作文工作台', icon: PenLine },
+      { to: '/chinese/materials', title: '素材库', icon: BookMarked },
       { to: '/chinese/dictation', title: '理解性默写', icon: ScrollText },
     ],
   },

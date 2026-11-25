@@ -8,6 +8,7 @@ import { askCoachImitate } from './wenshuCoach'
 import { goW } from './wenshuNav'
 import { copyText, mutateMe, showToast, useWenshuMe } from './wenshuStore'
 import type { WenshuMyPassage, WenshuPassage } from './wenshuTypes'
+import MaterialMatches from './MaterialMatches.vue'
 import WenshuState from './WenshuState.vue'
 
 const route = useRoute()
@@ -225,7 +226,7 @@ function saveRevision(p: WenshuMyPassage, text: string, kind: string, notes: str
             </div>
 
             <div v-if="hitsOf(p).length" class="rounded-xl bg-ink/[0.03] p-3.5">
-              <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">这段里的素材</p>
+              <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">这段的字面匹配</p>
               <div class="mt-2 flex flex-wrap gap-1.5">
                 <button
                   v-for="h in hitsOf(p)"
@@ -236,6 +237,8 @@ function saveRevision(p: WenshuMyPassage, text: string, kind: string, notes: str
                 >{{ h.name }}</button>
               </div>
             </div>
+
+            <MaterialMatches :text="p.text" />
 
             <div class="rounded-xl bg-ink/[0.03] p-3.5">
               <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">为什么这段好</p>

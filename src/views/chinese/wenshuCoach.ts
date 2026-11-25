@@ -73,7 +73,7 @@ export function askCoachLangUp(plain: string, words: string[], draft: string, so
     title: '语言升格',
     source,
     context: `${plain}\n${draft}`,
-    instruction: `请直接给出一段 120—180 字的完整升格示范，不要分步引导。要求：至少用上「${words.join('」「')}」其中一词，不要顺着原句往下补，要把抽象感觉换成具体画面。示范后用一两句说明哪个词替掉了哪个词。`,
+    instruction: `请直接给出一段 120—180 字的记叙文升格示范，不要分步引导。保留原句及学生稿的情境与事实，用人物行动、感官细节和场景变化表现感受，避免抽象说理、结尾口号和编造真实人物经历。可以自然使用「${words.join('」「')}」中的词，不必为用词牺牲语意。先输出完整示范，再用一两句说明叙事细节怎样替代笼统表达。`,
     bodyLabel: '原句与我的稿',
     body: `原句：${plain}\n我的稿：\n${draft || '（还没写）'}`,
     overLimitAdvice: '升格练习一次只看一句话加一稿短文：请先精简你的稿。',

@@ -201,7 +201,8 @@ def test_dictation_attempt_scores_diff_and_review_tasks(client):
     assert {task.content_item_id for task in tasks} == {ids[0], ids[1], ids[2], ids[3]}
 
     missing = client.get("/api/v1/chinese/dictation/queue?kind=no_such_kind", headers=headers)
-    assert missing.json() == []
+    assert missing.status_code == 422
+    assert missing.json()["error"]["code"] == "invalid_dictation_kind"
     not_found = client.post(
         "/api/v1/chinese/dictation/attempt",
         headers=headers,

@@ -463,8 +463,18 @@ export async function fetchDictationItems(query: DictationQueueQuery = {}): Prom
   if (query.kind) params.set('kind', query.kind)
   if (query.phenomenon) params.set('phenomenon', query.phenomenon)
   if (query.difficulty) params.set('difficulty', String(query.difficulty))
-  const suffix = params.toString() ? `?${params.toString()}` : ''
-  const items = await requestJson<DictationItemWire[]>(`${DICTATION_QUEUE_PATH}${suffix}`)
+  params.set('limit', '100')
+  const items: DictationItemWire[] = []
+  let lastId: string | undefined
+  for (;;) {
+    const page = await requestJson<DictationItemWire[]>(`${DICTATION_QUEUE_PATH}?${params.toString()}`)
+    items.push(...page)
+    if (page.length < 100) break
+    const nextId = page[page.length - 1]?.id
+    if (!nextId || nextId === lastId) throw new Error('题库分页未能前进，请重试')
+    lastId = nextId
+    params.set('cursor', nextId)
+  }
   return items.map((item) => ({
     id: item.id,
     source: item.source,

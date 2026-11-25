@@ -2,25 +2,18 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  ArrowRight,
   BookMarked,
   Brain,
   Download,
-  FileText,
-  ListTree,
-  MessagesSquare,
-  PenLine,
   Quote,
   ScanLine,
   Search,
-  Sparkles,
-  Target,
   Upload,
   UserRound,
 } from 'lucide-vue-next'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import { useWenshuLibrary } from './wenshuApi'
-import { goW } from './wenshuNav'
+import { goMaterials, goW } from './wenshuNav'
 import { copyText, meState, mergeBackup, showToast, useWenshuMe } from './wenshuStore'
 import WenshuState from './WenshuState.vue'
 
@@ -57,7 +50,7 @@ const dailyCard = computed(() => {
 const stats = computed(() => [
   { n: lib.data?.essays.length ?? 0, label: '范文' },
   { n: lib.data?.passages.length ?? 0, label: '语段' },
-  { n: lib.data?.cards.length ?? 0, label: '素材卡' },
+  { n: lib.data?.cards.length ?? 0, label: '素材' },
   { n: lib.data?.questions.length ?? 0, label: '真题' },
 ])
 
@@ -71,21 +64,6 @@ const mineCount = computed(() => {
   })
   return n
 })
-
-const entries = [
-  { key: 'practice', title: '母题练习', description: '选一道题，写分论点，配素材，成一段。', icon: Target },
-  { key: 'cards', title: '素材卡', description: '人物、理论、名言、诗歌、现象，全部可检索可配段。', icon: MessagesSquare },
-  { key: 'essays', title: '范文库', description: '整篇精读，逐段标注功能与批注。', icon: BookMarked },
-  { key: 'rewrite', title: '片段修改', description: '先做形式体检，再让 AI 改写。', icon: PenLine },
-  { key: 'langup', title: '语言升格', description: '一句平淡话，几个精确词，重写成一段。', icon: Sparkles },
-] as const
-
-const toolEntries = [
-  { to: '/chinese/composition/essay', title: '作文批改', description: '全文逐段批注、分项评价与真实评分。', icon: FileText },
-  { to: '/chinese/composition/outline', title: '写作大纲', description: '中心论点与分论点，生成大纲或评判框架。', icon: ListTree },
-  { to: '/chinese/composition/essay?tab=history', title: '习作库', description: '历次习作、版本对比、PDF 导出。', icon: BookMarked },
-  { to: '/chinese/materials', title: '素材库 · AI', description: 'AI 生成素材、来源核实，进服务端素材库。', icon: MessagesSquare },
-] as const
 
 const query = ref('')
 const searchOpen = ref(false)
@@ -102,7 +80,7 @@ const results = computed(() => {
   })
   data.cards.concat(meState.me.myCards).forEach((m) => {
     if ((m.title + m.text + (m.quote || '')).includes(q)) {
-      out.push({ kind: '素材', title: m.title, desc: m.text.slice(0, 42), go: () => goW(router, 'cards', { card: m.id }) })
+      out.push({ kind: '素材', title: m.title, desc: m.text.slice(0, 42), go: () => goMaterials(router, m.id) })
     }
   })
   data.passages.concat(meState.me.myPassages).forEach((p) => {
@@ -160,9 +138,9 @@ function importBackup(event: Event): void {
   <div class="min-w-0">
     <StudyWorkspaceHeader
       class="mb-5"
-      eyebrow="语文 · 作文辅导"
-      title="作文辅导工作台"
-      description="先理清想法，再落笔成文。范文、语段、素材、真题全部可检索，写的过程中随手取用。"
+      eyebrow="语文 · 作文工作台"
+      title="作文工作台"
+      description="先理清想法，再落笔成文。范文、语段、素材、真题都能搜到，写的过程中随手取用。"
       subject="chinese"
     />
 
@@ -211,39 +189,9 @@ function importBackup(event: Event): void {
       </div>
     </section>
 
-    <div class="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-      <button
-        v-for="entry in entries"
-        :key="entry.key"
-        type="button"
-        class="card group flex min-h-36 min-w-0 flex-col items-start p-5 text-left transition-shadow hover:shadow-pop"
-        @click="goW(router, entry.key)"
-      >
-        <component :is="entry.icon" class="mb-2 h-5 w-5 text-chinese" aria-hidden="true" />
-        <h3 class="font-display text-xl font-medium text-ink">{{ entry.title }}</h3>
-        <p class="mb-3 mt-1 break-words text-sm leading-6 text-ink-soft">{{ entry.description }}</p>
-        <span class="mt-auto inline-flex items-center gap-1.5 text-sm font-medium text-chinese">
-          进入 <ArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-        </span>
-      </button>
-    </div>
-
-    <div class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <RouterLink
-        v-for="entry in toolEntries"
-        :key="entry.to"
-        :to="entry.to"
-        class="card flex min-w-0 flex-col p-4 transition-shadow hover:shadow-pop"
-      >
-        <component :is="entry.icon" class="mb-1.5 h-4 w-4 text-chinese" aria-hidden="true" />
-        <h3 class="font-display text-lg font-medium text-ink">{{ entry.title }}</h3>
-        <p class="mt-1 break-words text-xs leading-6 text-ink-soft">{{ entry.description }}</p>
-      </RouterLink>
-    </div>
-
     <template v-if="lib.data">
       <section class="card paper-workspace relative mt-5 overflow-hidden p-5 sm:p-6" aria-label="书库概览">
-        <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">高 分 作 文 · 书 库 概 览</p>
+        <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">书 库 概 览</p>
         <h2 class="mt-2 font-display text-2xl font-medium leading-snug text-ink">把「写得还行」<br class="hidden sm:block" />变成「每一步都有依据」</h2>
         <div class="mt-4 flex flex-wrap gap-x-8 gap-y-3">
           <div v-for="s in stats" :key="s.label">
@@ -252,9 +200,9 @@ function importBackup(event: Event): void {
           </div>
           <div class="ml-auto flex flex-wrap items-center gap-2">
             <RouterLink to="/chinese/composition/essay" class="btn-ink min-h-11">开始写作文</RouterLink>
-            <button type="button" class="btn-ghost min-h-11" @click="goW(router, 'mine')">
+            <RouterLink to="/library?tab=practice" class="btn-ghost min-h-11">
               <UserRound class="h-4 w-4" aria-hidden="true" />我的练习 · 已存 {{ mineCount }} 份
-            </button>
+            </RouterLink>
           </div>
         </div>
       </section>
@@ -290,7 +238,7 @@ function importBackup(event: Event): void {
           <p class="mt-2 break-words text-sm leading-7 text-ink-soft">{{ dailyCard.text.slice(0, 110) }}{{ dailyCard.text.length > 110 ? '……' : '' }}</p>
           <p v-if="dailyCard.usage" class="mt-2 break-words text-xs leading-6 text-ink-faint">适用：{{ dailyCard.usage.split('；')[0] }}</p>
           <div class="mt-3 flex flex-wrap gap-2">
-            <button type="button" class="btn-ghost h-8" @click="goW(router, 'cards', { card: dailyCard.id })">看这张卡</button>
+            <button type="button" class="btn-ghost h-8" @click="goMaterials(router, dailyCard.id)">看这张卡</button>
             <button type="button" class="btn-ghost h-8" @click="goW(router, 'practice', { card: dailyCard.id })">试配一段</button>
           </div>
         </section>
@@ -304,9 +252,9 @@ function importBackup(event: Event): void {
         <input type="file" accept=".json,application/json" class="hidden" @change="importBackup" />
       </label>
       <RouterLink to="/chinese/composition/essay?tab=history" class="btn-ghost"><BookMarked class="h-4 w-4" aria-hidden="true" />查看习作库</RouterLink>
-      <button type="button" class="btn-ghost" @click="goW(router, 'cognition')"><Brain class="h-4 w-4" aria-hidden="true" />高分认知</button>
-      <button type="button" class="btn-ghost" @click="goW(router, 'parse')"><ScanLine class="h-4 w-4" aria-hidden="true" />范式解析</button>
-      <button type="button" class="btn-ghost" @click="goW(router, 'passages')"><Quote class="h-4 w-4" aria-hidden="true" />优秀语段</button>
+      <button type="button" class="btn-ghost" @click="goW(router, 'cognition')"><Brain class="h-4 w-4" aria-hidden="true" />写作方法</button>
+      <button type="button" class="btn-ghost" @click="goW(router, 'parse')"><ScanLine class="h-4 w-4" aria-hidden="true" />结构分析</button>
+      <button type="button" class="btn-ghost" @click="goW(router, 'passages')"><Quote class="h-4 w-4" aria-hidden="true" />语段赏析</button>
     </div>
   </div>
 </template>

@@ -22,14 +22,14 @@ function toggle(i: number): void {
       :loading="lib.loading && !lib.loaded"
       :error="lib.error && !lib.loaded ? lib.error : ''"
       :empty="lib.loaded && !lib.data?.cognition"
-      empty-title="高分认知还没有内容"
-      empty-text="这份拆解来自对考场高分范文的反向分析，内容导入完成后即可查看。"
+      empty-title="写作方法暂未加载"
+      empty-text="资料就绪后，可以查看表达、选材和结构的练习建议。"
       @retry="reload"
     />
 
     <template v-if="lib.data?.cognition">
       <section class="card min-w-0 p-5 sm:p-6">
-        <h2 class="font-display text-xl font-medium text-ink">高分作文的解剖图</h2>
+        <h2 class="font-display text-xl font-medium text-ink">写作方法与自查</h2>
         <p class="mt-2 break-words text-sm leading-7 text-ink-soft">{{ lib.data.cognition.intro }}</p>
       </section>
 

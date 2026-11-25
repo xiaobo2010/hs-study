@@ -38,7 +38,7 @@ const isMobileWorkspace = computed(() =>
   || (route.path === '/english/practice' && Boolean(route.query.exercise))
   || (route.path === '/math/variant' && Boolean(route.query.variant))
   || (route.path === '/math/mistakes' && Boolean(route.query.review))
-  || ['/chinese/materials/new', '/math/daily', '/math/diagnose', '/math/solve', '/math/lab', '/courseware', '/library', '/english/writing', '/profile'].includes(route.path)
+  || ['/chinese/materials', '/chinese/materials/new', '/math/daily', '/math/diagnose', '/math/solve', '/math/lab', '/courseware', '/library', '/english/writing', '/profile'].includes(route.path)
   || route.path.startsWith('/courseware/'),
 )
 const mobileSubjectGroups = navGroups.filter((group) => group.key !== 'brand' || group.label === '学习工具')

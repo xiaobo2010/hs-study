@@ -38,6 +38,7 @@ WENSHU_COLLECTIONS = (
     "material",
 )
 WENSHU_KINDS = {"questions": "writing_prompt", "materials": "material"}
+WENSHU_LANGUP_EDITION = "langup-narrative.json"
 
 
 @dataclass
@@ -617,12 +618,56 @@ def _wenshu_source(manifest: dict) -> dict:
     }
 
 
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _load_langup_edition(data_dir: Path) -> dict | None:
+    path = data_dir / WENSHU_LANGUP_EDITION
+    if not path.is_file():
+        return None
+    raw = path.read_bytes()
+    payload = json.loads(raw.decode("utf-8"))
+    if not isinstance(payload, list) or not payload:
+        raise ValueError(f"invalid wenshu langup edition: {path}")
+    items: dict[str, dict] = {}
+    revisions: set[str] = set()
+    for item in payload:
+        if not isinstance(item, dict):
+            raise ValueError(f"invalid wenshu langup edition item: {path}")
+        item_id = str(item.get("id") or "").strip()
+        if not item_id or item_id in items:
+            raise ValueError(f"invalid wenshu langup edition id: {item_id or path}")
+        if item.get("genre") != "narrative":
+            raise ValueError(f"wenshu langup edition item is not narrative: {item_id}")
+        revision = str(item.get("editorialRevision") or "").strip()
+        if not revision:
+            raise ValueError(f"wenshu langup edition item is missing a revision: {item_id}")
+        items[item_id] = item
+        revisions.add(revision)
+    return {
+        "file": WENSHU_LANGUP_EDITION,
+        "bytes": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "ids": list(items),
+        "items": items,
+        "revision": revisions.pop() if len(revisions) == 1 else "",
+    }
+
+
 def load_wenshu(data_dir: Path) -> list[dict]:
     manifest_path = data_dir / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
     source = _wenshu_source(manifest)
+    edition = _load_langup_edition(data_dir)
+    derived = {
+        "file": "langup.json",
+        "bytes": (data_dir / "langup.json").stat().st_size if (data_dir / "langup.json").is_file() else 0,
+        "sha256": _file_sha256(data_dir / "langup.json") if (data_dir / "langup.json").is_file() else "",
+    }
     records: list[dict] = []
     seen_keys: set[str] = set()
+    original_langup_ids: list[str] = []
     for collection in WENSHU_COLLECTIONS:
         path = data_dir / f"{collection}.json"
         if not path.is_file():
@@ -642,7 +687,23 @@ def load_wenshu(data_dir: Path) -> list[dict]:
             if source_key in seen_keys:
                 raise ValueError(f"duplicate wenshu source key: {source_key}")
             seen_keys.add(source_key)
-            stem = {"collection": collection, "payload": payload, "source": source}
+            revised = False
+            if collection == "langup":
+                original_langup_ids.append(identity)
+                if edition is not None and identity in edition["items"]:
+                    payload = edition["items"][identity]
+                    revised = True
+            record_source = dict(source)
+            if revised:
+                record_source["editorial"] = {
+                    "revision": edition["revision"] or payload.get("editorialRevision"),
+                    "genre": payload.get("genre"),
+                    "source_file": edition["file"],
+                    "source_bytes": edition["bytes"],
+                    "source_sha256": edition["sha256"],
+                    "derived_from": derived,
+                }
+            stem = {"collection": collection, "payload": payload, "source": record_source}
             if kind == "writing_prompt":
                 stem.update(_question_fields(payload))
             records.append(
@@ -652,22 +713,36 @@ def load_wenshu(data_dir: Path) -> list[dict]:
                     "payload": payload,
                     "source_key": source_key,
                     "stem": stem,
+                    "revised": revised,
                 }
             )
+    if edition is not None:
+        missing = sorted(set(original_langup_ids) - set(edition["ids"]))
+        extra = sorted(set(edition["ids"]) - set(original_langup_ids))
+        if missing or extra:
+            raise ValueError(f"wenshu langup edition does not match source ids: missing={missing} extra={extra}")
     return records
 
 
-async def import_wenshu_records(db: AsyncSession, records: list[dict]) -> int:
+async def import_wenshu_records_with_stats(db: AsyncSession, records: list[dict]) -> dict[str, int]:
     rows = (await db.execute(select(ContentItem).where(ContentItem.subject == "chinese"))).scalars().all()
     known_keys = {row.source_key for row in rows if row.source_key}
     known_fingerprints = {_dedupe_fingerprint(row.kind, row.stem or {}) for row in rows if not row.source_key}
-    created = 0
+    by_key = {row.source_key: row for row in rows if row.source_key}
+    stats = {"total": len(records), "created": 0, "updated": 0, "skipped": 0}
     for record in records:
         source_key = record["source_key"]
-        if source_key in known_keys:
+        existing = by_key.get(source_key)
+        if existing is not None:
+            if record.get("revised") and existing.stem != record["stem"]:
+                existing.stem = record["stem"]
+                stats["updated"] += 1
+            else:
+                stats["skipped"] += 1
             continue
         fingerprint = _dedupe_fingerprint(record["kind"], record["stem"])
         if fingerprint in known_fingerprints:
+            stats["skipped"] += 1
             continue
         db.add(
             ContentItem(
@@ -681,9 +756,14 @@ async def import_wenshu_records(db: AsyncSession, records: list[dict]) -> int:
         )
         known_keys.add(source_key)
         known_fingerprints.add(fingerprint)
-        created += 1
+        stats["created"] += 1
     await db.commit()
-    return created
+    return stats
+
+
+async def import_wenshu_records(db: AsyncSession, records: list[dict]) -> int:
+    stats = await import_wenshu_records_with_stats(db, records)
+    return stats["created"]
 
 
 async def import_wenshu(db: AsyncSession, data_dir: Path) -> int:
@@ -800,59 +880,82 @@ async def import_context_supplement(db: AsyncSession, path: Path, pieces: list[C
     return stats
 
 
+async def _import_subjects(
+    db: AsyncSession,
+    data_dir: Path,
+    subjects: set[str],
+    context_supplement: Path | None,
+    summary: dict[str, int],
+) -> None:
+    if "chinese" in subjects:
+        pieces = parse_gushiwen(data_dir / "chinese" / "gushiwen.md")
+        missing_meta = sum(1 for p in pieces if not p.module)
+        summary["chinese_pieces"] = len(pieces)
+        summary["chinese_no_catalog_meta"] = missing_meta
+        summary["chinese_created"] = await import_chinese(db, pieces)
+        context_questions = parse_dictation_context(data_dir / "chinese" / "dictation-context.json", pieces)
+        summary["chinese_context_questions"] = len(context_questions)
+        summary["chinese_context_created"] = await import_dictation_context(db, context_questions)
+        topics = parse_composition_topics(data_dir / "chinese" / "composition-topics.md")
+        summary["chinese_topics"] = len(topics)
+        summary["chinese_topics_created"] = await import_composition_topics(db, topics)
+        wenshu_dir = data_dir / "chinese" / "wenshu"
+        if wenshu_dir.is_dir():
+            wenshu_records = load_wenshu(wenshu_dir)
+            summary["chinese_wenshu_total"] = len(wenshu_records)
+            for collection in WENSHU_COLLECTIONS:
+                summary[f"chinese_wenshu_{collection}"] = sum(
+                    1 for record in wenshu_records if record["collection"] == collection
+                )
+            wenshu_stats = await import_wenshu_records_with_stats(db, wenshu_records)
+            summary["chinese_wenshu_created"] = wenshu_stats["created"]
+            summary["chinese_wenshu_updated"] = wenshu_stats["updated"]
+            summary["chinese_wenshu_skipped"] = wenshu_stats["skipped"]
+        supplement_path = context_supplement or (data_dir / "chinese" / "dictation-wechat.json")
+        if context_supplement is not None and not supplement_path.is_file():
+            raise FileNotFoundError(supplement_path)
+        if supplement_path.is_file():
+            for key, value in (
+                await import_context_supplement(db, supplement_path, pieces)
+            ).items():
+                summary[f"chinese_context_supplement_{key}"] = value
+    if "math" in subjects:
+        modules = parse_outline(data_dir / "math" / "knowledge-outline.md")
+        summary["math_modules"] = len(modules)
+        summary["math_chapters"] = sum(len(m.chapters) for m in modules)
+        summary["math_points"] = sum(len(c.points) for m in modules for c in m.chapters)
+        summary["math_created"] = await import_math(db, modules)
+        daily_path = data_dir / "math" / "daily-problems.json"
+        if daily_path.is_file():
+            daily_problems = json.loads(daily_path.read_text(encoding="utf-8"))
+            summary["math_daily_created"] = await import_math_daily(db, daily_problems)
+    if "english" in subjects:
+        entries = parse_vocab(data_dir / "english" / "vocab-3500.txt")
+        summary["english_entries"] = len(entries)
+        summary["english_created"] = await import_english(db, entries)
+        tasks = parse_writing_tasks(data_dir / "english" / "writing-tasks.md")
+        summary["english_writing_tasks"] = len(tasks)
+        summary["english_writing_tasks_created"] = await import_writing_tasks(db, tasks)
+
+
 async def run_import(
-    data_dir: Path, subjects: set[str], context_supplement: Path | None = None
+    data_dir: Path,
+    subjects: set[str],
+    context_supplement: Path | None = None,
+    dry_run: bool = False,
 ) -> dict[str, int]:
     summary: dict[str, int] = {}
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    if dry_run:
+        async with engine.connect() as conn:
+            transaction = await conn.begin()
+            async with AsyncSession(bind=conn, expire_on_commit=False) as db:
+                await _import_subjects(db, data_dir, subjects, context_supplement, summary)
+            await transaction.rollback()
+        return summary
     async with SessionLocal() as db:
-        if "chinese" in subjects:
-            pieces = parse_gushiwen(data_dir / "chinese" / "gushiwen.md")
-            missing_meta = sum(1 for p in pieces if not p.module)
-            summary["chinese_pieces"] = len(pieces)
-            summary["chinese_no_catalog_meta"] = missing_meta
-            summary["chinese_created"] = await import_chinese(db, pieces)
-            context_questions = parse_dictation_context(data_dir / "chinese" / "dictation-context.json", pieces)
-            summary["chinese_context_questions"] = len(context_questions)
-            summary["chinese_context_created"] = await import_dictation_context(db, context_questions)
-            topics = parse_composition_topics(data_dir / "chinese" / "composition-topics.md")
-            summary["chinese_topics"] = len(topics)
-            summary["chinese_topics_created"] = await import_composition_topics(db, topics)
-            wenshu_dir = data_dir / "chinese" / "wenshu"
-            if wenshu_dir.is_dir():
-                wenshu_records = load_wenshu(wenshu_dir)
-                summary["chinese_wenshu_total"] = len(wenshu_records)
-                for collection in WENSHU_COLLECTIONS:
-                    summary[f"chinese_wenshu_{collection}"] = sum(
-                        1 for record in wenshu_records if record["collection"] == collection
-                    )
-                summary["chinese_wenshu_created"] = await import_wenshu_records(db, wenshu_records)
-            supplement_path = context_supplement or (data_dir / "chinese" / "dictation-wechat.json")
-            if context_supplement is not None and not supplement_path.is_file():
-                raise FileNotFoundError(supplement_path)
-            if supplement_path.is_file():
-                for key, value in (
-                    await import_context_supplement(db, supplement_path, pieces)
-                ).items():
-                    summary[f"chinese_context_supplement_{key}"] = value
-        if "math" in subjects:
-            modules = parse_outline(data_dir / "math" / "knowledge-outline.md")
-            summary["math_modules"] = len(modules)
-            summary["math_chapters"] = sum(len(m.chapters) for m in modules)
-            summary["math_points"] = sum(len(c.points) for m in modules for c in m.chapters)
-            summary["math_created"] = await import_math(db, modules)
-            daily_path = data_dir / "math" / "daily-problems.json"
-            if daily_path.is_file():
-                daily_problems = json.loads(daily_path.read_text(encoding="utf-8"))
-                summary["math_daily_created"] = await import_math_daily(db, daily_problems)
-        if "english" in subjects:
-            entries = parse_vocab(data_dir / "english" / "vocab-3500.txt")
-            summary["english_entries"] = len(entries)
-            summary["english_created"] = await import_english(db, entries)
-            tasks = parse_writing_tasks(data_dir / "english" / "writing-tasks.md")
-            summary["english_writing_tasks"] = len(tasks)
-            summary["english_writing_tasks_created"] = await import_writing_tasks(db, tasks)
+        await _import_subjects(db, data_dir, subjects, context_supplement, summary)
     return summary
 
 
@@ -861,11 +964,18 @@ def main() -> None:
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
     parser.add_argument("--subject", action="append", choices=["chinese", "math", "english"])
     parser.add_argument("--context-supplement", type=Path)
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="run imports inside a rolled-back transaction and only report counts",
+    )
     args = parser.parse_args()
     subjects = set(args.subject) if args.subject else {"chinese", "math", "english"}
     summary = asyncio.run(
-        run_import(args.data_dir.resolve(), subjects, args.context_supplement)
+        run_import(args.data_dir.resolve(), subjects, args.context_supplement, args.dry_run)
     )
+    if args.dry_run:
+        summary["dry_run"] = 1
     for key, value in summary.items():
         print(f"{key}: {value}")
 

@@ -13,10 +13,19 @@ from app.services.memory_retrieval import _cosine, _validate_query
 _logger = logging.getLogger(__name__)
 SUBJECTS = {"chinese", "math", "english"}
 MIN_DENSE_SCORE = 0.35
+WENSHU_CARDS_BATCH = "wenshu-cards"
 _provider_client = MemoryProviderClient
 
 
-async def _has_other_model_chunks(db: AsyncSession, model: str, subject: str | None = None) -> bool:
+def _batch_filter(stmt, batch_id: str | None):
+    if batch_id is None:
+        return stmt.where(ReferenceDocument.batch_id != WENSHU_CARDS_BATCH)
+    return stmt.where(ReferenceDocument.batch_id == batch_id)
+
+
+async def _has_other_model_chunks(
+    db: AsyncSession, model: str, subject: str | None = None, batch_id: str | None = None
+) -> bool:
     stmt = (
         select(ReferenceChunk.id)
         .join(ReferenceDocument, ReferenceChunk.document_id == ReferenceDocument.id)
@@ -32,10 +41,18 @@ async def _has_other_model_chunks(db: AsyncSession, model: str, subject: str | N
     )
     if subject:
         stmt = stmt.where(ReferenceDocument.subject == subject)
+    stmt = _batch_filter(stmt, batch_id)
     return (await db.execute(stmt)).first() is not None
 
 
-async def search_references(db: AsyncSession, query: str, subject: str | None = None, top_k: int = 3):
+async def search_references(
+    db: AsyncSession,
+    query: str,
+    subject: str | None = None,
+    top_k: int = 3,
+    *,
+    batch_id: str | None = None,
+):
     query = _validate_query(query)
     if subject is not None and subject not in SUBJECTS:
         raise ValueError("invalid subject")
@@ -50,10 +67,11 @@ async def search_references(db: AsyncSession, query: str, subject: str | None = 
         ReferenceChunk.embedding_model == model,
         ReferenceChunk.embedding.isnot(None),
     )
+    stmt = _batch_filter(stmt, batch_id)
     if subject:
         stmt = stmt.where(ReferenceDocument.subject == subject)
     if not (await db.execute(stmt.limit(1))).first():
-        if await _has_other_model_chunks(db, model, subject):
+        if await _has_other_model_chunks(db, model, subject, batch_id):
             return {
                 "results": [],
                 "degraded": True,

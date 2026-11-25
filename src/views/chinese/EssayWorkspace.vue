@@ -116,7 +116,7 @@ function startNewEssay() {
   <div class="min-w-0">
     <WritingMasthead
       back-to="/chinese/composition"
-      back-label="返回作文辅导"
+      back-label="返回作文工作台"
       title="作文批改"
       description="录入全文，查看逐段批注、分项评价与评分参考。"
       artwork="essay"

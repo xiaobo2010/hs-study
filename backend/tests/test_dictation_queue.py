@@ -110,6 +110,41 @@ def test_dictation_queue_filters_by_difficulty(client):
     assert rejected_due_limit.status_code == 422
 
 
+def test_context_pagination_reaches_imported_questions(client):
+    rows = [
+        ContentItem(subject="chinese", kind="context", stem={"source": "旧篇目", "hint": f"情境{i}"}, answer={"text": "测试答案"})
+        for i in range(24)
+    ] + [
+        ContentItem(subject="chinese", kind="context", source_key=f"wechat:pagination:{i}", stem={"source": "导入篇目", "hint": f"理解情境{i}"}, answer={"text": "新增答案"})
+        for i in range(185)
+    ]
+    ids = seed(*rows)
+    result = []
+    cursor = ""
+    while True:
+        response = client.get(f"/api/v1/chinese/dictation/queue?kind=context&limit=100&cursor={cursor}", headers=auth_headers())
+        assert response.status_code == 200
+        page = response.json()
+        result.extend(page)
+        if len(page) < 100:
+            break
+        cursor = page[-1]["id"]
+    assert [item["id"] for item in result] == [str(item_id) for item_id in ids]
+    assert len([item for item in result if item["source"] == "导入篇目"]) == 185
+
+
+def test_dictation_filters_apply_before_pagination(client):
+    seed(*[
+        ContentItem(subject="chinese", kind="word_meaning", stem={"scope": "旧范围", "phenomenon": "通假字"}, answer={"text": "旧"})
+        for _ in range(21)
+    ])
+    ids = seed(ContentItem(subject="chinese", kind="word_meaning", stem={"module": "新范围", "phenomenon": "古今异义"}, answer={"text": "新"}))
+    response = client.get("/api/v1/chinese/dictation/queue?kind=word_meaning&scope=新范围&phenomenon=古今异义&limit=1", headers=auth_headers())
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()] == [str(ids[0])]
+    assert client.get("/api/v1/chinese/dictation/queue?kind=writing_reference", headers=auth_headers()).status_code == 422
+
+
 def add_stale_pending_task(user_id: int, content_item_id: int, due_at: datetime) -> None:
     async def run():
         async with SessionLocal() as db:
