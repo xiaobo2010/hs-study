@@ -171,7 +171,7 @@ onBeforeUnmount(() => {
           :class="thinkingToggleAvailable ? (reasoningEnabled ? 'text-brand' : 'text-ink-soft') : 'cursor-not-allowed text-ink-faint'"
           :aria-checked="thinkingToggleAvailable ? reasoningEnabled : false"
           :disabled="!thinkingToggleAvailable"
-          :title="thinkingToggleAvailable ? '开启后让教练先思考再回答（thinking.type: enabled）' : '模型未声明思考控制'"
+          :title="thinkingToggleAvailable ? '开启后，教练会先思考再回答' : '模型未声明思考控制'"
           @click="setReasoningEnabled(!reasoningEnabled)"
         >
           <span

@@ -205,7 +205,7 @@ async function openLevel(index: number) {
       kind="diagnose"
       eyebrow="数学 · 解题工作区"
       title="解题"
-      description="输入或拍下卡住的题。先看思路和提示，需要时再展开完整解法。"
+      description="输入或拍下卡住的题，先看提示，需要时展开完整解法。"
     />
 
     <ol class="grid grid-cols-3 gap-1 rounded-xl border border-line bg-surface p-1.5 sm:gap-2" aria-label="解题步骤">
@@ -235,12 +235,12 @@ async function openLevel(index: number) {
               rows="3"
               maxlength="6000"
               class="input block resize-y text-base sm:min-h-36"
-              placeholder="输入或粘贴题目，尽量写全已知条件和问题。"
+              placeholder="输入或粘贴题目，写全已知条件和问题。"
               :disabled="busy !== null"
               @input="error = null"
             />
             <OcrInput :target-key="stage" :disabled="busy !== null" :current-text="draft" :max-length="6000" :preserve-image="!useMock" @recognized="draft = appendOcrText(draft, $event); error = null" @image-selected="diagnoseOriginal" />
-            <p v-if="!useMock" class="mt-2 text-xs leading-6 text-ink-soft">几何图、函数图等含图题，可选一张图片后使用「按原图解题」，保留图形信息。</p>
+            <p v-if="!useMock" class="mt-2 text-xs leading-6 text-ink-soft">含图题可上传一张图，用「按原图解题」保留图形。</p>
             <p v-if="useMock" class="mt-3 text-xs leading-6 text-ink-soft">演示模式可体验图片转文字；点击下方按钮查看固定示例讲解。</p>
             <button v-if="useMock" type="button" class="btn-ink mt-3 min-h-11" :disabled="busy !== null" @click="runCapture">
               <Camera class="h-4 w-4" aria-hidden="true" />{{ busy === 'image' ? '正在识别…' : '查看拍题讲解演示' }}
@@ -336,7 +336,7 @@ async function openLevel(index: number) {
 
     <p v-if="busy" class="flex items-center gap-2.5 rounded-xl border border-math/25 bg-math/[0.045] px-4 py-3 text-sm text-ink-soft" role="status">
       <LoaderCircle class="h-4 w-4 shrink-0 animate-spin text-math" aria-hidden="true" />
-      {{ busy === 'image' ? '正在识别题目并生成讲解，可能需要几十秒。' : '正在生成分层讲解，可能需要几十秒。' }}
+      {{ busy === 'image' ? '正在识别题目并生成讲解，约几十秒。' : '正在生成分层讲解，约几十秒。' }}
       <button type="button" class="btn-ghost ml-auto min-h-11 shrink-0 text-xs" @click="cancelRequest">取消等待</button>
     </p>
     <div v-if="error" class="flex items-start gap-2.5 rounded-xl border border-danger/25 bg-danger/[0.045] px-4 py-3 text-sm" role="alert">

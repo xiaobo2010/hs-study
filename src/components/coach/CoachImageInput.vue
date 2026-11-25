@@ -53,13 +53,12 @@ onBeforeUnmount(() => { disposed = true })
         @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value, scopeId, scopeVersion)"
       />
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="text-xs leading-5 text-ink-soft">加入草稿后再发送</p>
+        <p class="text-xs leading-5 text-ink-soft">校对后加入草稿</p>
         <button type="button" class="btn-soft h-11 shrink-0 text-xs" :disabled="disabled || !modelValue.trim()" @click="insertReview">
           <ArrowDown class="h-3.5 w-3.5" aria-hidden="true" />加入草稿
         </button>
       </div>
     </div>
     <OcrInput :disabled="disabled" :target-key="`${conversationId}:${sessionVersion}`" @recognized="recognized" />
-    <p v-if="!modelValue" class="mt-1 text-xs leading-5 text-ink-soft">识别文字确认后加入草稿。</p>
   </section>
 </template>

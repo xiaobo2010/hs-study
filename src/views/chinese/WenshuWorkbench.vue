@@ -42,17 +42,6 @@ const dailyCard = computed(() => {
   return list.length ? list[daySeed.value % list.length]! : null
 })
 
-const mineCount = computed(() => {
-  const me = meState.me
-  let n = 0
-  Object.values(me.langup.hist).forEach((list) => { n += list.length })
-  Object.values(me.drafts.passNotes).forEach((t) => { if (t.trim().length > 10) n++ })
-  Object.values(me.drafts.practiceBlocks).forEach((blocks) => {
-    if (Object.values(blocks).some((t) => String(t || '').trim())) n++
-  })
-  return n
-})
-
 const query = ref('')
 const searchOpen = ref(false)
 
@@ -112,7 +101,7 @@ function importBackup(event: Event): void {
   reader.onload = () => {
     try {
       const ok = mergeBackup(JSON.parse(String(reader.result)))
-      showToast(ok ? '导入完成，已并入我的练习' : '导入失败：备份里没有可识别的数据')
+      showToast(ok ? '导入完成，已并入当前练习数据' : '导入失败：备份内容为空或格式不符')
     } catch {
       showToast('导入失败：不是有效的备份文件')
     }
@@ -128,7 +117,7 @@ function importBackup(event: Event): void {
       class="mb-5"
       eyebrow="语文 · 作文工作台"
       title="作文工作台"
-      description="先理清想法，再落笔成文。范文、语段、素材、真题都能搜到，写的过程中随手取用。"
+      description="先理清想法再动笔。范文、语段、素材、真题都能搜到，写作时随手取用。"
       subject="chinese"
     />
 
@@ -184,7 +173,7 @@ function importBackup(event: Event): void {
         <div class="mt-4 flex flex-wrap items-center gap-2">
           <RouterLink to="/chinese/composition/essay" class="btn-ink min-h-11">开始写作文</RouterLink>
           <RouterLink to="/library?tab=practice" class="btn-ghost min-h-11">
-            <UserRound class="h-4 w-4" aria-hidden="true" />我的练习 · 已存 {{ mineCount }} 份
+            <UserRound class="h-4 w-4" aria-hidden="true" />我的练习
           </RouterLink>
         </div>
       </section>

@@ -91,7 +91,7 @@ onMounted(async () => {
 
 <template>
   <div class="mx-auto max-w-[82rem]" data-od-id="courseware-library">
-    <PageHeader eyebrow="学习工具 · 课件" title="把课堂带到手边" desc="解析 HTML 课件，或把 PPT 转码为便于阅读和提问的 HTML。所有正式课件统一归入个人空间。" compact>
+    <PageHeader eyebrow="学习工具 · 课件" title="把课堂带到手边" desc="解析 HTML，或把 PPT 转成便于阅读和提问的 HTML。正式课件都存进个人空间。" compact>
     </PageHeader>
     <div class="mb-4 flex flex-wrap gap-2">
       <RouterLink to="/library" class="btn-ghost min-h-10"><FolderOpen class="size-4" aria-hidden="true" />管理个人空间</RouterLink>
@@ -107,7 +107,7 @@ onMounted(async () => {
         </div>
         <p v-if="notice" class="mt-3 rounded-xl bg-success/[0.06] px-3 py-2 text-xs leading-6 text-success" role="status">{{ notice }}</p>
         <p v-if="error" class="mt-3 text-xs leading-6 text-danger" role="alert">{{ error }}</p>
-        <EmptyState v-if="!filtered.length" class="mt-4" :icon="BookOpen" title="还没有可查看的课件" :desc="query ? '没有匹配标题，请清空搜索。' : '从左侧选择一份 HTML 开始；PPT 转码服务接入后也可直接导入。'" />
+        <EmptyState v-if="!filtered.length" class="mt-4" :icon="BookOpen" title="还没有可查看的课件" :desc="query ? '没有匹配标题，请清空搜索。' : '从左侧导入一份 HTML；PPT 转码接入后也能直接导入。'" />
         <ul v-else class="mt-4 divide-y divide-line">
           <li v-for="row in filtered" :key="row.id" class="group flex min-w-0 items-center gap-3 py-4 first:pt-1">
             <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-ink/[0.05] text-ink-soft"><Presentation v-if="row.sourceType !== 'html'" class="size-5" aria-hidden="true" /><FileCode2 v-else class="size-5" aria-hidden="true" /></span>

@@ -169,7 +169,7 @@ async function doSend() {
       sendError.value = '消息尚未发送，草稿已保留，请重试。'
     }
     void sending.catch(() => {
-      if (!disposed && sessionVersion.value === targetVersion) sendError.value = '发送出错。请查看对话中的记录并重试。'
+      if (!disposed && sessionVersion.value === targetVersion) sendError.value = '发送出错，请重试。'
     })
   } catch {
     if (!disposed && store.activeId === targetId) sendError.value = '暂时无法发送，草稿已保留，请重试。'
@@ -202,7 +202,7 @@ function insertOcr(conversationId: string | null, version: number) {
   if (disposed || inputStatus.value !== 'idle' || store.activeId !== conversationId || sessionVersion.value !== version) return
   const combined = [draft.value.trimEnd(), currentDraft.value.review.trim()].filter(Boolean).join('\n\n')
   if (combined.length > 2000) {
-    sendError.value = '加入后超过 2000 字上限，请先精简草稿或校对文字。识别结果已保留。'
+    sendError.value = '加入后超过 2000 字，精简草稿后再试；识别结果已保留。'
     return
   }
   draft.value = combined
@@ -277,10 +277,10 @@ defineExpose({ newConversation })
       class="mx-auto mb-3 flex w-full shrink-0 flex-wrap items-center gap-2 rounded-xl border border-brand/25 bg-brand/[0.04] px-3.5 py-2.5 text-xs text-ink-soft"
       :class="colWidth"
     >
-      <span>检测到本机有 {{ store.importOffer }} 个本地教练会话，是否导入到当前账号（跨设备可见）？</span>
+      <span>本机有 {{ store.importOffer }} 个旧会话，要导入当前账号吗？导入后可跨设备查看。</span>
       <span class="flex items-center gap-1.5">
         <button class="btn-soft h-8 px-3" :disabled="importBusy" @click="doImport">
-          {{ importBusy ? '导入中…' : '导入本地会话' }}
+          {{ importBusy ? '导入中…' : '导入' }}
         </button>
         <button class="btn-ghost h-8 px-3" @click="dismissImport">暂不</button>
       </span>
@@ -296,7 +296,7 @@ defineExpose({ newConversation })
           清除本机备份
         </button>
       </template>
-      <span v-else>本地会话导入未完成，可稍后刷新重试。</span>
+      <span v-else>导入未完成，稍后重试。</span>
     </div>
 
     <div
@@ -319,7 +319,7 @@ defineExpose({ newConversation })
             class="coach-empty-state"
             :icon="Sparkles"
             title="今天想练什么？"
-            desc="打字、贴题目，或拍照识别后校对。教练先问思路，再给提示。"
+            desc="贴题目或拍照，教练先问思路，再给提示。"
           />
           <div class="coach-starters mx-auto mt-3 flex max-w-md flex-wrap justify-center gap-2 md:mt-4">
             <button
@@ -447,7 +447,7 @@ defineExpose({ newConversation })
         </template>
         <template #footer="{ length, max, over }">
           <div class="flex items-center justify-between gap-3">
-            <span class="text-2xs leading-5 text-ink-soft">{{ over ? '草稿超出上限，请缩短后发送' : demoMode ? '演示回复，不消耗 AF' : '发送消息可能消耗 AF' }}</span>
+            <span class="text-2xs leading-5 text-ink-soft">{{ over ? '草稿超出上限，请缩短后发送' : demoMode ? '演示模式，不消耗 AF' : '发送可能消耗 AF' }}</span>
             <span
               class="shrink-0 tabular-nums text-2xs"
               :class="over ? 'font-medium text-danger' : 'text-ink-faint'"

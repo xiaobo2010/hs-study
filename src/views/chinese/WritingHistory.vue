@@ -121,7 +121,7 @@ onMounted(async () => {
             class="btn-ghost shrink-0 opacity-50"
             disabled
             aria-disabled="true"
-            title="演示模式暂不支持导出，正式版可将习作导出为 PDF"
+            title="演示模式不能导出；正式版可导出 PDF"
           >
             <Download class="h-4 w-4" />导出 PDF
           </button>

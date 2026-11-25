@@ -166,7 +166,7 @@ const attemptSummary = computed(() => {
     <StudyWorkspaceHeader
       eyebrow="数学 · 变式训练"
       :title="current?.label ?? '变式训练'"
-      :description="selectedId ? '先独立推导，遇到卡点再看提示，完成后用最终答案判分。' : '从同源题出发，练习把已经学过的方法迁移到新条件。'"
+      :description="selectedId ? '先独立推导，卡住再看提示，完成后用最终答案判分。' : '从同源题出发，把学过的方法迁移到新条件。'"
       subject="math"
       artwork="/workspace-art/diagnose.webp"
       :back-to="selectedId ? listPath : '/math/diagnose'"
@@ -222,7 +222,7 @@ const attemptSummary = computed(() => {
     </section>
 
     <section v-else class="space-y-4" aria-label="变式列表">
-      <p v-if="selectedId" class="text-sm text-ink-soft" role="status">这道变式不在当前列表中，可以从下方重新选择。</p>
+      <p v-if="selectedId" class="text-sm text-ink-soft" role="status">这道变式不在当前列表，可从下方重新选择。</p>
       <p v-if="useMock" class="max-w-[65ch] text-sm leading-7 text-ink-soft">源题为 f(x) = ln x − ax + 1 的恒成立问题。三道变式分别练习方法迁移、条件转换和逆向思考。</p>
       <p v-else-if="sourceItemId !== null" class="text-sm text-ink-soft">来自解题诊断 · 来源题目 #{{ sourceItemId }}</p>
       <ul v-if="items.length" class="divide-y divide-line border-y border-line">
@@ -237,7 +237,7 @@ const attemptSummary = computed(() => {
         </li>
       </ul>
       <div v-else class="card p-6 text-sm leading-7 text-ink-soft">
-        {{ sourceItemId === null ? '还没有变式题。完成一道解题诊断后，可用它的题面生成变式。' : '这道题还没有变式，可以用上方「生成新变式」创建。' }}
+        {{ sourceItemId === null ? '还没有变式题。完成解题诊断后，可用题面生成变式。' : '这道题还没有变式，可用上方「生成新变式」创建。' }}
       </div>
     </section>
   </div>

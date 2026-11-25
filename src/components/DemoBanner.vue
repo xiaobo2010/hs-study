@@ -19,6 +19,6 @@ import { unwired } from '@/lib/unwired'
     role="alert"
   >
     <CircleAlert class="mt-1 h-4 w-4 shrink-0" />
-    <p>部分学习模块尚未接入后端，相关内容暂不可用（未接入）。</p>
+    <p>部分学习模块尚未接入，相关内容暂不可用。</p>
   </div>
 </template>

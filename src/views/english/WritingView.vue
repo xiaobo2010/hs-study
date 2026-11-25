@@ -36,17 +36,17 @@ const exercises = {
   continuation: {
     title: '读后续写',
     english: 'Story continuation',
-    desc: '找出人物的动机和故事的伏笔，再为两段续写各定一个走向。',
+    desc: '找出人物动机和故事伏笔，为两段续写各定一个走向。',
     framework: '构思情节',
-    prompt: '先用中文或英文记下每段要发生什么，以及它怎样承接前文。',
+    prompt: '用中文或英文记下每段发生什么、怎样承接前文。',
     icon: BookOpen,
   },
   letter: {
     title: '应用文',
     english: 'Practical writing',
-    desc: '想清楚写给谁、为什么写，再组织要点，写成一篇完整的应用文。',
+    desc: '想清楚写给谁、为什么写，组织要点写成应用文。',
     framework: '梳理要点',
-    prompt: '先用中文或英文写下每一部分要传达的信息，想想读者需要知道什么。',
+    prompt: '用中文或英文写下每部分要传达的信息，想想读者需要知道什么。',
     icon: FileText,
   },
 }
@@ -276,7 +276,7 @@ function askCoach() {
     <StudyWorkspaceHeader
       :eyebrow="`英语 · ${props.mode ? exercise.english : 'Writing'}`"
       :title="tab === 'library' ? '英语习作库' : props.mode ? exercise.title : '英语写作'"
-      :description="tab === 'library' ? '回看提交过的习作与历史版本。' : props.mode ? exercise.desc : '选一道题，从读材料、搭框架到写成全文，一步一步完成。'"
+      :description="tab === 'library' ? '回看提交过的习作与历史版本。' : props.mode ? exercise.desc : '选一道题，从读材料、搭框架写到成文。'"
       subject="english"
       artwork="/workspace-art/english.webp"
     />
@@ -344,9 +344,9 @@ function askCoach() {
         </div>
         <div v-if="workspace.custom" class="mt-3">
           <label for="english-task-material" class="label">题目、原文与写作要求</label>
-          <textarea id="english-task-material" v-model="workspace.customMaterial" rows="8" maxlength="20000" class="input block resize-y text-base" placeholder="输入完整原文、续写首句或应用文写作要求，也可以拍照识别。" :disabled="workspace.submitting || workspace.essaySubmitting" @input="invalidateReview" />
+          <textarea id="english-task-material" v-model="workspace.customMaterial" rows="8" maxlength="20000" class="input block resize-y text-base" placeholder="输入原文、续写首句或写作要求，也可拍照识别。" :disabled="workspace.submitting || workspace.essaySubmitting" @input="invalidateReview" />
           <OcrInput :target-key="`${mode}:${workspace.customVersion}`" :disabled="workspace.submitting || workspace.essaySubmitting" :current-text="workspace.customMaterial" :max-length="20000" @recognized="workspace.customMaterial = appendOcrText(workspace.customMaterial, $event); invalidateReview()" />
-          <p class="mt-2 text-xs leading-6 text-ink-soft">识别内容追加到题面末尾。修改题面后，请重新提交构思。</p>
+          <p class="mt-2 text-xs leading-6 text-ink-soft">识别内容追加到题面末尾；改题面后需重新提交构思。</p>
         </div>
         <template v-else>
         <h2 class="mt-2 font-display text-2xl font-medium text-ink">{{ workspace.task.title }}</h2>
@@ -384,7 +384,7 @@ function askCoach() {
           {{ draftScope ? '草稿暂存在此浏览器标签页，切换题型后可继续。' : '切换题型后仍可继续编辑本页草稿。' }}
         </p>
         <p v-if="micSupported && !useMock" class="mt-1 text-2xs leading-5 text-ink-faint">
-          录音会上传转写，文字填入当前输入框后可修改。
+          录音会上传转写，填入输入框后可修改。
         </p>
         <form class="mt-5 space-y-5" @submit.prevent="submitFramework">
           <WritingEditor
@@ -442,7 +442,7 @@ function askCoach() {
         <div>
           <h2 class="font-display text-xl font-medium text-ink">第二步 · 写成全文</h2>
           <p class="mt-1 text-sm leading-6 text-ink-soft">
-            {{ workspace.reviewedPlans ? (useMock ? '写完后可查看示例批改。' : '提交后可查看逐段批注和四维评分。') : '可以先写正文草稿，提交框架后即可提交全文。' }}
+            {{ workspace.reviewedPlans ? (useMock ? '写完后可查看示例批改。' : '提交后可查看逐段批注和四维评分。') : '可先写正文，提交框架后再提交全文。' }}
           </p>
         </div>
         <WritingEditor

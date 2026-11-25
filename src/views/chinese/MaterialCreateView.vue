@@ -62,7 +62,7 @@ async function saveMaterial() {
       back-to="/chinese/materials"
       back-label="返回素材库"
       title="录入写作素材"
-      description="录入正文、记下出处，为下次写作留一份积累。"
+      description="记下正文和出处，下次写作直接用。"
       artwork="material"
     />
 
@@ -96,7 +96,7 @@ async function saveMaterial() {
           </div>
           <div class="space-y-2">
             <OcrInput :disabled="saving || saved" @recognized="appendOcr" />
-            <p id="material-ocr-hint" class="text-xs leading-5 text-ink-faint">识别文字会追加到正文末尾，保存前可以校对。</p>
+            <p id="material-ocr-hint" class="text-xs leading-5 text-ink-faint">识别文字追加到文末，保存前可校对。</p>
           </div>
         </div>
 

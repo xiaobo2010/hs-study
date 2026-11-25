@@ -113,7 +113,7 @@ function kindLabel(kind: string): string {
         </button>
         <input ref="fileInput" type="file" class="hidden" :accept="coachFileAccept" @change="onUploadChange">
       </div>
-      <p class="mt-1.5 text-2xs leading-5 text-ink-faint">支持 JPG / PNG / WebP 图片与 PPT / PPTX 课件，存入资料库后自动引用。</p>
+      <p class="mt-1.5 text-2xs leading-5 text-ink-faint">上传后存入资料库并自动引用。</p>
       <p v-if="coachControls.uploadError" class="mt-1 text-2xs leading-5 text-danger" role="alert">{{ coachControls.uploadError }}</p>
     </div>
 

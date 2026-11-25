@@ -115,7 +115,7 @@ async function save() {
       return
     }
     if (cause instanceof ApiError && cause.status === 409) {
-      error.value = '这条素材在别处被改过，为避免覆盖没有保存。请重新打开后再改。'
+      error.value = '素材在别处改过，未保存以免覆盖。请重新打开后再改。'
     } else {
       error.value = cause instanceof Error ? cause.message : '保存失败，请重试。'
     }

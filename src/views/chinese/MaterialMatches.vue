@@ -100,13 +100,13 @@ const groups = computed(() => {
     {
       key: 'literal',
       label: '字面匹配',
-      hint: '文字对上了才在这里，不代表文章用过它。',
+      hint: '只匹配文字，不代表文章用过。',
       items: all.filter((m) => m.matchedBy !== 'semantic'),
     },
     {
       key: 'semantic',
       label: '可能相关',
-      hint: '意思相近，只是可能有用，不算进上面的形式指标。',
+      hint: '语义相近，只供备选，不计入形式指标。',
       items: all.filter((m) => m.matchedBy === 'semantic'),
     },
   ].filter((g) => g.items.length)
@@ -215,7 +215,7 @@ function matchKey(m: WenshuMaterialMatch): string {
       <span class="text-xs text-ink-faint">点了才会查，一次一段</span>
     </div>
     <p class="mt-1.5 text-xs leading-6 text-ink-faint">
-      这里找的是「可能相关」的素材，只是意思相近，不代表你用过，也不算进形式指标。字面匹配那几条同理：文字对上了，不等于文章引用过。
+      这里找「可能相关」的素材：语义或字面相近，都不代表文章用过，也不计入形式指标。
     </p>
 
     <div v-if="isLong" class="mt-3 rounded-xl bg-ink/[0.03] p-3.5">
@@ -233,7 +233,7 @@ function matchKey(m: WenshuMaterialMatch): string {
         placeholder="挑一段最能代表这篇的文字来查……"
       />
       <p class="mt-1.5 text-xs leading-6 text-ink-faint">
-        全文 {{ count(text) }} 字，超过 {{ LIMIT }} 字，一次只查这 {{ snippet.length }} 字的片段，不会逐段都发。
+        全文 {{ count(text) }} 字，只查下面这段 {{ snippet.length }} 字，不会逐段发送。
       </p>
       <div v-if="segments.length > 1" class="mt-2 flex flex-wrap gap-1.5">
         <button
@@ -265,9 +265,6 @@ function matchKey(m: WenshuMaterialMatch): string {
       <p class="mt-1 text-xs leading-6 text-ink-faint">
         个人素材：{{ statusLabel(meta.personalStatus) }} · 公开素材：{{ statusLabel(meta.publicStatus) }}
       </p>
-      <p v-if="meta.personalStatus !== 'ok'" class="mt-1 text-xs leading-6 text-ink-faint">
-        旧版个人素材卡仅支持字面匹配；在素材库保存为个人素材后，可建立语义索引。
-      </p>
     </div>
 
     <template v-if="result">
@@ -292,8 +289,8 @@ function matchKey(m: WenshuMaterialMatch): string {
           </div>
         </div>
       </div>
-      <p v-if="!result.matches.length" class="mt-3 text-sm text-ink-faint">这次没找到可能相关的素材。可以换个检索片段，或者去素材库翻翻。</p>
-      <p v-else class="mt-2 text-xs leading-6 text-ink-faint">参考分只用来排序，不是概率。</p>
+      <p v-if="!result.matches.length" class="mt-3 text-sm text-ink-faint">没找到相关素材，换个片段或去素材库看看。</p>
+      <p v-else class="mt-2 text-xs leading-6 text-ink-faint">参考分只用于排序。</p>
     </template>
   </section>
 </template>

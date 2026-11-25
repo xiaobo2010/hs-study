@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { ApiError, requestJson, requestJsonCached } from '@/api/client'
+import { dropLocalCache } from '@/lib/local-cache'
 import type {
   WenshuDrill,
   WenshuEssay,
@@ -17,6 +18,9 @@ import type {
 const LIBRARY_PATH = '/api/v1/chinese/wenshu/library'
 const CARDS_PATH = '/api/v1/chinese/wenshu/cards'
 const ME_PATH = '/api/v1/chinese/wenshu/me'
+
+export const WENSHU_LIBRARY_EDITION = 'langup-argumentative-2026-11-25'
+const WENSHU_LIBRARY_CACHE_KEY = `wenshu-library:${WENSHU_LIBRARY_EDITION}`
 
 type Raw = Record<string, unknown>
 
@@ -49,7 +53,7 @@ function pickEssay(raw: unknown): WenshuEssay {
     theme: str(r.theme) || undefined,
     themes: strList(r.themes),
     exam: str(r.exam),
-    questionId: str(r.qid ?? r.questionId),
+    questionId: str(r.questionId ?? r.qid),
     words: num(r.words),
     paras: strList(r.paras),
     intro: str(r.intro) || undefined,
@@ -163,6 +167,7 @@ function pickDrill(raw: unknown): WenshuDrill {
     demo: str(r.demo),
     why: str(r.why),
     miss: str(r.miss),
+    genre: str(r.genre) || undefined,
   }
 }
 
@@ -171,8 +176,9 @@ function pickQuote(raw: unknown): WenshuDailyQuote {
   return { k: str(r.k), t: str(r.t), a: str(r.a), s: str(r.s), n: str(r.n) }
 }
 
-export async function fetchWenshuLibrary(): Promise<WenshuLibrary> {
-  const raw = asRecord(await requestJsonCached<Raw>(LIBRARY_PATH, { ttlMs: 30 * 60_000, key: 'wenshu-library' }))
+export async function fetchWenshuLibrary(options: { fresh?: boolean } = {}): Promise<WenshuLibrary> {
+  if (options.fresh) await dropLocalCache(WENSHU_LIBRARY_CACHE_KEY)
+  const raw = asRecord(await requestJsonCached<Raw>(LIBRARY_PATH, { ttlMs: 30 * 60_000, key: WENSHU_LIBRARY_CACHE_KEY }))
   return {
     revision: str(raw.revision),
     material: str(raw.material),
@@ -262,9 +268,9 @@ function pickMe(raw: unknown): WenshuMe {
     practice: {
       ...practice,
       mother: str(practice.mother),
-      questionId: str(practice.questionId ?? practice.qid),
+      questionId: str(practice.questionId),
       claim: str(practice.claim),
-      cardId: str(practice.cardId ?? practice.matId),
+      cardId: str(practice.cardId),
     },
     questionEdits: Object.fromEntries(
       Object.entries(asRecord(r.questionEdits)).map(([k, v]) => [k, pickQuestion(v)]),
@@ -275,11 +281,19 @@ function pickMe(raw: unknown): WenshuMe {
       touched: typeof langup.touched === 'number' ? langup.touched : undefined,
       draft: asRecord(langup.draft) as Record<string, string>,
       seen: strList(langup.seen),
-      hist: asRecord(langup.hist) as Record<string, { t: string; at: number }[]>,
+      hist: asRecord(langup.hist) as WenshuMe['langup']['hist'],
       marks: asRecord(langup.marks) as WenshuMe['langup']['marks'],
       star: asArray(langup.star).map((x) => {
         const sr = asRecord(x)
-        return { ...sr, id: str(sr.id), i: num(sr.i), t: str(sr.t), at: num(sr.at) }
+        return {
+          ...sr,
+          id: str(sr.id),
+          i: num(sr.i),
+          t: str(sr.t),
+          at: num(sr.at),
+          genre: str(sr.genre) || undefined,
+          practiceId: str(sr.practiceId) || undefined,
+        }
       }),
       tab: str(langup.tab) === 'lex' ? 'lex' : 'drill',
     },
@@ -355,10 +369,10 @@ export function resetWenshuLibrary(): void {
 }
 
 export function useWenshuLibrary() {
-  function reload(): Promise<void> {
+  function load(fresh: boolean): Promise<void> {
     libraryState.loading = true
     libraryState.error = ''
-    inflight = fetchWenshuLibrary()
+    inflight = fetchWenshuLibrary({ fresh })
       .then((lib) => {
         libraryState.data = lib
         libraryState.loaded = true
@@ -373,9 +387,13 @@ export function useWenshuLibrary() {
     return inflight
   }
 
+  function reload(): Promise<void> {
+    return load(true)
+  }
+
   function ensure(): Promise<void> {
     if (libraryState.loaded || inflight) return inflight ?? Promise.resolve()
-    return reload()
+    return load(false)
   }
 
   return { state: libraryState, reload, ensure }

@@ -1,7 +1,14 @@
 <script setup lang="ts">
-import { RouterView } from 'vue-router'
+import { RouterView, useRouter } from 'vue-router'
+import { installPageTransition, pageTransitionName } from '@/layouts/pageTransition'
+
+installPageTransition(useRouter())
 </script>
 
 <template>
-  <RouterView />
+  <RouterView v-slot="{ Component }">
+    <Transition :name="pageTransitionName" mode="out-in">
+      <component :is="Component" />
+    </Transition>
+  </RouterView>
 </template>

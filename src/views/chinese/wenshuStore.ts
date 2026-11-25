@@ -1,7 +1,7 @@
 import { reactive } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { emptyWenshuMe, fetchWenshuMe, resetWenshuLibrary, saveWenshuMe, WenshuMeConflictError } from './wenshuApi'
-import type { WenshuHandoff, WenshuMe } from './wenshuTypes'
+import type { WenshuHandoff, WenshuLangupStar, WenshuMe } from './wenshuTypes'
 
 export const wenshuToast = reactive({ message: '', on: false })
 
@@ -131,6 +131,16 @@ function mergeById<T extends { id: string }>(base: T[], extra: T[]): T[] {
   return out
 }
 
+function dedupeStars(items: WenshuLangupStar[]): WenshuLangupStar[] {
+  const seen = new Set<string>()
+  return items.filter((item) => {
+    const key = `${item.id}:${item.i}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
 function mergeDocs(server: WenshuMe, local: WenshuMe): WenshuMe {
   const pickStr = (a: string, b: string) => (b.trim() ? b : a)
   return {
@@ -169,7 +179,7 @@ function mergeDocs(server: WenshuMe, local: WenshuMe): WenshuMe {
       seen: Array.from(new Set([...server.langup.seen, ...local.langup.seen])),
       hist: { ...server.langup.hist, ...local.langup.hist },
       marks: { ...server.langup.marks, ...local.langup.marks },
-      star: [...local.langup.star, ...server.langup.star],
+      star: dedupeStars([...local.langup.star, ...server.langup.star]),
     },
     read: Array.from(new Set([...server.read, ...local.read])),
   }
@@ -242,65 +252,97 @@ function asStr(v: unknown): string {
   return typeof v === 'string' ? v : ''
 }
 
+function asStrList(value: unknown): string[] {
+  return asArr(value).filter((x): x is string => typeof x === 'string')
+}
+
 export function mergeBackup(raw: unknown): boolean {
   const obj = asRec(raw)
-  const legacy = 'myMat' in obj || 'myEssay' in obj || 'qdraft' in obj
-  const cards = asArr(legacy ? obj.myMat : obj.myCards).map((x) => asRec(x)) as unknown as WenshuMe['myCards']
-  const essays = asArr(legacy ? obj.myEssay : obj.myEssays).map((x) => {
+  const drafts = asRec(obj.drafts)
+  const practice = asRec(obj.practice)
+  const langup = asRec(obj.langup)
+  const cards = asArr(obj.myCards).map((x) => asRec(x)) as unknown as WenshuMe['myCards']
+  const essays = asArr(obj.myEssays).map((x) => {
     const r = asRec(x)
     return {
       ...r,
-      questionId: asStr(r.questionId ?? r.qid),
-      themes: Array.isArray(r.themes) ? r.themes : [],
-      paras: Array.isArray(r.paras) ? r.paras : [],
+      themes: asStrList(r.themes),
+      paras: asStrList(r.paras),
     }
   }) as unknown as WenshuMe['myEssays']
-  const passages = asArr(legacy ? obj.myPass : obj.myPassages).map((x) => {
+  const passages = asArr(obj.myPassages).map((x) => {
     const r = asRec(x)
     return {
       ...r,
-      themes: Array.isArray(r.themes) ? r.themes : [],
-      skill: Array.isArray(r.skill) ? r.skill : [],
+      themes: asStrList(r.themes),
+      skill: asStrList(r.skill),
     }
   }) as unknown as WenshuMe['myPassages']
-  const draftsObj = legacy ? {} : asRec(asRec(obj).drafts)
-  const notes = asRec(legacy ? obj.notes : draftsObj.passNotes) as Record<string, string>
-  const questionDrafts = asRec(legacy ? obj.qdraft : draftsObj.questionDrafts) as Record<string, string>
-  const langupSrc = asRec(obj.langup)
+  const notes = asRec(obj.notes) as Record<string, string>
+  const passNotes = asRec(drafts.passNotes) as Record<string, string>
+  const questionDrafts = asRec(drafts.questionDrafts) as Record<string, string>
+  const rewrite = asStr(drafts.rewrite)
+  const parse = asStr(drafts.parse)
+  const questionEdits = asRec(obj.questionEdits)
+  const fav = asStrList(obj.fav)
+  const read = asStrList(obj.read)
 
   const anyContent = cards.length || essays.length || passages.length
-    || Object.keys(notes).length || Object.keys(questionDrafts).length || Object.keys(langupSrc).length
-  if (!anyContent && typeof obj.rewrite !== 'string' && typeof draftsObj.rewrite !== 'string') return false
+    || Object.keys(notes).length || Object.keys(passNotes).length
+    || Object.keys(questionDrafts).length || Object.keys(questionEdits).length
+    || rewrite || parse || Object.keys(langup).length || Object.keys(practice).length
+  if (!anyContent) return false
 
   mutateMe((me) => {
     me.myCards = mergeById(me.myCards, cards)
     me.myEssays = mergeById(me.myEssays, essays)
     me.myPassages = mergeById(me.myPassages, passages)
     Object.assign(me.notes, notes)
-    Object.assign(me.drafts.passNotes, asRec(legacy ? obj.notes : draftsObj.passNotes) as Record<string, string>)
+    Object.assign(me.drafts.passNotes, passNotes)
     Object.assign(me.drafts.questionDrafts, questionDrafts)
-    if (typeof (legacy ? obj.draft : draftsObj.rewrite) === 'string') {
-      me.drafts.rewrite = asStr(legacy ? obj.draft : draftsObj.rewrite) || me.drafts.rewrite
-    }
-    if (typeof (legacy ? obj.draftParse : draftsObj.parse) === 'string') {
-      me.drafts.parse = asStr(legacy ? obj.draftParse : draftsObj.parse) || me.drafts.parse
-    }
-    me.fav = Array.from(new Set([...me.fav, ...asArr(obj.fav).filter((x): x is string => typeof x === 'string')]))
-    me.read = Array.from(new Set([...me.read, ...asArr(obj.read).filter((x): x is string => typeof x === 'string')]))
-    if (Object.keys(langupSrc).length) {
-      const src = langupSrc as Partial<WenshuMe['langup']>
-      me.langup.draft = { ...me.langup.draft, ...asRec(src.draft) as Record<string, string> }
-      me.langup.seen = Array.from(new Set([...me.langup.seen, ...asArr(src.seen).filter((x): x is string => typeof x === 'string')]))
-      me.langup.hist = { ...me.langup.hist, ...asRec(src.hist) as Record<string, { t: string; at: number }[]> }
-      me.langup.marks = { ...me.langup.marks, ...asRec(src.marks) as WenshuMe['langup']['marks'] }
-      if (Array.isArray(src.star)) me.langup.star = [...(src.star as WenshuMe['langup']['star']), ...me.langup.star]
-    }
-    asArr(obj.myQ).forEach((x) => {
-      const q = asRec(x)
-      const id = asStr(q.id)
-      if (id) me.questionEdits[id] = { ...q, mine: true } as WenshuMe['questionEdits'][string]
+    if (rewrite) me.drafts.rewrite = rewrite
+    if (parse) me.drafts.parse = parse
+    me.fav = Array.from(new Set([...me.fav, ...fav]))
+    me.read = Array.from(new Set([...me.read, ...read]))
+    Object.entries(questionEdits).forEach(([id, value]) => {
+      if (id) me.questionEdits[id] = { ...asRec(value), id } as WenshuMe['questionEdits'][string]
     })
-    Object.assign(me.questionEdits, asRec(legacy ? obj.qEdit : obj.questionEdits))
+    if (Object.keys(practice).length) {
+      me.practice.mother = asStr(practice.mother) || me.practice.mother
+      me.practice.questionId = asStr(practice.questionId) || me.practice.questionId
+      me.practice.claim = asStr(practice.claim) || me.practice.claim
+      me.practice.cardId = asStr(practice.cardId) || me.practice.cardId
+    }
+    if (Object.keys(langup).length) {
+      me.langup.draft = { ...me.langup.draft, ...asRec(langup.draft) as Record<string, string> }
+      me.langup.seen = Array.from(new Set([...me.langup.seen, ...asStrList(langup.seen)]))
+      const hist = asRec(langup.hist)
+      Object.entries(hist).forEach(([id, list]) => {
+        const entries = asArr(list)
+          .map((entry) => asRec(entry))
+          .filter((entry) => typeof entry.t === 'string')
+          .map((entry) => ({
+            t: asStr(entry.t),
+            at: typeof entry.at === 'number' ? entry.at : Date.now(),
+            genre: asStr(entry.genre) || undefined,
+            practiceId: asStr(entry.practiceId) || undefined,
+          }))
+        if (entries.length) me.langup.hist[id] = [entries[entries.length - 1]!]
+      })
+      me.langup.marks = { ...me.langup.marks, ...asRec(langup.marks) as WenshuMe['langup']['marks'] }
+      const stars = asArr(langup.star).map((entry) => {
+        const r = asRec(entry)
+        return {
+          id: asStr(r.id),
+          i: typeof r.i === 'number' ? r.i : 0,
+          t: asStr(r.t),
+          at: typeof r.at === 'number' ? r.at : Date.now(),
+          genre: asStr(r.genre) || undefined,
+          practiceId: asStr(r.practiceId) || undefined,
+        }
+      }).filter((entry) => entry.id)
+      if (stars.length) me.langup.star = dedupeStars([...stars, ...me.langup.star])
+    }
   })
   return true
 }

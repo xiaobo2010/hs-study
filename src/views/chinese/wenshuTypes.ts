@@ -93,6 +93,7 @@ export interface WenshuDrill {
   demo: string
   why: string
   miss: string
+  genre?: string
 }
 
 export interface WenshuDailyQuote {
@@ -143,14 +144,30 @@ export interface WenshuLibrary {
   quotes: WenshuDailyQuote[]
 }
 
+export interface WenshuLangupHistoryEntry {
+  t: string
+  at: number
+  genre?: string
+  practiceId?: string
+}
+
+export interface WenshuLangupStar {
+  id: string
+  i: number
+  t: string
+  at: number
+  genre?: string
+  practiceId?: string
+}
+
 export interface WenshuLangupState {
   idx: number
   touched?: number
   draft: Record<string, string>
   seen: string[]
-  hist: Record<string, { t: string; at: number }[]>
+  hist: Record<string, WenshuLangupHistoryEntry[]>
   marks: Record<string, Record<string, { u?: number; h?: number; note?: string }>>
-  star: { id: string; i: number; t: string; at: number }[]
+  star: WenshuLangupStar[]
   tab: 'drill' | 'lex'
 }
 

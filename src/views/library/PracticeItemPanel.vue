@@ -132,7 +132,7 @@ async function save() {
     }
     if (cause instanceof ApiError && cause.status === 409) {
       conflict.value = true
-      error.value = '这条练习在别处被改过，为避免覆盖没有保存。可以重新载入最新内容，或先把你的稿子复制走。'
+      error.value = '练习在别处改过，未保存以免覆盖。可重新载入，或先复制你的稿子。'
     } else {
       error.value = cause instanceof Error ? cause.message : '保存失败，请重试。'
     }

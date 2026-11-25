@@ -89,7 +89,7 @@ onBeforeUnmount(() => controller?.abort())
     <details class="mt-4 rounded-xl border border-line bg-paper p-3">
       <summary class="cursor-pointer text-xs font-medium leading-6 text-ink">选择本页文字作为摘录</summary>
       <div ref="transcript" class="mt-2 max-h-48 select-text overflow-y-auto whitespace-pre-wrap text-sm leading-7 text-ink-soft" tabindex="0" @mouseup="captureSelection" @keyup.shift="captureSelection">{{ pageText || '本页没有可提取的文字。' }}</div>
-      <p class="mt-2 text-2xs leading-5 text-ink-faint">隔离课件不允许跨画布读取；可在上方文字稿选文，或直接在下方粘贴。</p>
+      <p class="mt-2 text-2xs leading-5 text-ink-faint">隔离课件不能跨画布读取，可从上方文字稿选文或直接粘贴。</p>
     </details>
 
     <label for="courseware-excerpt" class="label mt-3">课件摘录 <span class="font-normal text-ink-faint">· 选填</span></label>

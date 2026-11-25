@@ -7,6 +7,7 @@ import { useWenshuLibrary } from './wenshuApi'
 import { askCoachImitate } from './wenshuCoach'
 import { goW } from './wenshuNav'
 import { copyText, mutateMe, showToast, useWenshuMe } from './wenshuStore'
+import { usePracticeSaver } from './wenshuPracticeSave'
 import type { WenshuMyPassage, WenshuPassage } from './wenshuTypes'
 import MaterialMatches from './MaterialMatches.vue'
 import WenshuState from './WenshuState.vue'
@@ -15,6 +16,7 @@ const route = useRoute()
 const router = useRouter()
 const { state: lib, ensure, reload } = useWenshuLibrary()
 const { me, ensure: ensureMe, mutate } = useWenshuMe()
+const practice = usePracticeSaver()
 
 onMounted(() => {
   void ensure()
@@ -25,6 +27,7 @@ const tab = ref<'all' | 'mine'>('all')
 const themeFilter = ref('')
 const kw = ref('')
 const openIds = ref<Set<string>>(new Set())
+const savingId = ref('')
 const form = ref<{ id: string; text: string; source: string; themes: string; frame: string; hint: string } | null>(null)
 
 const all = computed<(WenshuPassage | WenshuMyPassage)[]>(() => [...(lib.data?.passages ?? []), ...(me.myPassages ?? [])])
@@ -98,7 +101,7 @@ function saveForm(): void {
       source: f.source || '我写的',
       themes: resolved.length ? resolved : ['我的语段'],
       frame: f.frame || '（待整理）',
-      hint: f.hint || '这是我自己的语段，骨架和「为什么好」可以慢慢补。',
+      hint: f.hint || '我的语段，骨架和理由可以稍后补。',
       skill: ['我的'],
       at: Date.now(),
       rev: null,
@@ -149,6 +152,35 @@ function saveRevision(p: WenshuMyPassage, text: string, kind: string, notes: str
   })
   showToast('改后稿已存回，可对照原文')
 }
+
+async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
+  const note = noteOf(p.id).trim()
+  if (!note || savingId.value === p.id) return
+  savingId.value = p.id
+  try {
+    const result = await practice.save({
+      title: `语段仿写 · ${p.text.slice(0, 16)}`,
+      kind: 'imitation',
+      content: note,
+      source: `passages:${p.id}`,
+      metadata: {
+        sourceType: 'passage',
+        sourceId: p.id,
+        themes: p.themes,
+        frame: p.frame,
+        genre: 'argumentative',
+      },
+    })
+    if (result.status === 'stale') return
+    if (result.status === 'failed') {
+      showToast(`保存失败：${result.error}`)
+      return
+    }
+    showToast('已保存到我的练习')
+  } finally {
+    if (savingId.value === p.id) savingId.value = ''
+  }
+}
 </script>
 
 <template>
@@ -158,7 +190,7 @@ function saveRevision(p: WenshuMyPassage, text: string, kind: string, notes: str
       :error="lib.error && !lib.loaded ? lib.error : ''"
       :empty="lib.loaded && !list.length"
       :empty-title="tab === 'mine' ? '还没有自己的语段' : '没有匹配的语段'"
-      :empty-text="tab === 'mine' ? '把自己写的、摘的、改过的段落放进来：能看骨架、能送去片段修改改一版，改完还能存回来对照。' : '换个主题看看。'"
+      :empty-text="tab === 'mine' ? '放自己写、摘或改过的段落；能看骨架、送去改写，改完存回来对照。' : '换个主题看看。'"
       @retry="reload"
     >
       <template #actions>
@@ -247,19 +279,22 @@ function saveRevision(p: WenshuMyPassage, text: string, kind: string, notes: str
 
             <div class="rounded-xl border border-line p-3.5">
               <div class="flex items-baseline justify-between">
-                <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">我的仿写</p>
+                <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">我的议论仿写</p>
                 <span class="text-xs text-ink-faint">{{ noteOf(p.id) ? count(noteOf(p.id)) + ' 字' : '未写' }}</span>
               </div>
-              <label :for="`imitate-${p.id}`" class="sr-only">我的仿写</label>
+              <label :for="`imitate-${p.id}`" class="sr-only">我的议论仿写</label>
               <textarea
                 :id="`imitate-${p.id}`"
                 :value="noteOf(p.id)"
                 rows="4"
                 class="input mt-2 block resize-y !text-base"
-                placeholder="按上面的骨架，把方括号换成你自己的材料……"
+                placeholder="按上面的骨架，把方括号换成你的观点、论据与分析，说明因果或边界……"
                 @input="setNote(p.id, ($event.target as HTMLTextAreaElement).value)"
               />
               <div class="mt-2 flex flex-wrap gap-2">
+                <button type="button" class="btn-ink h-8 disabled:opacity-40" :disabled="!noteOf(p.id).trim() || savingId === p.id" @click="saveImitate(p)">
+                  {{ savingId === p.id ? '保存中…' : '保存到我的练习' }}
+                </button>
                 <button type="button" class="btn-ghost h-8" :disabled="!noteOf(p.id).trim()" @click="askCoachImitate(p.text, p.frame, noteOf(p.id), route.fullPath)">
                   <MessageCircle class="h-3.5 w-3.5" aria-hidden="true" />请教练批改仿写
                 </button>

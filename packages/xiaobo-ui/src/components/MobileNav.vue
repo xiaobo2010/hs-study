@@ -125,38 +125,40 @@ onUnmounted(() => {
           </component>
         </RouterLink>
 
-        <section
-          v-if="group"
-          v-show="openedTo === item.to"
-          :id="`${navId}-${index}`"
-          :aria-labelledby="`${navId}-${index}-title`"
-          class="absolute inset-x-3 bottom-full mb-2 flex max-h-[min(50dvh,18rem)] flex-col rounded-2xl border border-line bg-surface p-2 shadow-pop"
-        >
-          <div class="flex shrink-0 items-center justify-between px-2">
-            <h2 :id="`${navId}-${index}-title`" class="font-display text-base font-medium text-ink">{{ group.label }}功能</h2>
-            <button type="button" class="grid h-11 w-11 place-items-center rounded-lg text-ink-soft hover:bg-sand/60" :aria-label="`收起${group.label}功能`" @click="close(true)">
-              <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
-                <path d="m4 4 8 8m0-8-8 8" />
-              </svg>
-            </button>
-          </div>
-          <ul class="grid min-h-0 grid-cols-2 gap-1 overflow-y-auto overscroll-contain p-1">
-            <li v-for="link in group.items" :key="link.to" class="min-w-0">
-              <RouterLink v-slot="{ href, route: target, navigate }" :to="link.to" custom>
-                <a
-                  :href="href"
-                  :aria-current="isActive(link.to) ? 'page' : undefined"
-                  class="flex h-full min-h-12 items-center gap-2 rounded-lg px-2 py-2 text-sm leading-snug transition-colors focus-visible:outline-offset-[-2px]"
-                  :class="isActive(link.to, pending?.path) ? [subjectSoft[item.key], subjectText[item.key], 'font-medium'] : 'bg-paper text-ink-soft hover:bg-sand/60 hover:text-ink'"
-                  @click="onLinkClick($event, target.path, navigate)"
-                >
-                  <component :is="link.icon" class="h-[18px] w-[18px] shrink-0" :class="subjectText[item.key]" :stroke-width="1.7" aria-hidden="true" />
-                  <span>{{ link.title }}</span>
-                </a>
-              </RouterLink>
-            </li>
-          </ul>
-        </section>
+        <Transition name="fade-slide">
+          <section
+            v-if="group"
+            v-show="openedTo === item.to"
+            :id="`${navId}-${index}`"
+            :aria-labelledby="`${navId}-${index}-title`"
+            class="absolute inset-x-3 bottom-full mb-2 flex max-h-[min(50dvh,18rem)] flex-col rounded-2xl border border-line bg-surface p-2 shadow-pop"
+          >
+            <div class="flex shrink-0 items-center justify-between px-2">
+              <h2 :id="`${navId}-${index}-title`" class="font-display text-base font-medium text-ink">{{ group.label }}功能</h2>
+              <button type="button" class="grid h-11 w-11 place-items-center rounded-lg text-ink-soft hover:bg-sand/60" :aria-label="`收起${group.label}功能`" @click="close(true)">
+                <svg class="h-4 w-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                  <path d="m4 4 8 8m0-8-8 8" />
+                </svg>
+              </button>
+            </div>
+            <ul class="grid min-h-0 grid-cols-2 gap-1 overflow-y-auto overscroll-contain p-1">
+              <li v-for="link in group.items" :key="link.to" class="min-w-0">
+                <RouterLink v-slot="{ href, route: target, navigate }" :to="link.to" custom>
+                  <a
+                    :href="href"
+                    :aria-current="isActive(link.to) ? 'page' : undefined"
+                    class="flex h-full min-h-12 items-center gap-2 rounded-lg px-2 py-2 text-sm leading-snug transition-colors focus-visible:outline-offset-[-2px]"
+                    :class="isActive(link.to, pending?.path) ? [subjectSoft[item.key], subjectText[item.key], 'font-medium'] : 'bg-paper text-ink-soft hover:bg-sand/60 hover:text-ink'"
+                    @click="onLinkClick($event, target.path, navigate)"
+                  >
+                    <component :is="link.icon" class="h-[18px] w-[18px] shrink-0" :class="subjectText[item.key]" :stroke-width="1.7" aria-hidden="true" />
+                    <span>{{ link.title }}</span>
+                  </a>
+                </RouterLink>
+              </li>
+            </ul>
+          </section>
+        </Transition>
       </div>
     </div>
   </nav>

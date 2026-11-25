@@ -143,7 +143,7 @@ watch(text, () => { if (ran.value) ran.value = ran.value && count(text.value) >=
             <button type="button" class="btn-ghost h-10" :disabled="!text.trim()" @click="copyText(text, '已复制')">复制</button>
             <span class="self-center text-xs text-ink-faint">Ctrl / ⌘ + Enter 也可运行</span>
           </div>
-          <p class="mt-2 text-xs leading-6 text-ink-faint">体检只看形式：句子长度、口语弱词、套话、例子后有没有分析、判断有没有做成对举。</p>
+          <p class="mt-2 text-xs leading-6 text-ink-faint">只看形式：句长、口语词、套话、例子后有无分析、判断是否对举。</p>
         </section>
 
         <section v-if="report" class="card min-w-0 p-4 sm:p-5" aria-label="标注视图">
@@ -242,8 +242,8 @@ watch(text, () => { if (ran.value) ran.value = ran.value && count(text.value) >=
       </div>
       <p class="mt-2 break-words text-xs leading-6 text-ink-faint">
         {{ tab === 'lite'
-          ? '整理稿：你的句子一句没丢，只动句读、虚词、口语词。想保原貌就用它。'
-          : '六槽骨架：把你自己的句子按功能归位，空着的槽不编造句子，标出来由你或 AI 补写。' }}
+          ? '整理稿：句子一句没丢，只动句读、虚词和口语词。'
+          : '六槽骨架：按功能归位你的句子，空槽不编造，由你或 AI 补写。' }}
       </p>
 
       <div v-if="tab === 'lite'" class="mt-3 space-y-2">
@@ -261,7 +261,7 @@ watch(text, () => { if (ran.value) ran.value = ran.value && count(text.value) >=
         <div v-if="skel.rest.length" class="rounded-xl bg-ink/[0.03] p-3.5">
           <p class="text-xs font-medium text-ink-soft">没进槽的原句</p>
           <p v-for="(t, i) in skel.rest" :key="i" class="mt-1 break-words text-sm leading-7 text-ink-soft">{{ t }}</p>
-          <p class="mt-1 text-xs leading-6 text-ink-faint">这些句子本身不差，只是功能不好归类，可以并进「分析句」或删掉。</p>
+          <p class="mt-1 text-xs leading-6 text-ink-faint">这些句子功能不好归类，可并进「分析句」或删掉。</p>
         </div>
       </div>
 
@@ -281,7 +281,7 @@ watch(text, () => { if (ran.value) ran.value = ran.value && count(text.value) >=
           <MessageCircle class="h-4 w-4" aria-hidden="true" />请写作教练 AI 改写
         </button>
         <button v-if="from.startsWith('pass:')" type="button" class="btn-ghost h-10" @click="saveBack">存回我的语段</button>
-        <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />整理稿是本地形式整理，AI 改写会真正重写句子。</span>
+        <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />整理稿只做本地整理；AI 改写会重写句子。</span>
       </div>
     </section>
   </div>

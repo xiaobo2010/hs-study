@@ -1,16 +1,22 @@
 import asyncio
+import hashlib
 import json
+import shutil
 from collections import Counter
 
+import pytest
 from sqlalchemy import select
 
 from app.db.engine import SessionLocal
-from app.models import ContentItem
+from app.models import ContentItem, User
 from app.seeds import (
     DEFAULT_DATA_DIR,
+    WENSHU_ARGUMENTATIVE_EDITION,
+    WENSHU_ARGUMENTATIVE_REVISION,
     WENSHU_COLLECTIONS,
     import_context_supplement,
     import_wenshu,
+    import_wenshu_records_with_stats,
     load_wenshu,
     parse_gushiwen,
     run_import,
@@ -19,6 +25,7 @@ from tests.conftest import auth_headers
 
 WENSHU_DIR = DEFAULT_DATA_DIR / "chinese" / "wenshu"
 WECHAT_PATH = DEFAULT_DATA_DIR / "chinese" / "dictation-wechat.json"
+ARGUMENTATIVE_COUNTS = {"passages": 32, "frames": 25, "lexicon": 55}
 EXPECTED_COUNTS = {
     "materials": 130,
     "passages": 32,
@@ -411,3 +418,326 @@ def test_run_import_preflight_424_wenshu_185_wechat_and_rerun_is_noop():
     assert len(wenshu) == 424
     assert len(wechat) == 185
     assert len(contexts) == 24 + 185
+
+
+def _argumentative_document() -> dict:
+    source = {
+        collection: json.loads((WENSHU_DIR / f"{collection}.json").read_text(encoding="utf-8"))
+        for collection in ARGUMENTATIVE_COUNTS
+    }
+    return {
+        "revision": WENSHU_ARGUMENTATIVE_REVISION,
+        "passages": [{**item, "text": item["text"] + "〔修订〕"} for item in source["passages"]],
+        "frames": [{**item, "example": item["example"] + "〔修订〕"} for item in source["frames"]],
+        "lexicon": [{**item, "gloss": item["gloss"] + "〔修订〕"} for item in source["lexicon"]],
+    }
+
+
+def _without_overlay(tmp_path, name: str = "without-overlay"):
+    target = tmp_path / name
+    shutil.copytree(
+        WENSHU_DIR,
+        target,
+        ignore=shutil.ignore_patterns(WENSHU_ARGUMENTATIVE_EDITION),
+    )
+    return target
+
+
+def _overlay_dir(tmp_path, name: str = "wenshu", document: dict | None = None):
+    target = _without_overlay(tmp_path, name)
+    payload = document or _argumentative_document()
+    (target / WENSHU_ARGUMENTATIVE_EDITION).write_text(
+        json.dumps(payload, ensure_ascii=False), encoding="utf-8"
+    )
+    return target
+
+
+def test_argumentative_overlay_is_optional_and_leaves_original_payloads(tmp_path):
+    records = load_wenshu(_without_overlay(tmp_path))
+    original = {
+        collection: {
+            str(item["id"]) if "id" in item else item["w"]: item
+            for item in json.loads((WENSHU_DIR / f"{collection}.json").read_text(encoding="utf-8"))
+        }
+        for collection in ARGUMENTATIVE_COUNTS
+    }
+    assert sum(1 for record in records if record["revised"]) == 22
+    for collection in ARGUMENTATIVE_COUNTS:
+        rows = [record for record in records if record["collection"] == collection]
+        assert len(rows) == ARGUMENTATIVE_COUNTS[collection]
+        for record in rows:
+            identity = str(record["payload"].get("id") or record["payload"].get("w"))
+            assert record["payload"] == original[collection][identity]
+            assert record["revised"] is False
+            assert "editorial" not in record["stem"]["source"]
+
+
+def test_argumentative_overlay_covers_112_ids_and_keeps_source_keys_and_order(tmp_path):
+    original_records = load_wenshu(_without_overlay(tmp_path))
+    original_by_key = {record["source_key"]: record for record in original_records}
+    records = load_wenshu(_overlay_dir(tmp_path))
+
+    assert len(records) == 424
+    assert [record["source_key"] for record in records] == [
+        record["source_key"] for record in original_records
+    ]
+    revised = [
+        record
+        for record in records
+        if record["revised"] and record["collection"] in ARGUMENTATIVE_COUNTS
+    ]
+    assert Counter(record["collection"] for record in revised) == ARGUMENTATIVE_COUNTS
+    assert all(record["editorial_revision"] == WENSHU_ARGUMENTATIVE_REVISION for record in revised)
+
+    overlay_sha = hashlib.sha256((tmp_path / "wenshu" / WENSHU_ARGUMENTATIVE_EDITION).read_bytes()).hexdigest()
+    for record in revised:
+        original = original_by_key[record["source_key"]]
+        assert record["source_key"] == original["source_key"]
+        assert record["payload"] != original["payload"]
+        authority = record["stem"]["source"]["editorial"]
+        assert authority["revision"] == WENSHU_ARGUMENTATIVE_REVISION
+        assert authority["collection"] == record["collection"]
+        assert authority["source_file"] == WENSHU_ARGUMENTATIVE_EDITION
+        assert authority["source_sha256"] == overlay_sha
+        assert authority["derived_from"]["file"] == f"{record['collection']}.json"
+        assert authority["derived_from"]["sha256"] == hashlib.sha256(
+            (tmp_path / "wenshu" / f"{record['collection']}.json").read_bytes()
+        ).hexdigest()
+
+    for record in records:
+        if record["collection"] not in ARGUMENTATIVE_COUNTS and record["collection"] != "langup":
+            assert "editorial" not in record["stem"]["source"]
+
+
+def test_argumentative_overlay_rejects_wrong_revision_missing_ids_and_incompatible_fields(tmp_path):
+    base = _argumentative_document()
+    wrong_revision = json.loads(json.dumps(base))
+    wrong_revision["revision"] = "other-revision"
+    missing_id = json.loads(json.dumps(base))
+    missing_id["passages"] = missing_id["passages"][:-1]
+    extra_id = json.loads(json.dumps(base))
+    extra_id["passages"] = [*extra_id["passages"], {**extra_id["passages"][0], "id": "p99"}]
+    incompatible = json.loads(json.dumps(base))
+    incompatible["frames"][0].pop("template")
+    unknown_field = json.loads(json.dumps(base))
+    unknown_field["lexicon"][0]["extra"] = "unexpected"
+
+    for index, document in enumerate(
+        (wrong_revision, missing_id, extra_id, incompatible, unknown_field)
+    ):
+        with pytest.raises(ValueError):
+            load_wenshu(_overlay_dir(tmp_path, name=f"case-{index}", document=document))
+
+
+def test_argumentative_import_updates_only_controlled_stems_and_is_idempotent(tmp_path):
+    baseline_dir = _without_overlay(tmp_path, "baseline")
+    overlay_dir = _overlay_dir(tmp_path)
+
+    async def run():
+        async with SessionLocal() as db:
+            await import_wenshu(db, baseline_dir)
+            user = User(
+                authentik_uid="uid-overlay-user",
+                username="overlay-user",
+                email="overlay@example.com",
+                name="Overlay",
+            )
+            db.add(user)
+            await db.flush()
+            passage = (
+                await db.execute(
+                    select(ContentItem).where(ContentItem.source_key == "wenshu:passages:p01")
+                )
+            ).scalar_one()
+            passage.answer = {"text": "keep-me"}
+            passage.difficulty = 3
+            passage.verification_status = "verified"
+            passage.created_by = user.id
+            await db.commit()
+            passage_id = passage.id
+            created_by = passage.created_by
+            before_version = passage.version
+            before_stem = dict(passage.stem)
+            material = (
+                await db.execute(
+                    select(ContentItem).where(ContentItem.source_key == "wenshu:materials:m01")
+                )
+            ).scalar_one()
+            material_stem = dict(material.stem)
+
+            first = await import_wenshu_records_with_stats(db, load_wenshu(overlay_dir))
+            second = await import_wenshu_records_with_stats(db, load_wenshu(overlay_dir))
+            db.expire_all()
+            row = await db.get(ContentItem, passage_id)
+            material = (
+                await db.execute(
+                    select(ContentItem).where(ContentItem.source_key == "wenshu:materials:m01")
+                )
+            ).scalar_one()
+            rows = (
+                await db.execute(select(ContentItem).where(ContentItem.subject == "chinese"))
+            ).scalars().all()
+        return (
+            first,
+            second,
+            row,
+            material,
+            rows,
+            passage_id,
+            created_by,
+            before_version,
+            before_stem,
+            material_stem,
+        )
+
+    (
+        first,
+        second,
+        row,
+        material,
+        rows,
+        passage_id,
+        created_by,
+        before_version,
+        before_stem,
+        material_stem,
+    ) = _run(run())
+    assert first == {"total": 424, "created": 0, "updated": 112, "skipped": 312}
+    assert second == {"total": 424, "created": 0, "updated": 0, "skipped": 424}
+    assert len(rows) == 424
+
+    assert row.id == passage_id
+    assert row.answer == {"text": "keep-me"}
+    assert row.difficulty == 3
+    assert row.verification_status == "verified"
+    assert row.created_by == created_by
+    assert row.source_type == "bank"
+    assert row.source_key == "wenshu:passages:p01"
+    assert row.version == before_version + 1
+    assert row.stem["payload"]["text"] != before_stem["payload"]["text"]
+    assert row.stem["payload"]["id"] == "p01"
+    assert row.stem["source"]["editorial"]["revision"] == WENSHU_ARGUMENTATIVE_REVISION
+    assert material.stem == material_stem
+    assert sum(
+        1
+        for item in rows
+        if (item.stem or {}).get("source", {}).get("editorial", {}).get("revision")
+        == WENSHU_ARGUMENTATIVE_REVISION
+    ) == 112
+
+
+def test_generic_revised_flag_cannot_overwrite_uncontrolled_stem():
+    async def run():
+        records = load_wenshu(WENSHU_DIR)
+        material = next(
+            record for record in records if record["source_key"] == "wenshu:materials:m01"
+        )
+        tampered = {
+            **material,
+            "revised": True,
+            "stem": {
+                **material["stem"],
+                "payload": {**material["payload"], "text": "uncontrolled-overwrite"},
+            },
+        }
+        async with SessionLocal() as db:
+            await import_wenshu_records_with_stats(db, [material])
+            stats = await import_wenshu_records_with_stats(db, [tampered])
+            row = (
+                await db.execute(
+                    select(ContentItem).where(ContentItem.source_key == "wenshu:materials:m01")
+                )
+            ).scalar_one()
+        return stats, row, material
+
+    stats, row, material = _run(run())
+    assert stats == {"total": 1, "created": 0, "updated": 0, "skipped": 1}
+    assert row.stem == material["stem"]
+
+
+def test_argumentative_dry_run_reports_planned_updates_without_persisting(tmp_path):
+    baseline_dir = _without_overlay(tmp_path, "baseline")
+    data_dir = tmp_path / "seeds"
+    shutil.copytree(DEFAULT_DATA_DIR, data_dir)
+    overlay_dir = data_dir / "chinese" / "wenshu"
+    (overlay_dir / WENSHU_ARGUMENTATIVE_EDITION).write_text(
+        json.dumps(_argumentative_document(), ensure_ascii=False), encoding="utf-8"
+    )
+
+    async def stems():
+        async with SessionLocal() as db:
+            rows = (
+                await db.execute(
+                    select(ContentItem.source_key, ContentItem.stem).where(
+                        ContentItem.source_key.like("wenshu:%"),
+                        ContentItem.kind != "context",
+                    )
+                )
+            ).all()
+        return {source_key: stem for source_key, stem in rows}
+
+    async def seed():
+        async with SessionLocal() as db:
+            await import_wenshu(db, baseline_dir)
+
+    _run(seed())
+    before = _run(stems())
+
+    dry = _run(run_import(data_dir, {"chinese"}, dry_run=True))
+    assert dry["chinese_wenshu_total"] == 424
+    assert dry["chinese_wenshu_created"] == 0
+    assert dry["chinese_wenshu_updated"] == 112
+    assert _run(stems()) == before
+
+    first = _run(run_import(data_dir, {"chinese"}))
+    assert first["chinese_wenshu_updated"] == 112
+    second = _run(run_import(data_dir, {"chinese"}))
+    assert second["chinese_wenshu_created"] == 0
+    assert second["chinese_wenshu_updated"] == 0
+    assert second["chinese_wenshu_skipped"] == 424
+
+
+def test_repository_argumentative_overlay_covers_exactly_112_records():
+    overlay_path = WENSHU_DIR / WENSHU_ARGUMENTATIVE_EDITION
+    overlay = json.loads(overlay_path.read_text(encoding="utf-8"))
+    assert overlay["revision"] == WENSHU_ARGUMENTATIVE_REVISION
+    records = load_wenshu(WENSHU_DIR)
+    revised = [
+        record
+        for record in records
+        if record["collection"] in ARGUMENTATIVE_COUNTS and record["revised"]
+    ]
+    assert Counter(record["collection"] for record in revised) == ARGUMENTATIVE_COUNTS
+    assert len(revised) == 112
+    assert all(record["editorial_revision"] == WENSHU_ARGUMENTATIVE_REVISION for record in revised)
+    assert all(
+        record["stem"]["source"]["editorial"]["revision"] == WENSHU_ARGUMENTATIVE_REVISION
+        for record in revised
+    )
+
+
+def test_argumentative_overlay_rejects_incompatible_field_value_types(tmp_path):
+    base = _argumentative_document()
+
+    string_to_list = json.loads(json.dumps(base))
+    string_to_list["passages"][0]["text"] = ["不是字符串"]
+    list_to_string = json.loads(json.dumps(base))
+    list_to_string["passages"][0]["themes"] = "苦难、创造"
+    non_string_list = json.loads(json.dumps(base))
+    non_string_list["passages"][0]["skill"] = [1, 2]
+    frame_to_list = json.loads(json.dumps(base))
+    frame_to_list["frames"][0]["template"] = ["不是字符串"]
+    lexicon_to_list = json.loads(json.dumps(base))
+    lexicon_to_list["lexicon"][0]["note"] = ["不是字符串"]
+
+    for index, document in enumerate(
+        (
+            string_to_list,
+            list_to_string,
+            non_string_list,
+            frame_to_list,
+            lexicon_to_list,
+        )
+    ):
+        with pytest.raises(ValueError):
+            load_wenshu(_overlay_dir(tmp_path, name=f"type-case-{index}", document=document))

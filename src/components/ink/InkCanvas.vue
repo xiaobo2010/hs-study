@@ -250,7 +250,7 @@ defineExpose({
         @lostpointercapture="end"
         @keydown="keydown"
       >当前浏览器不支持画布，请使用新版浏览器。</canvas>
-      <p class="mt-2 text-xs leading-6 text-ink-soft">手写笔支持轻重压感；鼠标使用稳定笔宽。关闭“触摸绘画”可避免平板手掌误触。Ctrl / Command + Z 撤销。</p>
+      <p class="mt-2 text-xs leading-6 text-ink-soft">手写笔有压感，鼠标用固定笔宽。可关闭“触摸绘画”防误触，Ctrl / Command + Z 撤销。</p>
     </div>
   </div>
 </template>

@@ -4,13 +4,10 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   Download,
   ExternalLink,
-  FileText,
   FolderOpen,
-  Layers,
   LineChart,
   Pencil,
   Plus,
-  Quote,
   Search,
   Sparkles,
   Trash2,
@@ -31,21 +28,14 @@ import {
 } from '@/api/library'
 import { useMock } from '@/lib/mode'
 import { useAuthStore } from '@/stores/auth'
-import WenshuMine from '@/views/chinese/WenshuMine.vue'
-import { useWenshuMe } from '@/views/chinese/wenshuStore'
-import LegacyRecordEditor from './LegacyRecordEditor.vue'
-import LegacyStatus from './LegacyStatus.vue'
 import MaterialItemPanel from './MaterialItemPanel.vue'
 import PracticeItemPanel from './PracticeItemPanel.vue'
 import { sameSession, sessionKey } from './sessionIdentity'
 import {
   formatBytes,
   formatClock,
-  fmtLegacyTime,
   formatDate,
   kindMeta,
-  legacyKindLabels,
-  legacyRows,
   matchesView,
   normalizePurpose,
   practiceKindLabels,
@@ -53,8 +43,6 @@ import {
   purposeOfItem,
   spaceViewOf,
   spaceViews,
-  type LegacyKind,
-  type LegacyRow,
   type SpaceView,
 } from './writingSpaces'
 
@@ -83,7 +71,6 @@ const RENAME_FALLBACK_KINDS: LibraryKind[] = [
 
 const route = useRoute()
 const router = useRouter()
-const { state: meState, me, ensure: ensureMe } = useWenshuMe()
 
 const viewKey = ref('practice')
 const query = ref('')
@@ -102,7 +89,6 @@ const selected = ref<ViewDetail | null>(null)
 const detailLoading = ref(false)
 const detailError = ref('')
 const detailReady = ref(false)
-const selectedLegacy = ref<{ kind: LegacyKind; id: string; title: string } | null>(null)
 
 const renameTitle = ref('')
 const actionError = ref('')
@@ -112,9 +98,8 @@ const deleteArmed = ref(false)
 
 const activeView = computed<SpaceView>(() => spaceViewOf(viewKey.value))
 const visible = computed(() => resources.value.filter((r) => matchesView(r, activeView.value, purposeCache[r.id] ?? null)))
-const legacy = computed<LegacyRow[]>(() => (activeView.value.legacy ?? []).flatMap((kind) => legacyRows(me, kind, query.value)))
 const hasMore = computed(() => Object.values(cursors).some((cursor) => !!cursor))
-const drawerOpen = computed(() => selectedId.value !== null || selectedLegacy.value !== null)
+const drawerOpen = computed(() => selectedId.value !== null)
 const staticItem = computed(() => useMock || selected.value?.localOnly === true)
 const canRename = computed(() => {
   const item = selected.value
@@ -133,12 +118,8 @@ const selectedPayloadText = computed(() => {
   if (item.kind === 'function_plot' && item.payload && Array.isArray(item.payload.functions)) return item.payload.functions.map(String).join('\n')
   return ''
 })
-const drawerTitle = computed(() => {
-  if (selectedLegacy.value) return selectedLegacy.value.title
-  return selected.value?.title ?? '资源详情'
-})
+const drawerTitle = computed(() => selected.value?.title ?? '资源详情')
 const drawerDesc = computed(() => {
-  if (selectedLegacy.value) return `旧版档案 · ${legacyKindLabels[selectedLegacy.value.kind]}`
   if (!selected.value) return undefined
   if (selected.value.kind === 'writing_practice') {
     const purpose = normalizePurpose(selected.value.purpose) ?? purposeFromPayload(selected.value.payload)
@@ -155,13 +136,6 @@ const storageView = computed(() => {
     percent: limitBytes > 0 ? Math.min(100, Math.round(usedBytes / limitBytes * 100)) : 0,
   }
 })
-const legacyTitleText = computed(() => (activeView.value.legacy ?? []).map((kind) => legacyKindLabels[kind]).join(' / '))
-
-const legacyIcons: Record<LegacyKind, typeof Layers> = {
-  card: Layers,
-  essay: FileText,
-  passage: Quote,
-}
 
 function practiceChip(resource: ViewResource): string | null {
   const purpose = purposeOfItem(resource) ?? normalizePurpose(purposeCache[resource.id])
@@ -313,7 +287,6 @@ function setView(key: string) {
   closeDrawer()
   syncQuery()
   void load()
-  void ensureMe()
 }
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null
@@ -328,7 +301,6 @@ function onSearchInput() {
 }
 
 async function openResource(resource: ViewResource) {
-  selectedLegacy.value = null
   selectedId.value = resource.id
   selected.value = resource as ViewDetail
   detailLoading.value = false
@@ -375,7 +347,6 @@ function openById(id: string) {
     loadError.value = `打不开这条资源：标识「${id}」无法识别。`
     return Promise.resolve()
   }
-  selectedLegacy.value = null
   selectedId.value = id
   selected.value = {
     id,
@@ -399,22 +370,10 @@ function openById(id: string) {
   return loadDetail(id)
 }
 
-function openLegacy(row: LegacyRow) {
-  detailGen++
-  selectedId.value = null
-  selected.value = null
-  detailError.value = ''
-  detailReady.value = true
-  selectedLegacy.value = { kind: row.kind, id: row.id, title: row.title }
-  actionError.value = ''
-  notice.value = ''
-}
-
 function closeDrawer() {
   detailGen++
   selectedId.value = null
   selected.value = null
-  selectedLegacy.value = null
   detailError.value = ''
   detailReady.value = false
   deleteArmed.value = false
@@ -435,12 +394,6 @@ function onDeleted(id: string) {
   delete purposeCache[id]
   closeDrawer()
   notice.value = '资源已删除'
-}
-
-function onLegacyDeleted(kind: LegacyKind, id: string) {
-  if (disposed || selectedLegacy.value?.id !== id || selectedLegacy.value?.kind !== kind) return
-  closeDrawer()
-  notice.value = '旧版档案里这条已删除，正在保存'
 }
 
 async function saveRename() {
@@ -543,7 +496,7 @@ watch(() => route.query.item, (raw) => {
   const id = typeof raw === 'string' && raw ? raw : null
   if (id === selectedId.value) return
   if (id) void openById(id)
-  else if (!selectedLegacy.value) closeDrawer()
+  else closeDrawer()
 })
 
 const auth = useAuthStore()
@@ -563,7 +516,6 @@ function invalidateLocalState() {
   resolving.clear()
   selectedId.value = null
   selected.value = null
-  selectedLegacy.value = null
   detailLoading.value = false
   detailError.value = ''
   detailReady.value = false
@@ -584,7 +536,6 @@ watch(identity, (next) => {
   invalidateLocalState()
   syncQuery()
   void load()
-  void ensureMe()
 })
 
 onBeforeUnmount(() => {
@@ -603,14 +554,12 @@ watch([() => route.query.tab, () => route.query.purpose], () => {
   viewKey.value = next
   closeDrawer()
   void load()
-  void ensureMe()
 })
 
 onMounted(() => {
   viewKey.value = viewFromQuery()
   query.value = typeof route.query.q === 'string' ? route.query.q : ''
   void load()
-  void ensureMe()
   const item = typeof route.query.item === 'string' ? route.query.item : ''
   if (item) void openById(item)
 })
@@ -618,7 +567,7 @@ onMounted(() => {
 
 <template>
   <div class="mx-auto max-w-[88rem]" data-od-id="personal-space">
-    <PageHeader eyebrow="我的 · 个人空间" title="写过的东西，都在这儿" desc="练习、素材、习作和资料按用途分好：每一条都能打开、修改、删除。旧版「我的练习」档案也在这一页一起管。" compact />
+    <PageHeader eyebrow="我的 · 个人空间" title="写过的东西，都在这儿" desc="练习、素材、习作和资料按用途归类，都能打开、修改、删除。" compact />
     <div class="mb-4 flex flex-wrap gap-2">
       <RouterLink to="/courseware" class="btn-brand min-h-10"><Plus class="size-4" />导入课件</RouterLink>
       <RouterLink to="/chinese/composition" class="btn-ghost min-h-10"><Sparkles class="size-4" />去语文写作</RouterLink>
@@ -628,13 +577,13 @@ onMounted(() => {
     <section class="card mb-4 grid gap-4 p-4 sm:grid-cols-3 sm:p-5" aria-label="个人空间概览">
       <div>
         <p class="text-xs text-ink-faint">当前分类 · {{ activeView.label }}</p>
-        <p class="mt-1 font-display text-3xl font-medium tabular-nums text-ink">{{ visible.length + legacy.length }}</p>
+        <p class="mt-1 font-display text-3xl font-medium tabular-nums text-ink">{{ visible.length }}</p>
         <p class="mt-1 text-xs text-ink-faint">{{ activeView.hint }}</p>
       </div>
       <div>
         <p class="text-xs text-ink-faint">构成</p>
-        <p class="mt-2 text-sm tabular-nums text-ink">新版资源 {{ visible.length }} 条 · 旧版档案 {{ legacy.length }} 条</p>
-        <p class="mt-1 text-xs text-ink-faint">新版存资源库，旧版留在「我的练习」档案</p>
+        <p class="mt-2 text-sm tabular-nums text-ink">当前用途共 {{ visible.length }} 条资源</p>
+        <p class="mt-1 text-xs text-ink-faint">练习、素材、习作都在资源库里，可直接管理</p>
       </div>
       <div>
         <div class="flex items-baseline justify-between gap-2">
@@ -667,7 +616,7 @@ onMounted(() => {
           <input v-model="query" class="input pl-9" type="search" placeholder="搜索标题或内容" @input="onSearchInput" />
         </span>
       </label>
-      <p class="mt-2 text-xs text-ink-faint">搜索与筛选都走服务端，不受已加载条数限制{{ useMock ? ' · 演示资源与本机保存会明确标记' : ' · 资源按当前账户隔离' }}</p>
+      <p class="mt-2 text-xs text-ink-faint">在服务端筛选，不限于已加载内容{{ useMock ? ' · 演示资源与本机保存会明确标记' : ' · 资源按当前账户隔离' }}</p>
     </section>
 
     <p v-if="notice" class="mb-3 text-xs text-success" role="status">{{ notice }}</p>
@@ -677,10 +626,9 @@ onMounted(() => {
       <div class="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
         <div>
           <div class="flex flex-wrap items-center gap-2">
-            <h2 id="resource-list-title" class="font-display text-xl font-medium text-ink">新版资源 · {{ activeView.label }}</h2>
-            <StatusChip label="新版" tone="brand" />
+            <h2 id="resource-list-title" class="font-display text-xl font-medium text-ink">资源 · {{ activeView.label }}</h2>
           </div>
-          <p class="mt-1 text-xs text-ink-faint">保存在资源库里的内容，可直接改</p>
+          <p class="mt-1 text-xs text-ink-faint">资源库里的内容可直接改</p>
         </div>
       </div>
       <Skeleton v-if="loading" class="mt-4" :lines="4" />
@@ -689,7 +637,7 @@ onMounted(() => {
         v-else-if="!visible.length"
         class="mt-4"
         :icon="FolderOpen"
-        :title="resources.length ? '这个用途下没有匹配的资源' : `「${activeView.label}」还没有新版资源`"
+        :title="resources.length ? '这个用途下没有匹配的资源' : `「${activeView.label}」还没有资源`"
         :desc="resources.length ? '试试清空搜索。' : activeView.hint"
       />
       <ul v-else class="divide-y divide-line">
@@ -713,50 +661,12 @@ onMounted(() => {
       </div>
     </section>
 
-    <section v-if="activeView.legacy?.length" class="card mb-4 min-w-0 p-4 sm:p-5" aria-labelledby="legacy-list-title">
-      <div class="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
-        <div>
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 id="legacy-list-title" class="font-display text-xl font-medium text-ink">旧版档案 · {{ legacyTitleText }}</h2>
-            <StatusChip label="旧版" tone="warn" />
-          </div>
-          <p class="mt-1 text-xs text-ink-faint">存在早期「我的练习」数据里，改动自动保存，仍可删除</p>
-        </div>
-      </div>
-      <LegacyStatus class="mt-4" />
-      <p v-if="!meState.loaded && meState.loading" class="mt-4 text-xs text-ink-faint" role="status">正在读取旧版档案…</p>
-      <p v-else-if="!legacy.length" class="mt-4 text-xs text-ink-faint">这一类还没有旧版记录。</p>
-      <ul v-else class="divide-y divide-line">
-        <li v-for="row in legacy" :key="row.kind + ':' + row.id" class="flex min-w-0 items-center gap-3 py-4">
-          <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-ink/[0.05] text-ink-soft"><component :is="legacyIcons[row.kind]" class="size-5" /></span>
-          <button type="button" class="min-w-0 flex-1 text-left" @click="openLegacy(row)">
-            <span class="flex flex-wrap items-center gap-2">
-              <span class="break-words text-sm font-medium text-ink">{{ row.title }}</span>
-              <StatusChip :label="legacyKindLabels[row.kind]" tone="neutral" />
-            </span>
-            <span class="mt-1 line-clamp-2 text-xs leading-5 text-ink-soft">{{ row.summary }}</span>
-            <span class="mt-1 block text-2xs text-ink-faint">{{ row.note }}<template v-if="row.at"> · {{ fmtLegacyTime(row.at) }}</template></span>
-          </button>
-          <button type="button" class="btn-ghost min-h-10 shrink-0 px-3" @click="openLegacy(row)">管理</button>
-        </li>
-      </ul>
-    </section>
-
-    <section v-if="activeView.mine" class="mt-6 min-w-0" aria-labelledby="mine-panel-title">
-      <h2 id="mine-panel-title" class="sr-only">旧版练习档案</h2>
-      <LegacyStatus v-if="!activeView.legacy?.length" class="mb-4" />
-      <WenshuMine embedded :purpose="activeView.mine" />
-    </section>
-
     <AdminDrawer :open="drawerOpen" :title="drawerTitle" :desc="drawerDesc" @close="closeDrawer">
-      <div v-if="selectedLegacy" class="min-w-0">
-        <LegacyRecordEditor :key="selectedLegacy.kind + ':' + selectedLegacy.id" :kind="selectedLegacy.kind" :id="selectedLegacy.id" @deleted="onLegacyDeleted" />
-      </div>
-      <div v-else-if="selected" class="space-y-5">
+      <div v-if="selected" class="space-y-5">
         <Skeleton v-if="detailLoading" :lines="4" />
         <template v-else-if="detailError">
           <p class="text-xs leading-6 text-danger" role="alert">{{ detailError }}</p>
-          <p class="text-xs leading-6 text-ink-faint">这条资料的详情没读到，为避免误改，修改和删除先停用。</p>
+          <p class="text-xs leading-6 text-ink-faint">详情没读到；为避免误改，修改和删除已停用。</p>
           <button type="button" class="btn-ghost min-h-11 w-full" @click="loadDetail(selected.id)">重新读取</button>
         </template>
         <template v-else>
@@ -806,7 +716,7 @@ onMounted(() => {
             <p v-else-if="!selected.renamable && detailReady" class="border-t border-line pt-4 text-xs leading-6 text-ink-faint">这类资源不支持改标题。</p>
             <p v-if="actionError" class="text-xs leading-6 text-danger" role="alert">{{ actionError }}</p>
             <button v-if="selected.deletable" type="button" class="btn-ghost min-h-11 w-full text-danger" :disabled="actionBusy" @click="removeSelected"><Trash2 class="size-4" />{{ deleteArmed ? '再次点击，确认删除' : '删除资源' }}</button>
-            <p class="text-xs leading-6 text-ink-faint">不可信 HTML 与 SVG 不会在此管理页直接渲染；课件请进入隔离阅读器查看。</p>
+            <p class="text-xs leading-6 text-ink-faint">不可信 HTML 与 SVG 不在这里直接渲染；课件请进隔离阅读器查看。</p>
           </div>
         </template>
       </div>

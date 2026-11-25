@@ -73,7 +73,7 @@ export const wenshuDirectory: WenshuDirGroup[] = [
     label: '写作练习',
     items: [
       { key: 'practice', title: '主题练习', desc: '写分论点、配素材、成段', icon: Target, path: '/chinese/composition', query: { w: 'practice' } },
-      { key: 'langup', title: '语言升格', desc: '记叙文的细节与表达', icon: Sparkles, path: '/chinese/composition', query: { w: 'langup' } },
+      { key: 'langup', title: '语言升格', desc: '议论文的观点与论证表达', icon: Sparkles, path: '/chinese/composition', query: { w: 'langup' } },
       { key: 'rewrite', title: '片段修改', desc: '形式体检与改写', icon: PenLine, path: '/chinese/composition', query: { w: 'rewrite' } },
       { key: 'parse', title: '结构分析', desc: '拆解段落范式与形式要素', icon: ScanLine, path: '/chinese/composition', query: { w: 'parse' } },
       { key: 'mine', title: '我的练习', desc: '存稿、批注与收藏', icon: UserRound, path: '/library', query: { tab: 'practice' } },

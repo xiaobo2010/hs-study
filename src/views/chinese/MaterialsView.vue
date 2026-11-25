@@ -19,7 +19,6 @@ import SubjectEntryCards from './SubjectEntryCards.vue'
 import WenshuCardsBook from './WenshuCardsBook.vue'
 import WenshuDirectory from './WenshuDirectory.vue'
 import { useWenshuLibrary } from './wenshuApi'
-import { useWenshuMe } from './wenshuStore'
 import { useUiStore } from '@/stores/ui'
 import { sameSession, sessionKey } from '@/views/library/sessionIdentity'
 
@@ -36,16 +35,13 @@ const route = useRoute()
 const router = useRouter()
 const ui = useUiStore()
 const { state: lib, ensure } = useWenshuLibrary()
-const { me, ensure: ensureMe } = useWenshuMe()
 
 const shelf = ref<'public' | 'mine'>(route.query.tab === 'mine' ? 'mine' : 'public')
 
-const deepScope = computed<'public' | 'mine' | null>(() => {
+const deepScope = computed<'public' | null>(() => {
   const id = route.query.card
   if (typeof id !== 'string' || !id) return null
-  if ((me.myCards ?? []).some((c) => c.id === id)) return 'mine'
-  if ((lib.data?.cards ?? []).some((c) => c.id === id)) return 'public'
-  return null
+  return (lib.data?.cards ?? []).some((c) => c.id === id) ? 'public' : null
 })
 
 watch(deepScope, (scope) => {
@@ -195,7 +191,6 @@ function applyFilter() {
 
 onMounted(() => {
   void ensure()
-  void ensureMe()
   void loadPage(true)
 })
 
@@ -349,8 +344,8 @@ async function verifyMaterial(material: WritingMaterial) {
           eyebrow="语文 · 素材库"
           title="作文素材库"
           :description="useMock
-            ? '公开素材库收录书库里的人物事例、名言与现象；个人素材库存你自己的积累、AI 生成素材与历史素材卡。'
-            : '公开素材库收录书库里的人物事例、名言与现象；个人素材库存你自己的积累、AI 生成素材与历史素材卡。AI 生成内容会标注未核实，引用前请自行查证。'"
+            ? '公开素材库收录人物事例、名言与现象；个人素材库存自己的积累和 AI 生成内容。'
+            : '公开素材库收录人物事例、名言与现象；个人素材库存自己的积累和 AI 生成内容。AI 生成内容会标注未核实，引用前请自查。'"
           subject="chinese"
         />
 
@@ -369,16 +364,16 @@ async function verifyMaterial(material: WritingMaterial) {
             :aria-pressed="shelf === 'mine'"
             @click="pickShelf('mine')"
           >个人素材库</button>
-          <span class="ml-auto self-center text-xs text-ink-faint">公开素材随取随用；个人素材可录入、生成、修改与删除</span>
+          <span class="ml-auto self-center text-xs text-ink-faint">公开素材直接用；个人素材可录入、生成和管理</span>
         </div>
 
-        <WenshuCardsBook v-if="shelf === 'public'" embedded scope="public" @saved-personal="loadPage(true)" />
+        <WenshuCardsBook v-if="shelf === 'public'" embedded @saved-personal="loadPage(true)" />
 
         <template v-else>
           <div class="card p-5 md:p-6">
             <h2 class="font-display text-xl font-medium text-ink">AI 生成素材</h2>
             <p class="mt-1 text-xs leading-5 text-ink-faint">
-              按主题生成一条可直接引用的素材。生成结果会自动保存到下方「我的素材」，并标记「AI 生成 · 未核实」；引用前请自行查证来源。
+              按主题生成一条素材，自动存入「我的素材」并标记「AI 生成 · 未核实」。引用前请查证来源。
             </p>
             <div class="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
               <div>
@@ -396,7 +391,7 @@ async function verifyMaterial(material: WritingMaterial) {
               </div>
             </div>
             <p v-if="genLoading" class="mt-3 text-[15px] leading-7 text-ink-faint">
-              AI 正在生成素材，通常需要十几秒，请稍候…
+              正在生成，约十几秒…
             </p>
             <p v-if="genError" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger">
               生成失败：{{ genError }}
@@ -414,9 +409,9 @@ async function verifyMaterial(material: WritingMaterial) {
               <p v-if="genResult.material.source" class="mt-2 text-xs leading-6 text-ink-faint">
                 标注来源：{{ genResult.material.source }}
               </p>
-              <p v-else class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前务必自行查证。</p>
+              <p v-else class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前请查证。</p>
               <p class="mt-2 text-xs leading-6 text-warn">
-                该素材尚未经过核实，不得直接当作事实引用；请在列表中点击「AI 核实」或人工查证后再用。
+                未经核实，不要直接当作事实；点「AI 核实」或人工查证后再用。
               </p>
               <div class="mt-3 flex gap-2">
                 <button class="btn-ghost" @click="closeGenerated">保留并查看我的素材</button>
@@ -549,7 +544,7 @@ async function verifyMaterial(material: WritingMaterial) {
                   <p class="mt-2.5 font-display text-[17px] font-medium text-ink">{{ m.title }}</p>
                   <p class="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-soft">{{ m.content }}</p>
                   <p v-if="m.source" class="mt-2 text-xs leading-6 text-ink-faint">来源：{{ m.source }}</p>
-                  <p v-else-if="m.origin === 'ai'" class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前务必自行查证。</p>
+                  <p v-else-if="m.origin === 'ai'" class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前请查证。</p>
                   <p v-if="m.note" class="mt-1.5 text-xs leading-6 text-ink-faint">备注：{{ m.note }}</p>
                   <div class="mt-3 flex flex-wrap items-center gap-2">
                     <span v-for="t in m.themes" :key="t" class="chip border border-line text-ink-faint">{{ t }}</span>
@@ -575,14 +570,6 @@ async function verifyMaterial(material: WritingMaterial) {
               </div>
             </div>
           </div>
-
-          <section class="mt-6 min-w-0" aria-label="历史素材卡">
-            <h2 class="font-display text-xl font-medium text-ink">历史素材卡</h2>
-            <p class="mt-1 text-xs leading-5 text-ink-faint">
-              旧版「素材卡」收在这里，仍可查看、配段、复制与编辑删除；新素材请用上方「录入素材」或「AI 生成」。
-            </p>
-            <WenshuCardsBook class="mt-3" embedded scope="mine" />
-          </section>
         </template>
       </div>
     </div>

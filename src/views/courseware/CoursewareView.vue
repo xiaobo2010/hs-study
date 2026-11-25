@@ -96,7 +96,7 @@ onMounted(load)
       <RouterLink to="/library" class="btn-ghost min-h-10">个人空间</RouterLink>
     </header>
 
-    <p v-if="isLocal" class="mb-4 rounded-xl border border-warn/30 bg-warn/[0.05] px-4 py-3 text-sm leading-7 text-ink-soft" role="note">这份课件只保存在当前标签页，尚未上传或计入个人空间。关闭标签页后可能无法再次打开。</p>
+    <p v-if="isLocal" class="mb-4 rounded-xl border border-warn/30 bg-warn/[0.05] px-4 py-3 text-sm leading-7 text-ink-soft" role="note">课件只保存在当前标签页，尚未上传或计入个人空间；关闭后可能打不开。</p>
     <p v-if="loadError" class="card flex items-start gap-3 p-5 text-sm leading-7 text-danger" role="alert"><FileWarning class="mt-1 size-5 shrink-0" aria-hidden="true" />{{ loadError }} <RouterLink to="/courseware" class="ml-auto shrink-0 font-medium underline underline-offset-4">返回</RouterLink></p>
     <EmptyState v-else-if="loading" title="正在打开课件" desc="正在准备隔离阅读环境。" />
     <template v-else-if="document && current">

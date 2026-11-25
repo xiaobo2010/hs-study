@@ -96,7 +96,7 @@ const state = (): OutlineSnapshotState => ({
 })
 const savedSnapshot = ref(snapshotOf(state()))
 const dirty = computed(() => snapshotOf(state()) !== savedSnapshot.value)
-useWritingLeaveGuard(() => dirty.value, '导图还有没存进我的空间的修改，确定离开吗？', () => pending.value !== null)
+useWritingLeaveGuard(() => dirty.value, '导图有未保存的修改，确定离开吗？', () => pending.value !== null)
 
 const feedbackMatch = computed(() => (feedback.value ? matchFeedback(doc.value, feedback.value) : { matched: {}, unmatched: [] }))
 const matched = computed(() => feedbackMatch.value.matched)
@@ -187,7 +187,7 @@ async function generateOutline() {
       applyOutline(outline)
     } else {
       pendingOutline.value = { outline }
-      notice.value = 'AI 初稿已生成。你在这期间改过导图或草稿，先放这儿，点「用 AI 初稿」才替换。'
+      notice.value = 'AI 初稿已生成，但你中途改过导图；点「用 AI 初稿」才会替换。'
     }
   } catch (err) {
     if (!alive || current !== epoch) return
@@ -299,7 +299,7 @@ function restore(record: WritingPractice) {
   conflict.value = false
   savedSnapshot.value = snapshotOf(state())
   renderMap()
-  notice.value = '已打开我空间里的这份大纲，改完可以保存修改。'
+  notice.value = '已打开这份大纲，改完可保存。'
 }
 
 async function openPractice(id: string) {
@@ -331,7 +331,7 @@ function queryPracticeId(): string {
 
 watch(() => queryPracticeId(), (id) => {
   if (!id || id === practice.value?.id) return
-  if (dirty.value && !window.confirm('导图还有没存进我的空间的修改，切换后这些修改会丢。确定切换吗？')) {
+  if (dirty.value && !window.confirm('导图有未保存的修改，切换后会丢失。确定切换吗？')) {
     const query = { ...route.query }
     if (practice.value?.id) query.practice = practice.value.id
     else delete query.practice
@@ -354,7 +354,7 @@ onMounted(async () => {
       back-to="/chinese/composition"
       back-label="返回作文工作台"
       title="写作大纲"
-      description="先随手写几行，让 AI 长成一张思维导图；句子、分支都能自己改。"
+      description="从中心论点出发，安排分论点、论据与分析；生成导图后可继续修改。"
       artwork="outline"
     />
 
@@ -402,7 +402,7 @@ onMounted(async () => {
         <section class="card paper-workspace min-w-0 space-y-4 p-4 sm:p-6" aria-label="思路草稿">
           <div>
             <h2 class="font-display text-xl font-medium text-ink">思路草稿</h2>
-            <p id="outline-format" class="mt-1 text-xs leading-6 text-ink-faint">想到什么写什么：首行当中心论点，之后每行一个分论点。拍照识别后按这个格式校对一下。</p>
+            <p id="outline-format" class="mt-1 text-xs leading-6 text-ink-faint">首行中心论点，之后每行一个分论点。识别后按此格式校对。</p>
           </div>
           <div>
             <label class="sr-only" for="outline-draft">草稿正文</label>
@@ -442,14 +442,14 @@ onMounted(async () => {
               </button>
             </div>
           </div>
-          <p class="text-xs leading-5 text-ink-faint">「按草稿整理」是本地排版，马上出图；「AI 生成导图」会调用 AI 重新搭结构，稍等十几秒。</p>
+          <p class="text-xs leading-5 text-ink-faint">「按草稿整理」本地出图；「AI 生成导图」重新搭结构，需要十几秒。</p>
         </section>
 
         <section class="card min-w-0 p-4 sm:p-6" aria-label="思维导图">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div class="min-w-0">
               <h2 class="font-display text-xl font-medium text-ink">思维导图</h2>
-              <p class="mt-1 text-xs leading-6 text-ink-faint">改完节点点「更新导图」重画；点图上的节点会跳到对应行。</p>
+              <p class="mt-1 text-xs leading-6 text-ink-faint">改完点「更新导图」；点节点跳到对应行。</p>
             </div>
             <button type="button" class="btn-ink" :disabled="pending !== null || !mapDirty" @click="renderMap">
               <RefreshCw class="h-4 w-4" aria-hidden="true" />更新导图
@@ -464,7 +464,7 @@ onMounted(async () => {
           </div>
 
           <div v-if="pendingOutline" class="mt-3 flex flex-wrap items-center gap-2 rounded-xl border-l-2 border-chinese bg-chinese/[0.03] p-3.5" role="status">
-            <p class="min-w-0 flex-1 text-sm leading-6 text-ink-soft">AI 初稿已生成，但你在这期间改过导图。要用它替换现在的导图吗？</p>
+            <p class="min-w-0 flex-1 text-sm leading-6 text-ink-soft">AI 初稿已生成，但你中途改过导图。要用它替换吗？</p>
             <button type="button" class="btn-ghost h-8 px-2.5 text-xs" :disabled="pending !== null" @click="applyOutline(pendingOutline.outline)">用 AI 初稿</button>
             <button type="button" class="btn-ghost h-8 px-2.5 text-xs" :disabled="pending !== null" @click="pendingOutline = null">放弃</button>
           </div>
