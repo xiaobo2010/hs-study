@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Copy, MessageCircle, PenLine, Quote as QuoteIcon, ScanLine } from 'lucide-vue-next'
 import { count, parseEssay, typeName } from './wenshuEngine'
 import { useWenshuLibrary } from './wenshuApi'
@@ -8,9 +8,11 @@ import { askCoachStructure } from './wenshuCoach'
 import { goW } from './wenshuNav'
 import { copyText, showToast, takeHandoff, useWenshuMe } from './wenshuStore'
 import type { WenshuMyPassage } from './wenshuTypes'
+import MaterialMatches from './MaterialMatches.vue'
 import WenshuState from './WenshuState.vue'
 
 const router = useRouter()
+const route = useRoute()
 const { state: lib, ensure, reload } = useWenshuLibrary()
 const { me, ensure: ensureMe, mutate } = useWenshuMe()
 
@@ -38,6 +40,8 @@ const cards = computed(() => [...(lib.data?.cards ?? []), ...(me.myCards ?? [])]
 const frames = computed(() => lib.data?.frames ?? [])
 
 const frameNames = computed(() => (parsed.value?.patterns ?? []).map((id) => frames.value.find((f) => f.id === id)?.name ?? id))
+
+const matchSegments = computed(() => (parsed.value?.paras ?? []).map((p, i) => ({ label: `第 ${i + 1} 段`, text: p })))
 
 function run(): void {
   const p = parseEssay(text.value, cards.value)
@@ -202,12 +206,12 @@ function sendToReview(): void {
                   <div class="h-full rounded-full bg-chinese" :style="{ width: `${x.v}%` }" />
                 </div>
               </div>
-              <p class="text-xs leading-6 text-ink-faint">这些指标只看篇幅、结构、句式等形式要素，不判立意，也不是阅卷分数。要真实评分请送「作文批改」。</p>
+              <p class="text-xs leading-6 text-ink-faint">这些指标只看篇幅、结构、句式等形式要素，不判立意，也不是阅卷分数。需要进一步反馈可送作文批改，AI 反馈供修改参考。</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button type="button" class="btn-ink h-10" @click="saveToLibrary">存入我的范文库</button>
               <button type="button" class="btn-ghost h-10" @click="sendToReview"><PenLine class="h-4 w-4" aria-hidden="true" />送去作文批改</button>
-              <button type="button" class="btn-ghost h-10" @click="askCoachStructure(parsed!.paras.join('\n'), '范式解析')"><MessageCircle class="h-4 w-4" aria-hidden="true" />请教练点评结构</button>
+              <button type="button" class="btn-ghost h-10" @click="askCoachStructure(parsed!.paras.join('\n'), route.fullPath)"><MessageCircle class="h-4 w-4" aria-hidden="true" />请教练点评结构</button>
             </div>
           </div>
         </section>
@@ -236,9 +240,9 @@ function sendToReview(): void {
           <p class="mt-2 text-xs leading-6 text-ink-faint">自动归类靠关键词，命中的词少不代表写得差。</p>
         </section>
 
-        <section class="card min-w-0 p-4 sm:p-5" aria-label="命中的素材">
-          <b class="font-display text-lg font-medium text-ink">命中的素材 · {{ parsed.materials.length }}</b>
-          <p v-if="!parsed.materials.length" class="mt-2 text-sm text-ink-faint">未识别到书库素材，可能是纯思辨写法。</p>
+        <section class="card min-w-0 p-4 sm:p-5" aria-label="字面匹配的素材">
+          <b class="font-display text-lg font-medium text-ink">字面匹配的素材 · {{ parsed.materials.length }}</b>
+          <p v-if="!parsed.materials.length" class="mt-2 text-sm text-ink-faint">未匹配到公开素材条目。这里只做关键词匹配，不能据此判断文章是否使用了素材。</p>
           <div v-else class="mt-2 space-y-1.5">
             <div v-for="h in parsed.materials" :key="h.id + h.word" class="flex items-baseline gap-2">
               <b class="min-w-0 break-words text-sm font-medium text-ink">{{ h.name }}</b>
@@ -247,6 +251,8 @@ function sendToReview(): void {
             </div>
           </div>
         </section>
+
+        <MaterialMatches :text="text" :segments="matchSegments" />
 
         <section v-if="parsed.quotes.length" class="card min-w-0 p-4 sm:p-5" aria-label="可摘金句">
           <b class="font-display text-lg font-medium text-ink">可摘金句 · {{ parsed.quotes.length }}</b>

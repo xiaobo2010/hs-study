@@ -422,3 +422,100 @@ export async function searchWenshuCards(q: string, limit = 8): Promise<WenshuMat
     return []
   }
 }
+
+const MATERIAL_MATCHES_PATH = '/api/v1/chinese/wenshu/material-matches'
+
+export const MATERIAL_MATCH_TEXT_LIMIT = 500
+
+export type MaterialMatchScope = 'all' | 'personal' | 'public'
+
+export type MaterialScopeStatus =
+  | 'ok'
+  | 'unconfigured'
+  | 'model_mismatch'
+  | 'index_empty'
+  | 'pending'
+  | 'unavailable'
+  | 'not_requested'
+
+export interface WenshuMaterialMatch {
+  materialId: string
+  scope: string
+  matchedBy: string
+  title: string
+  type: string
+  snippet: string
+  source: string
+  verification: string
+  denseScore: number | null
+  rerankScore: number | null
+}
+
+export interface WenshuMaterialMatchMeta {
+  degraded: boolean
+  degradedReason: string | null
+  personalStatus: string
+  publicStatus: string
+}
+
+export interface WenshuMaterialMatchResult {
+  matches: WenshuMaterialMatch[]
+  meta: WenshuMaterialMatchMeta
+}
+
+export interface WenshuMaterialMatchQuery {
+  text: string
+  scope?: MaterialMatchScope
+  limit?: number
+}
+
+function idStr(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  return ''
+}
+
+function scoreOr(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function pickMatch(raw: unknown): WenshuMaterialMatch {
+  const r = asRecord(raw)
+  return {
+    materialId: idStr(r.materialId ?? r.id),
+    scope: str(r.scope),
+    matchedBy: str(r.matchedBy),
+    title: str(r.title),
+    type: str(r.type),
+    snippet: str(r.snippet),
+    source: str(r.source ?? r.src),
+    verification: str(r.verification),
+    denseScore: scoreOr(r.denseScore),
+    rerankScore: scoreOr(r.rerankScore),
+  }
+}
+
+function pickMatchMeta(raw: unknown): WenshuMaterialMatchMeta {
+  const r = asRecord(raw)
+  return {
+    degraded: r.degraded === true,
+    degradedReason: str(r.degradedReason) || null,
+    personalStatus: str(r.personalStatus, 'not_requested'),
+    publicStatus: str(r.publicStatus, 'not_requested'),
+  }
+}
+
+export async function fetchWenshuMaterialMatches(query: WenshuMaterialMatchQuery): Promise<WenshuMaterialMatchResult> {
+  const text = String(query.text || '').slice(0, MATERIAL_MATCH_TEXT_LIMIT)
+  const scope: MaterialMatchScope = query.scope === 'personal' || query.scope === 'public' ? query.scope : 'all'
+  const limit = Math.min(10, Math.max(1, Math.floor(query.limit ?? 8)))
+  const raw = asRecord(await requestJson<Raw>(MATERIAL_MATCHES_PATH, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, scope, limit }),
+  }))
+  return {
+    matches: asArray(raw.matches).map(pickMatch),
+    meta: pickMatchMeta(raw.meta),
+  }
+}

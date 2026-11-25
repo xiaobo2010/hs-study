@@ -1,7 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
-import { BookOpenText, Bot, Brain, Calculator, Download, File, FileText, FolderOpen, LineChart, NotebookPen, Pencil, Plus, Search, Trash2 } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import {
+  Download,
+  ExternalLink,
+  FileText,
+  FolderOpen,
+  Layers,
+  LineChart,
+  Pencil,
+  Plus,
+  Quote,
+  Search,
+  Sparkles,
+  Trash2,
+} from 'lucide-vue-next'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusChip } from 'xiaobo-ui'
 import AdminDrawer from '@/components/admin/AdminDrawer.vue'
 import { fetchStorage } from '@/api/account'
@@ -11,11 +24,39 @@ import {
   fetchLibrary,
   fetchLibraryItem,
   renameLibraryItem,
+  type LibraryDetail,
   type LibraryItem,
   type LibraryKind,
   type LibraryStorage,
 } from '@/api/library'
 import { useMock } from '@/lib/mode'
+import { useAuthStore } from '@/stores/auth'
+import WenshuMine from '@/views/chinese/WenshuMine.vue'
+import { useWenshuMe } from '@/views/chinese/wenshuStore'
+import LegacyRecordEditor from './LegacyRecordEditor.vue'
+import LegacyStatus from './LegacyStatus.vue'
+import MaterialItemPanel from './MaterialItemPanel.vue'
+import PracticeItemPanel from './PracticeItemPanel.vue'
+import { sameSession, sessionKey } from './sessionIdentity'
+import {
+  formatBytes,
+  formatClock,
+  fmtLegacyTime,
+  formatDate,
+  kindMeta,
+  legacyKindLabels,
+  legacyRows,
+  matchesView,
+  normalizePurpose,
+  practiceKindLabels,
+  purposeFromPayload,
+  purposeOfItem,
+  spaceViewOf,
+  spaceViews,
+  type LegacyKind,
+  type LegacyRow,
+  type SpaceView,
+} from './writingSpaces'
 
 type ViewResource = LibraryItem & {
   localOnly?: boolean
@@ -29,48 +70,58 @@ type ViewResource = LibraryItem & {
   asset?: { mime: string }
 }
 
-const kindMeta: Record<LibraryKind, { label: string; group: string; icon: typeof File }> = {
-  courseware: { label: '课件', group: '学习资料', icon: BookOpenText },
-  function_plot: { label: '函数图像', group: '数学探究', icon: LineChart },
-  calculation: { label: '计算记录', group: '数学探究', icon: Calculator },
-  writing_material: { label: '写作素材', group: '学习内容', icon: NotebookPen },
-  writing_work: { label: '习作', group: '学习内容', icon: FileText },
-  math_note: { label: '数学笔记', group: '学习内容', icon: NotebookPen },
-  memory: { label: '记忆条目', group: '学习内容', icon: Brain },
-  asset: { label: '上传文件', group: '学习资料', icon: File },
-  coach_session: { label: 'AI 会话', group: '学习内容', icon: Bot },
-}
+type ViewDetail = LibraryDetail & { localOnly?: boolean }
+
+const RENAME_FALLBACK_KINDS: LibraryKind[] = [
+  'courseware',
+  'function_plot',
+  'calculation',
+  'writing_practice',
+  'writing_material',
+  'writing_work',
+]
+
+const route = useRoute()
+const router = useRouter()
+const { state: meState, me, ensure: ensureMe } = useWenshuMe()
+
+const viewKey = ref('practice')
+const query = ref('')
 const resources = ref<ViewResource[]>([])
+const cursors = reactive<Record<string, string | null>>({})
 const loading = ref(true)
 const loadingMore = ref(false)
 const loadError = ref('')
-const nextCursor = ref<string | null>(null)
-const query = ref('')
-const group = ref('all')
-const selected = ref<ViewResource | null>(null)
+const loadNotice = ref('')
+const storage = ref<LibraryStorage | null>(null)
+const purposeCache = reactive<Record<string, string | null>>({})
+const resolving = new Set<string>()
+
+const selectedId = ref<string | null>(null)
+const selected = ref<ViewDetail | null>(null)
 const detailLoading = ref(false)
 const detailError = ref('')
+const detailReady = ref(false)
+const selectedLegacy = ref<{ kind: LegacyKind; id: string; title: string } | null>(null)
+
 const renameTitle = ref('')
 const actionError = ref('')
 const actionBusy = ref(false)
 const notice = ref('')
 const deleteArmed = ref(false)
-const storage = ref<LibraryStorage | null>(null)
-const groups = ['all', '学习资料', '数学探究', '学习内容']
-const filtered = computed(() => {
-  const q = query.value.trim().toLowerCase()
-  return resources.value.filter((resource) => (group.value === 'all' || kindMeta[resource.kind].group === group.value)
-    && (!q || `${resource.title} ${resource.summary}`.toLowerCase().includes(q)))
-})
-const counts = computed(() => ({
-  all: resources.value.length,
-  courseware: resources.value.filter((item) => item.kind === 'courseware').length,
-  math: resources.value.filter((item) => ['function_plot', 'calculation'].includes(item.kind)).length,
-}))
-const storageView = computed(() => {
-  if (!storage.value) return null
-  const { usedBytes, limitBytes } = storage.value
-  return { used: formatBytes(usedBytes), limit: limitBytes > 0 ? formatBytes(limitBytes) : '不限', percent: limitBytes > 0 ? Math.min(100, Math.round(usedBytes / limitBytes * 100)) : 0 }
+
+const activeView = computed<SpaceView>(() => spaceViewOf(viewKey.value))
+const visible = computed(() => resources.value.filter((r) => matchesView(r, activeView.value, purposeCache[r.id] ?? null)))
+const legacy = computed<LegacyRow[]>(() => (activeView.value.legacy ?? []).flatMap((kind) => legacyRows(me, kind, query.value)))
+const hasMore = computed(() => Object.values(cursors).some((cursor) => !!cursor))
+const drawerOpen = computed(() => selectedId.value !== null || selectedLegacy.value !== null)
+const staticItem = computed(() => useMock || selected.value?.localOnly === true)
+const canRename = computed(() => {
+  const item = selected.value
+  if (!item || !detailReady.value || detailError.value || detailLoading.value) return false
+  if (item.localOnly) return true
+  if (useMock) return false
+  return item.renamable ?? RENAME_FALLBACK_KINDS.includes(item.kind)
 })
 const selectedPayloadText = computed(() => {
   const item = selected.value
@@ -82,17 +133,39 @@ const selectedPayloadText = computed(() => {
   if (item.kind === 'function_plot' && item.payload && Array.isArray(item.payload.functions)) return item.payload.functions.map(String).join('\n')
   return ''
 })
+const drawerTitle = computed(() => {
+  if (selectedLegacy.value) return selectedLegacy.value.title
+  return selected.value?.title ?? '资源详情'
+})
+const drawerDesc = computed(() => {
+  if (selectedLegacy.value) return `旧版档案 · ${legacyKindLabels[selectedLegacy.value.kind]}`
+  if (!selected.value) return undefined
+  if (selected.value.kind === 'writing_practice') {
+    const purpose = normalizePurpose(selected.value.purpose) ?? purposeFromPayload(selected.value.payload)
+    return purpose ? `写作练习 · ${practiceKindLabels[purpose]}` : '写作练习'
+  }
+  return kindMeta[selected.value.kind].label
+})
+const storageView = computed(() => {
+  if (!storage.value) return null
+  const { usedBytes, limitBytes } = storage.value
+  return {
+    used: formatBytes(usedBytes),
+    limit: limitBytes > 0 ? formatBytes(limitBytes) : '不限',
+    percent: limitBytes > 0 ? Math.min(100, Math.round(usedBytes / limitBytes * 100)) : 0,
+  }
+})
+const legacyTitleText = computed(() => (activeView.value.legacy ?? []).map((kind) => legacyKindLabels[kind]).join(' / '))
 
-function formatBytes(value: number) {
-  if (!Number.isFinite(value) || value <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB']
-  const index = Math.min(units.length - 1, Math.floor(Math.log(value) / Math.log(1024)))
-  return `${Number((value / 1024 ** index).toFixed(index > 1 ? 1 : 0))} ${units[index]}`
+const legacyIcons: Record<LegacyKind, typeof Layers> = {
+  card: Layers,
+  essay: FileText,
+  passage: Quote,
 }
 
-function formatDate(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '时间未知' : new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' }).format(date)
+function practiceChip(resource: ViewResource): string | null {
+  const purpose = purposeOfItem(resource) ?? normalizePurpose(purposeCache[resource.id])
+  return purpose ? practiceKindLabels[purpose] : null
 }
 
 function localMathResources(): ViewResource[] {
@@ -119,94 +192,320 @@ function demoResources(): ViewResource[] {
   ]
 }
 
+function viewFromQuery(): string {
+  const tab = typeof route.query.tab === 'string' ? route.query.tab : ''
+  if (tab === 'practice') return 'practice'
+  const purpose = typeof route.query.purpose === 'string' ? route.query.purpose : ''
+  return spaceViews.some((view) => view.key === purpose) ? purpose : 'practice'
+}
+
+function syncQuery() {
+  const next: Record<string, string> = {}
+  if (viewKey.value === 'practice') next.tab = 'practice'
+  else next.purpose = viewKey.value
+  const q = query.value.trim()
+  if (q) next.q = q
+  if (selectedId.value) next.item = selectedId.value
+  const keys = Object.keys(next)
+  const current = route.query
+  const same = keys.length === Object.keys(current).length && keys.every((key) => current[key] === next[key])
+  if (!same) void router.replace({ query: next })
+}
+
+let loadGen = 0
+let disposed = false
+
 async function load(more = false) {
-  if (loadingMore.value) return
-  if (more) loadingMore.value = true
-  else loading.value = true
-  loadError.value = ''
-  try {
-    if (useMock) {
-      resources.value = [...demoResources(), ...localMathResources()]
-      nextCursor.value = null
-      storage.value = await fetchStorage()
-      return
+  if (more && (loadingMore.value || loading.value)) return
+  const gen = ++loadGen
+  const view = activeView.value
+  const q = query.value.trim() || undefined
+  if (useMock) {
+    loading.value = true
+    loadError.value = ''
+    loadNotice.value = ''
+    const all = [...demoResources(), ...localMathResources()]
+    resources.value = all.filter((r) => matchesView(r, view, null)).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
+    Object.keys(cursors).forEach((key) => { delete cursors[key] })
+    try {
+      const page = await fetchStorage()
+      if (gen === loadGen) storage.value = page
+    } catch {
+      if (gen === loadGen) storage.value = null
     }
-    const page = await fetchLibrary({ cursor: more ? nextCursor.value : null, limit: 50 })
-    resources.value = more ? [...resources.value, ...page.items] : page.items
-    nextCursor.value = page.nextCursor
-    storage.value = page.storage
-  } catch (cause) {
-    loadError.value = cause instanceof Error ? cause.message : '资源列表暂时无法读取。'
-  } finally {
-    loading.value = false
-    loadingMore.value = false
+    if (gen === loadGen) loading.value = false
+    return
   }
+  if (more) {
+    loadingMore.value = true
+  } else {
+    loadingMore.value = false
+    loading.value = true
+    loadError.value = ''
+  }
+  loadNotice.value = ''
+  const merged: ViewResource[] = more ? [...resources.value] : []
+  const nextCursors: Record<string, string | null> = {}
+  const failures: string[] = []
+  const exhaustive = Boolean(view.practiceKinds)
+  await Promise.all(view.kinds.map(async (kind) => {
+    let cursor = more ? cursors[kind] ?? null : null
+    let pages = 0
+    try {
+      for (;;) {
+        const page = await fetchLibrary({ kind, q, cursor, limit: 50 })
+        if (gen !== loadGen) return
+        merged.push(...(page.items as ViewResource[]))
+        if (page.storage) storage.value = page.storage
+        cursor = page.nextCursor
+        pages++
+        if (!cursor || !exhaustive || pages >= 20) break
+      }
+      nextCursors[kind] = cursor
+    } catch (cause) {
+      failures.push(`${kindMeta[kind].label}：${cause instanceof Error ? cause.message : '读取失败'}`)
+    }
+  }))
+  if (gen !== loadGen) return
+  const seen = new Set<string>()
+  resources.value = merged
+    .filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)))
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
+  Object.keys(cursors).forEach((key) => { delete cursors[key] })
+  Object.assign(cursors, nextCursors)
+  if (failures.length) {
+    if (failures.length >= view.kinds.length) loadError.value = failures.join('；')
+    else loadNotice.value = `部分资料没读到：${failures.join('；')}`
+  }
+  resolvePurposes(resources.value)
+  loading.value = false
+  loadingMore.value = false
+}
+
+function resolvePurposes(items: ViewResource[]) {
+  if (!activeView.value.practiceKinds) return
+  const owner = sessionKey()
+  items
+    .filter((item) => item.kind === 'writing_practice' && !purposeOfItem(item) && !(item.id in purposeCache) && !resolving.has(item.id))
+    .slice(0, 12)
+    .forEach((item) => {
+      resolving.add(item.id)
+      void fetchLibraryItem(item.id)
+        .then((detail) => {
+          if (disposed || !sameSession(owner)) return
+          purposeCache[item.id] = purposeFromPayload(detail.payload)
+        })
+        .catch(() => {
+          if (disposed || !sameSession(owner)) return
+          purposeCache[item.id] = null
+        })
+        .finally(() => {
+          if (disposed || !sameSession(owner)) return
+          resolving.delete(item.id)
+          if (!resolving.size) resolvePurposes(resources.value)
+        })
+    })
+}
+
+function setView(key: string) {
+  if (viewKey.value === key) return
+  viewKey.value = key
+  closeDrawer()
+  syncQuery()
+  void load()
+  void ensureMe()
+}
+
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+
+function onSearchInput() {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    searchTimer = null
+    syncQuery()
+    void load()
+  }, 300)
 }
 
 async function openResource(resource: ViewResource) {
-  selected.value = resource
-  renameTitle.value = resource.title
+  selectedLegacy.value = null
+  selectedId.value = resource.id
+  selected.value = resource as ViewDetail
+  detailLoading.value = false
   detailError.value = ''
+  detailReady.value = false
+  renameTitle.value = resource.title
   actionError.value = ''
+  notice.value = ''
   deleteArmed.value = false
-  if (useMock || resource.localOnly) return
+  syncQuery()
+  if (useMock || resource.localOnly) {
+    detailReady.value = true
+    return
+  }
+  await loadDetail(resource.id)
+}
+
+let detailGen = 0
+
+async function loadDetail(id: string) {
+  const gen = ++detailGen
   detailLoading.value = true
+  detailError.value = ''
+  detailReady.value = false
   try {
-    selected.value = await fetchLibraryItem(resource.id)
+    const detail = await fetchLibraryItem(id)
+    if (gen !== detailGen || selectedId.value !== id) return
+    selected.value = detail
+    renameTitle.value = detail.title
+    detailReady.value = true
   } catch (cause) {
+    if (gen !== detailGen || selectedId.value !== id) return
     detailError.value = cause instanceof Error ? cause.message : '资源详情读取失败。'
   } finally {
-    detailLoading.value = false
+    if (gen === detailGen) detailLoading.value = false
   }
+}
+
+function openById(id: string) {
+  const row = resources.value.find((item) => item.id === id)
+  if (row) return openResource(row)
+  const kind = id.split(':')[0] as LibraryKind
+  if (!kindMeta[kind]) {
+    loadError.value = `打不开这条资源：标识「${id}」无法识别。`
+    return Promise.resolve()
+  }
+  selectedLegacy.value = null
+  selectedId.value = id
+  selected.value = {
+    id,
+    kind,
+    title: '资源详情',
+    summary: '',
+    status: 'ready',
+    sizeBytes: 0,
+    createdAt: '',
+    updatedAt: '',
+    href: '',
+    deletable: false,
+    downloadable: false,
+    downloadUrl: null,
+  }
+  renameTitle.value = ''
+  actionError.value = ''
+  notice.value = ''
+  deleteArmed.value = false
+  syncQuery()
+  return loadDetail(id)
+}
+
+function openLegacy(row: LegacyRow) {
+  detailGen++
+  selectedId.value = null
+  selected.value = null
+  detailError.value = ''
+  detailReady.value = true
+  selectedLegacy.value = { kind: row.kind, id: row.id, title: row.title }
+  actionError.value = ''
+  notice.value = ''
+}
+
+function closeDrawer() {
+  detailGen++
+  selectedId.value = null
+  selected.value = null
+  selectedLegacy.value = null
+  detailError.value = ''
+  detailReady.value = false
+  deleteArmed.value = false
+  syncQuery()
+}
+
+function onUpdated(detail: LibraryDetail) {
+  if (disposed || detail.id !== selectedId.value) return
+  selected.value = detail
+  const row = resources.value.find((item) => item.id === detail.id)
+  if (row) Object.assign(row, { title: detail.title, summary: detail.summary, updatedAt: detail.updatedAt, renamable: detail.renamable, deletable: detail.deletable })
+  purposeCache[detail.id] = purposeFromPayload(detail.payload)
+}
+
+function onDeleted(id: string) {
+  if (disposed || id !== selectedId.value) return
+  resources.value = resources.value.filter((item) => item.id !== id)
+  delete purposeCache[id]
+  closeDrawer()
+  notice.value = '资源已删除'
+}
+
+function onLegacyDeleted(kind: LegacyKind, id: string) {
+  if (disposed || selectedLegacy.value?.id !== id || selectedLegacy.value?.kind !== kind) return
+  closeDrawer()
+  notice.value = '旧版档案里这条已删除，正在保存'
 }
 
 async function saveRename() {
   const resource = selected.value
   const title = renameTitle.value.trim()
-  if (!resource || !title || !resource.deletable || actionBusy.value) return
+  if (!resource || !title || !canRename.value || actionBusy.value) return
+  const id = resource.id
+  const owner = sessionKey()
   actionBusy.value = true
   actionError.value = ''
   try {
     if (resource.localOnly) {
       const raw = localStorage.getItem('stairs-math-lab-resources')
       const items = raw ? JSON.parse(raw) : []
-      const target = Array.isArray(items) ? items.find((item) => item.id === resource.id) : null
+      const target = Array.isArray(items) ? items.find((item) => item.id === id) : null
       if (!target) throw new Error('演示资源不存在或已删除。')
       target.title = title
       target.updatedAt = new Date().toISOString()
       localStorage.setItem('stairs-math-lab-resources', JSON.stringify(items))
       Object.assign(resource, { title, updatedAt: target.updatedAt })
+      notice.value = '演示资源已重命名'
     } else {
-      const updated = await renameLibraryItem(resource.id, title)
+      const updated = await renameLibraryItem(id, title)
+      if (disposed || !sameSession(owner) || id !== selectedId.value) return
       Object.assign(resource, updated)
+      notice.value = '标题已保存'
     }
-    const row = resources.value.find((item) => item.id === resource.id)
+    const row = resources.value.find((item) => item.id === id)
     if (row) Object.assign(row, { title: resource.title, updatedAt: resource.updatedAt })
-    notice.value = resource.localOnly ? '演示资源已重命名' : '资源已重命名'
   } catch (cause) {
+    if (disposed || !sameSession(owner) || id !== selectedId.value) return
     actionError.value = cause instanceof Error ? cause.message : '重命名失败，请重试。'
-  } finally { actionBusy.value = false }
+  } finally {
+    if (!disposed) actionBusy.value = false
+  }
 }
 
 async function removeSelected() {
   const resource = selected.value
-  if (!resource?.deletable || actionBusy.value) return
+  if (!resource?.deletable || !detailReady.value || detailError.value || actionBusy.value) return
   if (!deleteArmed.value) { deleteArmed.value = true; return }
+  const id = resource.id
+  const owner = sessionKey()
   actionBusy.value = true
   actionError.value = ''
   try {
     if (resource.localOnly) {
       const raw = localStorage.getItem('stairs-math-lab-resources')
       const items = raw ? JSON.parse(raw) : []
-      localStorage.setItem('stairs-math-lab-resources', JSON.stringify(Array.isArray(items) ? items.filter((item) => item.id !== resource.id) : []))
-    } else await deleteLibraryItem(resource.id)
-    resources.value = resources.value.filter((item) => item.id !== resource.id)
-    selected.value = null
-    notice.value = resource.localOnly ? '演示资源已删除' : '资源已删除'
+      localStorage.setItem('stairs-math-lab-resources', JSON.stringify(Array.isArray(items) ? items.filter((item) => item.id !== id) : []))
+      notice.value = '演示资源已删除'
+    } else {
+      await deleteLibraryItem(id)
+      if (disposed || !sameSession(owner) || id !== selectedId.value) return
+      notice.value = '资源已删除'
+    }
+    resources.value = resources.value.filter((item) => item.id !== id)
+    closeDrawer()
   } catch (cause) {
+    if (disposed || !sameSession(owner) || id !== selectedId.value) return
     actionError.value = cause instanceof Error ? cause.message : '删除失败，请重试。'
     deleteArmed.value = false
-  } finally { actionBusy.value = false }
+  } finally {
+    if (!disposed) actionBusy.value = false
+  }
 }
 
 function downloadBlob(blob: Blob, title: string, extension: string) {
@@ -221,6 +520,7 @@ function downloadBlob(blob: Blob, title: string, extension: string) {
 async function downloadSelected() {
   const resource = selected.value
   if (!resource?.downloadable) return
+  const owner = sessionKey()
   actionError.value = ''
   try {
     if (resource.localOnly) {
@@ -229,48 +529,286 @@ async function downloadSelected() {
       return
     }
     const blob = await downloadLibraryItem(resource.id, resource.downloadUrl)
+    if (disposed || !sameSession(owner)) return
     const mime = resource.asset?.mime ?? blob.type
     const extension = resource.kind === 'function_plot' ? 'svg' : ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' } as Record<string, string>)[mime] ?? 'bin'
     downloadBlob(blob, resource.title, extension)
-  } catch (cause) { actionError.value = cause instanceof Error ? cause.message : '下载失败。' }
+  } catch (cause) {
+    if (disposed || !sameSession(owner)) return
+    actionError.value = cause instanceof Error ? cause.message : '下载失败。'
+  }
 }
 
-onMounted(() => void load())
+watch(() => route.query.item, (raw) => {
+  const id = typeof raw === 'string' && raw ? raw : null
+  if (id === selectedId.value) return
+  if (id) void openById(id)
+  else if (!selectedLegacy.value) closeDrawer()
+})
+
+const auth = useAuthStore()
+const identity = computed(() => (auth.user ? `user:${auth.user.id}` : 'anonymous'))
+let knownIdentity: string | null = auth.loaded ? identity.value : null
+
+function invalidateLocalState() {
+  loadGen++
+  detailGen++
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
+  resources.value = []
+  Object.keys(cursors).forEach((key) => { delete cursors[key] })
+  Object.keys(purposeCache).forEach((key) => { delete purposeCache[key] })
+  resolving.clear()
+  selectedId.value = null
+  selected.value = null
+  selectedLegacy.value = null
+  detailLoading.value = false
+  detailError.value = ''
+  detailReady.value = false
+  renameTitle.value = ''
+  actionError.value = ''
+  notice.value = ''
+  deleteArmed.value = false
+  loadError.value = ''
+  loadNotice.value = ''
+  storage.value = null
+}
+
+watch(identity, (next) => {
+  if (next === knownIdentity) return
+  const initialResolution = knownIdentity === null
+  knownIdentity = next
+  if (initialResolution) return
+  invalidateLocalState()
+  syncQuery()
+  void load()
+  void ensureMe()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  loadGen++
+  detailGen++
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
+})
+
+watch([() => route.query.tab, () => route.query.purpose], () => {
+  const next = viewFromQuery()
+  if (next === viewKey.value) return
+  viewKey.value = next
+  closeDrawer()
+  void load()
+  void ensureMe()
+})
+
+onMounted(() => {
+  viewKey.value = viewFromQuery()
+  query.value = typeof route.query.q === 'string' ? route.query.q : ''
+  void load()
+  void ensureMe()
+  const item = typeof route.query.item === 'string' ? route.query.item : ''
+  if (item) void openById(item)
+})
 </script>
 
 <template>
   <div class="mx-auto max-w-[88rem]" data-od-id="personal-space">
-    <PageHeader eyebrow="我的 · 个人空间" title="所有积累，都有处可寻" desc="集中管理课件、函数图像、计算记录，以及已有素材、习作、笔记、文件和 AI 会话。" compact />
-    <div class="mb-4 flex flex-wrap gap-2"><RouterLink to="/courseware" class="btn-brand min-h-10"><Plus class="size-4" />导入课件</RouterLink><RouterLink to="/math/lab" class="btn-ghost min-h-10"><LineChart class="size-4" />开始数学探究</RouterLink></div>
+    <PageHeader eyebrow="我的 · 个人空间" title="写过的东西，都在这儿" desc="练习、素材、习作和资料按用途分好：每一条都能打开、修改、删除。旧版「我的练习」档案也在这一页一起管。" compact />
+    <div class="mb-4 flex flex-wrap gap-2">
+      <RouterLink to="/courseware" class="btn-brand min-h-10"><Plus class="size-4" />导入课件</RouterLink>
+      <RouterLink to="/chinese/composition" class="btn-ghost min-h-10"><Sparkles class="size-4" />去语文写作</RouterLink>
+      <RouterLink to="/math/lab" class="btn-ghost min-h-10"><LineChart class="size-4" />开始数学探究</RouterLink>
+    </div>
 
     <section class="card mb-4 grid gap-4 p-4 sm:grid-cols-3 sm:p-5" aria-label="个人空间概览">
-      <div><p class="text-xs text-ink-faint">已加载资源</p><p class="mt-1 font-display text-3xl font-medium tabular-nums text-ink">{{ counts.all }}</p></div>
-      <div><p class="text-xs text-ink-faint">内容统计</p><p class="mt-1 text-sm tabular-nums text-ink">课件 {{ counts.courseware }} 项 · 数学探究 {{ counts.math }} 项</p></div>
-      <div><div class="flex items-baseline justify-between gap-2"><p class="text-xs text-ink-faint">账户存储</p><RouterLink to="/account/plans" class="text-xs text-ink-soft underline underline-offset-4">存储详情</RouterLink></div><p v-if="storageView" class="mt-2 text-sm tabular-nums text-ink">{{ storageView.used }} <span class="text-ink-faint">/ {{ storageView.limit }}</span></p><div v-if="storageView && storage?.limitBytes" class="mt-2 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]"><div class="h-full rounded-full bg-brand" :style="{ width: `${storageView.percent}%` }" /></div></div>
+      <div>
+        <p class="text-xs text-ink-faint">当前分类 · {{ activeView.label }}</p>
+        <p class="mt-1 font-display text-3xl font-medium tabular-nums text-ink">{{ visible.length + legacy.length }}</p>
+        <p class="mt-1 text-xs text-ink-faint">{{ activeView.hint }}</p>
+      </div>
+      <div>
+        <p class="text-xs text-ink-faint">构成</p>
+        <p class="mt-2 text-sm tabular-nums text-ink">新版资源 {{ visible.length }} 条 · 旧版档案 {{ legacy.length }} 条</p>
+        <p class="mt-1 text-xs text-ink-faint">新版存资源库，旧版留在「我的练习」档案</p>
+      </div>
+      <div>
+        <div class="flex items-baseline justify-between gap-2">
+          <p class="text-xs text-ink-faint">账户存储</p>
+          <RouterLink to="/account/plans" class="text-xs text-ink-soft underline underline-offset-4">存储详情</RouterLink>
+        </div>
+        <p v-if="storageView" class="mt-2 text-sm tabular-nums text-ink">{{ storageView.used }} <span class="text-ink-faint">/ {{ storageView.limit }}</span></p>
+        <div v-if="storageView && storage?.limitBytes" class="mt-2 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]"><div class="h-full rounded-full bg-brand" :style="{ width: `${storageView.percent}%` }" /></div>
+      </div>
     </section>
 
-    <section class="card min-w-0 p-4 sm:p-5" aria-labelledby="resource-list-title">
-      <div class="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4"><div><h2 id="resource-list-title" class="font-display text-xl font-medium text-ink">资源管理</h2><p class="mt-1 text-xs text-ink-faint">{{ useMock ? '演示资源与本机保存会明确标记' : '资源按当前账户隔离' }}</p></div><div class="flex min-w-0 flex-1 flex-wrap justify-end gap-2"><label class="min-w-40 flex-1 sm:max-w-64"><span class="sr-only">搜索个人资源</span><span class="relative block"><Search class="pointer-events-none absolute left-3 top-3 size-4 text-ink-faint" /><input v-model="query" class="input pl-9" type="search" placeholder="搜索标题或内容" /></span></label><label><span class="sr-only">资源分类</span><select v-model="group" class="input min-w-32"><option v-for="item in groups" :key="item" :value="item">{{ item === 'all' ? '全部分类' : item }}</option></select></label></div></div>
-      <p v-if="notice" class="mt-3 text-xs text-success" role="status">{{ notice }}</p>
-      <Skeleton v-if="loading" class="mt-4" :lines="5" /><ErrorState v-else-if="loadError" class="mt-4" :desc="loadError" @retry="load()" />
-      <EmptyState v-else-if="!filtered.length" class="mt-4" :icon="FolderOpen" :title="resources.length ? '没有匹配的资源' : '个人空间还是空的'" :desc="resources.length ? '试试清空搜索或切换分类。' : '导入课件或保存一份数学探究后，会在这里统一出现。'" />
-      <ul v-else class="divide-y divide-line"><li v-for="resource in filtered" :key="resource.id" class="flex min-w-0 items-center gap-3 py-4"><span class="grid size-11 shrink-0 place-items-center rounded-xl bg-ink/[0.05] text-ink-soft"><component :is="kindMeta[resource.kind].icon" class="size-5" /></span><button type="button" class="min-w-0 flex-1 text-left" @click="openResource(resource)"><span class="flex flex-wrap items-center gap-2"><span class="break-words text-sm font-medium text-ink">{{ resource.title }}</span><StatusChip v-if="resource.localOnly" label="本机演示" tone="neutral" /><StatusChip v-else-if="resource.id.startsWith('demo-')" label="演示" tone="neutral" /></span><span class="mt-1 line-clamp-2 text-xs leading-5 text-ink-soft">{{ resource.summary }}</span><span class="mt-1 block text-2xs text-ink-faint">{{ kindMeta[resource.kind].label }} · 更新于 {{ formatDate(resource.updatedAt) }}<template v-if="resource.sizeBytes"> · {{ formatBytes(resource.sizeBytes) }}</template></span></button><button type="button" class="btn-ghost min-h-10 shrink-0 px-3" @click="openResource(resource)">管理</button></li></ul>
-      <div v-if="nextCursor" class="mt-4 text-center"><button type="button" class="btn-ghost min-h-11" :disabled="loadingMore" @click="load(true)">{{ loadingMore ? '加载中…' : '加载更多' }}</button></div>
+    <section class="card mb-4 min-w-0 p-4 sm:p-5" aria-label="按用途筛选">
+      <div class="flex flex-wrap items-center gap-2" role="group" aria-label="用途分类">
+        <button
+          v-for="view in spaceViews"
+          :key="view.key"
+          type="button"
+          class="chip min-h-10 px-3 text-sm transition-colors"
+          :class="viewKey === view.key ? 'border border-brand/30 bg-brand/[0.06] font-medium text-brand' : 'border border-line text-ink-soft hover:bg-sand/60 hover:text-ink'"
+          :aria-pressed="viewKey === view.key"
+          @click="setView(view.key)"
+        >
+          <component :is="view.icon" class="mr-1 inline size-3.5" aria-hidden="true" />{{ view.label }}
+        </button>
+      </div>
+      <label class="mt-4 block sm:max-w-96">
+        <span class="sr-only">搜索个人资源</span>
+        <span class="relative block">
+          <Search class="pointer-events-none absolute left-3 top-3 size-4 text-ink-faint" />
+          <input v-model="query" class="input pl-9" type="search" placeholder="搜索标题或内容" @input="onSearchInput" />
+        </span>
+      </label>
+      <p class="mt-2 text-xs text-ink-faint">搜索与筛选都走服务端，不受已加载条数限制{{ useMock ? ' · 演示资源与本机保存会明确标记' : ' · 资源按当前账户隔离' }}</p>
     </section>
 
-    <AdminDrawer :open="selected !== null" :title="selected?.title ?? '资源详情'" :desc="selected ? kindMeta[selected.kind].label : undefined" @close="selected = null">
-      <div v-if="selected" class="space-y-5">
-        <Skeleton v-if="detailLoading" :lines="4" /><p v-else-if="detailError" class="text-xs leading-6 text-danger" role="alert">{{ detailError }} <button class="underline" @click="openResource(selected)">重试</button></p>
-        <div><p class="text-xs text-ink-faint">内容摘要</p><p class="mt-2 whitespace-pre-wrap break-words text-sm leading-7 text-ink-soft">{{ selected.summary }}</p></div>
-        <div v-if="selected.pages?.length"><p class="text-xs font-medium text-ink">课件页目</p><ol class="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-xl bg-paper p-3"><li v-for="page in selected.pages" :key="page.number" class="text-xs leading-6 text-ink-soft">{{ page.number }}. {{ page.title }}</li></ol></div>
-        <pre v-if="selectedPayloadText" class="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-paper p-3 font-body text-xs leading-6 text-ink-soft">{{ selectedPayloadText }}</pre>
-        <dl class="grid grid-cols-2 gap-3 border-y border-line py-4 text-xs"><div><dt class="text-ink-faint">创建时间</dt><dd class="mt-1 text-ink">{{ formatDate(selected.createdAt) }}</dd></div><div><dt class="text-ink-faint">资源类型</dt><dd class="mt-1 text-ink">{{ kindMeta[selected.kind].label }}</dd></div></dl>
-        <RouterLink :to="selected.href" class="btn-brand flex min-h-11 w-full">打开并继续</RouterLink>
-        <button v-if="selected.downloadable" type="button" class="btn-ghost min-h-11 w-full" @click="downloadSelected"><Download class="size-4" />下载{{ selected.kind === 'function_plot' ? ' SVG' : '文件' }}</button>
-        <form v-if="selected.deletable" class="border-t border-line pt-4" @submit.prevent="saveRename"><label for="resource-rename" class="label">重命名</label><div class="flex gap-2"><input id="resource-rename" v-model="renameTitle" class="input min-w-0" maxlength="80" required /><button type="submit" class="btn-soft shrink-0" :disabled="actionBusy || !renameTitle.trim()"><Pencil class="size-4" />保存</button></div></form>
-        <p v-if="actionError" class="text-xs leading-6 text-danger" role="alert">{{ actionError }}</p>
-        <button v-if="selected.deletable" type="button" class="btn-ghost min-h-11 w-full text-danger" :disabled="actionBusy" @click="removeSelected"><Trash2 class="size-4" />{{ deleteArmed ? '再次点击，确认删除' : '删除资源' }}</button>
-        <p class="text-xs leading-6 text-ink-faint">不可信 HTML 与 SVG 不会在此管理页直接渲染；课件请进入隔离阅读器查看。</p>
+    <p v-if="notice" class="mb-3 text-xs text-success" role="status">{{ notice }}</p>
+    <p v-if="loadNotice" class="mb-3 text-xs leading-6 text-danger" role="alert">{{ loadNotice }}</p>
+
+    <section class="card mb-4 min-w-0 p-4 sm:p-5" aria-labelledby="resource-list-title">
+      <div class="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 id="resource-list-title" class="font-display text-xl font-medium text-ink">新版资源 · {{ activeView.label }}</h2>
+            <StatusChip label="新版" tone="brand" />
+          </div>
+          <p class="mt-1 text-xs text-ink-faint">保存在资源库里的内容，可直接改</p>
+        </div>
+      </div>
+      <Skeleton v-if="loading" class="mt-4" :lines="4" />
+      <ErrorState v-else-if="loadError && !resources.length" class="mt-4" :desc="loadError" @retry="load()" />
+      <EmptyState
+        v-else-if="!visible.length"
+        class="mt-4"
+        :icon="FolderOpen"
+        :title="resources.length ? '这个用途下没有匹配的资源' : `「${activeView.label}」还没有新版资源`"
+        :desc="resources.length ? '试试清空搜索。' : activeView.hint"
+      />
+      <ul v-else class="divide-y divide-line">
+        <li v-for="resource in visible" :key="resource.id" class="flex min-w-0 items-center gap-3 py-4">
+          <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-ink/[0.05] text-ink-soft"><component :is="kindMeta[resource.kind].icon" class="size-5" /></span>
+          <button type="button" class="min-w-0 flex-1 text-left" @click="openResource(resource)">
+            <span class="flex flex-wrap items-center gap-2">
+              <span class="break-words text-sm font-medium text-ink">{{ resource.title }}</span>
+              <StatusChip v-if="practiceChip(resource)" :label="practiceChip(resource) ?? ''" tone="neutral" />
+              <StatusChip v-if="resource.localOnly" label="本机演示" tone="neutral" />
+              <StatusChip v-else-if="resource.id.startsWith('demo-')" label="演示" tone="neutral" />
+            </span>
+            <span class="mt-1 line-clamp-2 text-xs leading-5 text-ink-soft">{{ resource.summary }}</span>
+            <span class="mt-1 block text-2xs text-ink-faint">{{ kindMeta[resource.kind].label }} · 更新于 {{ formatDate(resource.updatedAt) }}<template v-if="resource.sizeBytes"> · {{ formatBytes(resource.sizeBytes) }}</template></span>
+          </button>
+          <button type="button" class="btn-ghost min-h-10 shrink-0 px-3" @click="openResource(resource)">管理</button>
+        </li>
+      </ul>
+      <div v-if="hasMore" class="mt-4 text-center">
+        <button type="button" class="btn-ghost min-h-11" :disabled="loadingMore" @click="load(true)">{{ loadingMore ? '加载中…' : '加载更多' }}</button>
+      </div>
+    </section>
+
+    <section v-if="activeView.legacy?.length" class="card mb-4 min-w-0 p-4 sm:p-5" aria-labelledby="legacy-list-title">
+      <div class="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 id="legacy-list-title" class="font-display text-xl font-medium text-ink">旧版档案 · {{ legacyTitleText }}</h2>
+            <StatusChip label="旧版" tone="warn" />
+          </div>
+          <p class="mt-1 text-xs text-ink-faint">存在早期「我的练习」数据里，改动自动保存，仍可删除</p>
+        </div>
+      </div>
+      <LegacyStatus class="mt-4" />
+      <p v-if="!meState.loaded && meState.loading" class="mt-4 text-xs text-ink-faint" role="status">正在读取旧版档案…</p>
+      <p v-else-if="!legacy.length" class="mt-4 text-xs text-ink-faint">这一类还没有旧版记录。</p>
+      <ul v-else class="divide-y divide-line">
+        <li v-for="row in legacy" :key="row.kind + ':' + row.id" class="flex min-w-0 items-center gap-3 py-4">
+          <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-ink/[0.05] text-ink-soft"><component :is="legacyIcons[row.kind]" class="size-5" /></span>
+          <button type="button" class="min-w-0 flex-1 text-left" @click="openLegacy(row)">
+            <span class="flex flex-wrap items-center gap-2">
+              <span class="break-words text-sm font-medium text-ink">{{ row.title }}</span>
+              <StatusChip :label="legacyKindLabels[row.kind]" tone="neutral" />
+            </span>
+            <span class="mt-1 line-clamp-2 text-xs leading-5 text-ink-soft">{{ row.summary }}</span>
+            <span class="mt-1 block text-2xs text-ink-faint">{{ row.note }}<template v-if="row.at"> · {{ fmtLegacyTime(row.at) }}</template></span>
+          </button>
+          <button type="button" class="btn-ghost min-h-10 shrink-0 px-3" @click="openLegacy(row)">管理</button>
+        </li>
+      </ul>
+    </section>
+
+    <section v-if="activeView.mine" class="mt-6 min-w-0" aria-labelledby="mine-panel-title">
+      <h2 id="mine-panel-title" class="sr-only">旧版练习档案</h2>
+      <LegacyStatus v-if="!activeView.legacy?.length" class="mb-4" />
+      <WenshuMine embedded :purpose="activeView.mine" />
+    </section>
+
+    <AdminDrawer :open="drawerOpen" :title="drawerTitle" :desc="drawerDesc" @close="closeDrawer">
+      <div v-if="selectedLegacy" class="min-w-0">
+        <LegacyRecordEditor :key="selectedLegacy.kind + ':' + selectedLegacy.id" :kind="selectedLegacy.kind" :id="selectedLegacy.id" @deleted="onLegacyDeleted" />
+      </div>
+      <div v-else-if="selected" class="space-y-5">
+        <Skeleton v-if="detailLoading" :lines="4" />
+        <template v-else-if="detailError">
+          <p class="text-xs leading-6 text-danger" role="alert">{{ detailError }}</p>
+          <p class="text-xs leading-6 text-ink-faint">这条资料的详情没读到，为避免误改，修改和删除先停用。</p>
+          <button type="button" class="btn-ghost min-h-11 w-full" @click="loadDetail(selected.id)">重新读取</button>
+        </template>
+        <template v-else>
+          <PracticeItemPanel
+            v-if="selected.kind === 'writing_practice' && !staticItem"
+            :key="selected.id"
+            :item="selected"
+            @updated="onUpdated"
+            @deleted="onDeleted"
+          />
+          <MaterialItemPanel
+            v-else-if="selected.kind === 'writing_material' && !staticItem"
+            :key="selected.id"
+            :item="selected"
+            @updated="onUpdated"
+            @deleted="onDeleted"
+          />
+          <div v-else class="space-y-5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="chip border border-line text-ink-soft">{{ kindMeta[selected.kind].label }}</span>
+              <span v-if="selected.updatedAt" class="ml-auto text-2xs text-ink-faint">更新于 {{ formatClock(selected.updatedAt) }}</span>
+            </div>
+            <div>
+              <p class="text-xs text-ink-faint">内容摘要</p>
+              <p class="mt-2 whitespace-pre-wrap break-words text-sm leading-7 text-ink-soft">{{ selected.summary }}</p>
+            </div>
+            <div v-if="selected.pages?.length">
+              <p class="text-xs font-medium text-ink">课件页目</p>
+              <ol class="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-xl bg-paper p-3">
+                <li v-for="page in selected.pages" :key="page.number" class="text-xs leading-6 text-ink-soft">{{ page.number }}. {{ page.title }}</li>
+              </ol>
+            </div>
+            <pre v-if="selectedPayloadText" class="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-paper p-3 font-body text-xs leading-6 text-ink-soft">{{ selectedPayloadText }}</pre>
+            <dl class="grid grid-cols-2 gap-3 border-y border-line py-4 text-xs">
+              <div><dt class="text-ink-faint">创建时间</dt><dd class="mt-1 text-ink">{{ formatDate(selected.createdAt) }}</dd></div>
+              <div><dt class="text-ink-faint">资源类型</dt><dd class="mt-1 text-ink">{{ kindMeta[selected.kind].label }}</dd></div>
+            </dl>
+            <RouterLink v-if="selected.href" :to="selected.href" class="btn-brand flex min-h-11 w-full"><ExternalLink class="size-4" />打开并继续</RouterLink>
+            <button v-if="selected.downloadable" type="button" class="btn-ghost min-h-11 w-full" @click="downloadSelected"><Download class="size-4" />下载{{ selected.kind === 'function_plot' ? ' SVG' : '文件' }}</button>
+            <form v-if="canRename" class="border-t border-line pt-4" @submit.prevent="saveRename">
+              <label for="resource-rename" class="label">重命名</label>
+              <div class="flex gap-2">
+                <input id="resource-rename" v-model="renameTitle" class="input min-w-0" maxlength="80" required :disabled="actionBusy" />
+                <button type="submit" class="btn-soft shrink-0" :disabled="actionBusy || !renameTitle.trim()"><Pencil class="size-4" />保存</button>
+              </div>
+            </form>
+            <p v-else-if="!selected.renamable && detailReady" class="border-t border-line pt-4 text-xs leading-6 text-ink-faint">这类资源不支持改标题。</p>
+            <p v-if="actionError" class="text-xs leading-6 text-danger" role="alert">{{ actionError }}</p>
+            <button v-if="selected.deletable" type="button" class="btn-ghost min-h-11 w-full text-danger" :disabled="actionBusy" @click="removeSelected"><Trash2 class="size-4" />{{ deleteArmed ? '再次点击，确认删除' : '删除资源' }}</button>
+            <p class="text-xs leading-6 text-ink-faint">不可信 HTML 与 SVG 不会在此管理页直接渲染；课件请进入隔离阅读器查看。</p>
+          </div>
+        </template>
       </div>
     </AdminDrawer>
   </div>

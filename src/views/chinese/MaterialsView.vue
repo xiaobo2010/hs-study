@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { Pencil, Plus, Sparkles, Trash2, Wand2, X } from 'lucide-vue-next'
 import { ApiError } from '@/api/client'
 import { useMock } from '@/lib/mode'
@@ -14,6 +15,12 @@ import {
 } from '@/api/chinese'
 import OcrInput from '@/components/OcrInput.vue'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
+import SubjectEntryCards from './SubjectEntryCards.vue'
+import WenshuCardsBook from './WenshuCardsBook.vue'
+import WenshuDirectory from './WenshuDirectory.vue'
+import { useWenshuLibrary } from './wenshuApi'
+import { useWenshuMe } from './wenshuStore'
+import { sameSession, sessionKey } from '@/views/library/sessionIdentity'
 
 import { materialKinds as KIND_OPTIONS, splitMaterialTags } from './materialForm'
 import { appendRecognizedText, useWritingLeaveGuard } from './writingDraft'
@@ -23,6 +30,35 @@ const KIND_LABELS: Record<string, string> = Object.fromEntries(
 )
 
 const PAGE_SIZE = 20
+
+const route = useRoute()
+const router = useRouter()
+const { state: lib, ensure } = useWenshuLibrary()
+const { me, ensure: ensureMe } = useWenshuMe()
+
+const shelf = ref<'public' | 'mine'>(route.query.tab === 'mine' ? 'mine' : 'public')
+
+const deepScope = computed<'public' | 'mine' | null>(() => {
+  const id = route.query.card
+  if (typeof id !== 'string' || !id) return null
+  if ((me.myCards ?? []).some((c) => c.id === id)) return 'mine'
+  if ((lib.data?.cards ?? []).some((c) => c.id === id)) return 'public'
+  return null
+})
+
+watch(deepScope, (scope) => {
+  if (scope) shelf.value = scope
+}, { immediate: true })
+
+function pickShelf(next: 'public' | 'mine'): void {
+  shelf.value = next
+  const query: Record<string, string> = {}
+  for (const [k, v] of Object.entries(route.query)) {
+    if (typeof v === 'string' && k !== 'tab') query[k] = v
+  }
+  if (next === 'mine') query.tab = 'mine'
+  void router.replace({ path: '/chinese/materials', query })
+}
 
 const kindFilter = ref('all')
 const themeFilter = ref('')
@@ -49,6 +85,44 @@ const genResult = ref<MaterialGenerateResult | null>(null)
 
 const verifyLoadingId = ref<number | null>(null)
 const verifyError = ref('')
+
+const identity = computed(() => sessionKey())
+
+let alive = true
+let listSeq = 0
+let editSeq = 0
+let genSeq = 0
+let verifySeq = 0
+let delSeq = 0
+
+onUnmounted(() => {
+  alive = false
+  listSeq++
+  editSeq++
+  genSeq++
+  verifySeq++
+  delSeq++
+})
+
+watch(identity, (next, prev) => {
+  if (prev === 'anonymous' && next !== 'anonymous' && sameSession('anonymous')) return
+  listSeq++
+  editSeq++
+  genSeq++
+  verifySeq++
+  delSeq++
+  listLoading.value = false
+  editSaving.value = false
+  genLoading.value = false
+  verifyLoadingId.value = null
+  materials.value = []
+  cursor.value = undefined
+  hasMore.value = false
+  editingId.value = null
+  editError.value = ''
+  genResult.value = null
+  void loadPage(true)
+})
 
 interface MaterialForm {
   kind: string
@@ -85,6 +159,8 @@ const unverifiedCount = computed(
 )
 
 async function loadPage(reset: boolean) {
+  const seq = ++listSeq
+  const idKey = sessionKey()
   if (reset) {
     materials.value = []
     cursor.value = undefined
@@ -99,13 +175,15 @@ async function loadPage(reset: boolean) {
       cursor: cursor.value,
       limit: PAGE_SIZE,
     })
+    if (!alive || seq !== listSeq || !sameSession(idKey)) return
     materials.value = reset ? items : [...materials.value, ...items]
     hasMore.value = items.length === PAGE_SIZE
     cursor.value = items.length > 0 ? String(items[items.length - 1].id) : undefined
   } catch (err) {
+    if (!alive || seq !== listSeq || !sameSession(idKey)) return
     listError.value = errorText(err)
   } finally {
-    listLoading.value = false
+    if (seq === listSeq) listLoading.value = false
   }
 }
 
@@ -114,6 +192,8 @@ function applyFilter() {
 }
 
 onMounted(() => {
+  void ensure()
+  void ensureMe()
   void loadPage(true)
 })
 
@@ -135,15 +215,18 @@ function startEdit(material: WritingMaterial) {
 }
 
 async function submitEdit() {
-  if (editingId.value === null) return
+  const targetId = editingId.value
+  if (targetId === null) return
   if (!editForm.value.title.trim() || !editForm.value.content.trim()) {
     editError.value = '标题与正文必填'
     return
   }
+  const seq = ++editSeq
+  const idKey = sessionKey()
   editSaving.value = true
   editError.value = ''
   try {
-    const updated = await updateWritingMaterial(editingId.value, {
+    const updated = await updateWritingMaterial(targetId, {
       title: editForm.value.title.trim(),
       content: editForm.value.content.trim(),
       themes: splitMaterialTags(editForm.value.themes),
@@ -151,13 +234,15 @@ async function submitEdit() {
       source: editForm.value.source.trim() || null,
       note: editForm.value.note.trim() || null,
     })
-    const idx = materials.value.findIndex((m) => m.id === editingId.value)
+    if (!alive || seq !== editSeq || !sameSession(idKey)) return
+    const idx = materials.value.findIndex((m) => m.id === targetId)
     if (idx >= 0) materials.value[idx] = updated
-    editingId.value = null
+    if (editingId.value === targetId) editingId.value = null
   } catch (err) {
+    if (!alive || seq !== editSeq || !sameSession(idKey)) return
     editError.value = errorText(err)
   } finally {
-    editSaving.value = false
+    if (seq === editSeq) editSaving.value = false
   }
 }
 
@@ -173,10 +258,14 @@ function appendEditOcr(text: string) {
 
 async function removeMaterial(material: WritingMaterial) {
   if (!window.confirm(`删除素材「${material.title}」？此操作不可恢复。`)) return
+  const seq = ++delSeq
+  const idKey = sessionKey()
   try {
     await deleteWritingMaterial(material.id)
+    if (!alive || seq !== delSeq || !sameSession(idKey)) return
     await loadPage(true)
   } catch (err) {
+    if (!alive || seq !== delSeq || !sameSession(idKey)) return
     listError.value = errorText(err)
   }
 }
@@ -186,17 +275,22 @@ async function runGenerate() {
     genError.value = '请先填写主题'
     return
   }
+  const seq = ++genSeq
+  const idKey = sessionKey()
   genLoading.value = true
   genError.value = ''
   try {
-    genResult.value = await generateWritingMaterial({
+    const result = await generateWritingMaterial({
       theme: genTheme.value.trim(),
       angle: genAngle.value.trim() || undefined,
     })
+    if (!alive || seq !== genSeq || !sameSession(idKey)) return
+    genResult.value = result
   } catch (err) {
+    if (!alive || seq !== genSeq || !sameSession(idKey)) return
     genError.value = errorText(err)
   } finally {
-    genLoading.value = false
+    if (seq === genSeq) genLoading.value = false
   }
 }
 
@@ -207,244 +301,290 @@ async function closeGenerated() {
 
 async function discardGenerated() {
   if (!genResult.value) return
+  const seq = ++genSeq
+  const idKey = sessionKey()
   try {
     await deleteWritingMaterial(genResult.value.materialId)
   } catch (err) {
+    if (!alive || seq !== genSeq || !sameSession(idKey)) return
     genError.value = errorText(err)
     return
   }
+  if (!alive || seq !== genSeq || !sameSession(idKey)) return
   await closeGenerated()
 }
 
 async function verifyMaterial(material: WritingMaterial) {
+  const seq = ++verifySeq
+  const idKey = sessionKey()
   verifyLoadingId.value = material.id
   verifyError.value = ''
   try {
     const result = await verifyWritingMaterial(material.id)
+    if (!alive || seq !== verifySeq || !sameSession(idKey)) return
     const target = materials.value.find((m) => m.id === material.id)
     if (target) {
       target.verification = result.verification
       target.note = result.note ?? target.note
     }
   } catch (err) {
+    if (!alive || seq !== verifySeq || !sameSession(idKey)) return
     verifyError.value = errorText(err)
   } finally {
-    verifyLoadingId.value = null
+    if (seq === verifySeq) verifyLoadingId.value = null
   }
 }
 </script>
 
 <template>
-  <div>
-    <StudyWorkspaceHeader
-      class="mb-5"
-      eyebrow="语文 · 素材库"
-      title="写作素材库"
-      :description="useMock
-        ? '一座可生长的素材库：录入你的写作积累，AI 帮你按主题生成新素材。'
-        : '一座可生长的素材库：录入你的写作积累，AI 帮你按主题生成新素材，未核实的 AI 内容绝不伪装成事实。'"
-      subject="chinese"
-    />
+  <div class="min-w-0">
+    <div class="lg:flex lg:items-start lg:gap-8">
+      <WenshuDirectory current="materials" class="mb-5 lg:mb-0 lg:w-60 lg:shrink-0" />
 
-    <div class="card p-5 md:p-6">
-      <h2 class="font-display text-xl font-medium text-ink">AI 生成素材</h2>
-      <p class="mt-1 text-xs leading-5 text-ink-faint">
-        按主题生成一条可直接引用的素材。生成结果会自动保存，并标记「AI 生成 · 未核实」；引用前请自行查证来源。
-      </p>
-      <div class="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
-        <div>
-          <label class="label">主题</label>
-          <input v-model="genTheme" class="input" placeholder="如：边界 / 创新 / 挫折" @keydown.enter="runGenerate" />
-        </div>
-        <div>
-          <label class="label">切入角度（可选）</label>
-          <input v-model="genAngle" class="input" placeholder="如：心理边界" @keydown.enter="runGenerate" />
-        </div>
-        <div class="flex items-end">
-          <button class="btn-ink w-full sm:w-auto" :disabled="genLoading" @click="runGenerate">
-            <Wand2 class="h-4 w-4" />{{ genLoading ? '生成中…' : '生成素材' }}
-          </button>
-        </div>
-      </div>
-      <p v-if="genLoading" class="mt-3 text-[15px] leading-7 text-ink-faint">
-        AI 正在生成素材，通常需要十几秒，请稍候…
-      </p>
-      <p v-if="genError" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger">
-        生成失败：{{ genError }}
-      </p>
+      <div class="min-w-0 flex-1">
+        <StudyWorkspaceHeader
+          class="mb-5"
+          eyebrow="语文 · 素材库"
+          title="作文素材库"
+          :description="useMock
+            ? '公开素材库收录书库里的人物事例、名言与现象；个人素材库存你自己的积累、AI 生成素材与历史素材卡。'
+            : '公开素材库收录书库里的人物事例、名言与现象；个人素材库存你自己的积累、AI 生成素材与历史素材卡。AI 生成内容会标注未核实，引用前请自行查证。'"
+          subject="chinese"
+        />
 
-      <div v-if="genResult" class="mt-4 rounded-xl border border-warn/25 bg-warn/[0.03] p-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="chip bg-warn/10 text-warn">AI 生成</span>
-          <span class="chip bg-danger/10 text-danger">未核实</span>
-          <span class="chip border border-line text-ink-faint">{{ KIND_LABELS[genResult.material.kind] ?? genResult.material.kind }}</span>
-          <span class="text-xs text-ink-faint">已自动保存至素材库（#{{ genResult.materialId }}）</span>
+        <div class="mb-4 flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            class="chip border"
+            :class="shelf === 'public' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+            :aria-pressed="shelf === 'public'"
+            @click="pickShelf('public')"
+          >公开素材库</button>
+          <button
+            type="button"
+            class="chip border"
+            :class="shelf === 'mine' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+            :aria-pressed="shelf === 'mine'"
+            @click="pickShelf('mine')"
+          >个人素材库</button>
+          <span class="ml-auto self-center text-xs text-ink-faint">公开素材随取随用；个人素材可录入、生成、修改与删除</span>
         </div>
-        <p class="mt-3 font-display text-[17px] font-medium text-ink">{{ genResult.material.title }}</p>
-        <p class="mt-1.5 text-[15px] leading-7 text-ink-soft">{{ genResult.material.content }}</p>
-        <p v-if="genResult.material.source" class="mt-2 text-xs leading-6 text-ink-faint">
-          标注来源：{{ genResult.material.source }}
-        </p>
-        <p v-else class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前务必自行查证。</p>
-        <p class="mt-2 text-xs leading-6 text-warn">
-          该素材尚未经过核实，不得直接当作事实引用；请在列表中点击「AI 核实」或人工查证后再用。
-        </p>
-        <div class="mt-3 flex gap-2">
-          <button class="btn-ghost" @click="closeGenerated">保留并查看素材库</button>
-          <button class="btn-ghost text-danger" @click="discardGenerated">
-            <Trash2 class="h-4 w-4" />不合适，删除
-          </button>
-        </div>
-      </div>
-    </div>
 
-    <div class="mt-5 card p-5 md:p-6">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 class="font-display text-xl font-medium text-ink">我的素材</h2>
-        <RouterLink to="/chinese/materials/new" class="btn-ink">
-          <Plus class="h-4 w-4" aria-hidden="true" /> 录入素材
-        </RouterLink>
-      </div>
-      <p v-if="unverifiedCount" class="mt-1 text-xs text-warn">
-        {{ unverifiedCount }} 条素材未核实，引用前请先查证或使用「AI 核实」。
-      </p>
+        <WenshuCardsBook v-if="shelf === 'public'" embedded scope="public" @saved-personal="loadPage(true)" />
 
-      <div class="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">
-        <div>
-          <label class="label">类型</label>
-          <div class="flex flex-wrap gap-1.5">
-            <button
-              class="chip border"
-              :class="kindFilter === 'all' ? 'border-chinese/40 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-faint'"
-              @click="kindFilter = 'all'; applyFilter()"
-            >全部</button>
-            <button
-              v-for="k in KIND_OPTIONS"
-              :key="k.key"
-              class="chip border"
-              :class="kindFilter === k.key ? 'border-chinese/40 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-faint'"
-              @click="kindFilter = k.key; applyFilter()"
-            >{{ k.label }}</button>
-          </div>
-        </div>
-        <div class="min-w-0 flex-1 basis-48">
-          <label class="label">主题</label>
-          <input
-            v-model="themeFilter"
-            class="input"
-            placeholder="按主题筛选，如：边界"
-            @keydown.enter="applyFilter"
-          />
-        </div>
-        <button class="btn-ghost h-9" @click="applyFilter"><Sparkles class="h-3.5 w-3.5" />筛选</button>
-      </div>
-
-      <p v-if="listError" class="mt-4 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger">
-        素材加载失败：{{ listError }}
-      </p>
-      <p v-if="verifyError" class="mt-4 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger">
-        AI 核实失败：{{ verifyError }}
-      </p>
-
-      <div v-if="listLoading && !materials.length" class="mt-6 text-center text-sm text-ink-faint">正在加载素材…</div>
-      <div v-else-if="!materials.length" class="mt-6 text-center text-[15px] text-ink-faint">
-        还没有素材，试试上方「AI 生成素材」或「录入素材」。
-      </div>
-
-      <div v-else class="mt-4 space-y-3">
-        <div
-          v-for="m in materials"
-          :key="m.id"
-          class="rounded-xl border border-line p-4"
-        >
-          <template v-if="editingId === m.id">
-            <fieldset :disabled="editSaving" class="min-w-0">
-              <div class="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label class="label">类型（不可改）</label>
-                  <input class="input" :value="KIND_LABELS[m.kind] ?? m.kind" disabled />
-                </div>
-                <div>
-                  <label class="label">标题</label>
-                  <input v-model="editForm.title" class="input" />
-                </div>
+        <template v-else>
+          <div class="card p-5 md:p-6">
+            <h2 class="font-display text-xl font-medium text-ink">AI 生成素材</h2>
+            <p class="mt-1 text-xs leading-5 text-ink-faint">
+              按主题生成一条可直接引用的素材。生成结果会自动保存到下方「我的素材」，并标记「AI 生成 · 未核实」；引用前请自行查证来源。
+            </p>
+            <div class="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+              <div>
+                <label class="label">主题</label>
+                <input v-model="genTheme" class="input" placeholder="如：边界 / 创新 / 挫折" @keydown.enter="runGenerate" />
               </div>
-              <div class="mt-3">
-                <label class="label">正文</label>
-                <textarea v-model="editForm.content" rows="3" class="input" />
+              <div>
+                <label class="label">切入角度（可选）</label>
+                <input v-model="genAngle" class="input" placeholder="如：心理边界" @keydown.enter="runGenerate" />
               </div>
-              <div class="mt-3">
-                <OcrInput :key="editingId ?? 'none'" :disabled="editSaving" @recognized="appendEditOcr" />
-                <p class="mt-2 text-xs leading-5 text-ink-faint">识别文字会追加到正文末尾，保存前可以校对。</p>
-              </div>
-              <div class="mt-3 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label class="label">适用主题（逗号分隔）</label>
-                  <input v-model="editForm.themes" class="input" />
-                </div>
-                <div>
-                  <label class="label">适用角度（逗号分隔）</label>
-                  <input v-model="editForm.angles" class="input" />
-                </div>
-              </div>
-              <div class="mt-3 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label class="label">来源</label>
-                  <input v-model="editForm.source" class="input" />
-                </div>
-                <div>
-                  <label class="label">备注</label>
-                  <input v-model="editForm.note" class="input" />
-                </div>
-              </div>
-              <div class="mt-3 flex items-center gap-3">
-                <button class="btn-ink" :disabled="editSaving" @click="submitEdit">
-                  {{ editSaving ? '保存中…' : '保存修改' }}
+              <div class="flex items-end">
+                <button class="btn-ink w-full sm:w-auto" :disabled="genLoading" @click="runGenerate">
+                  <Wand2 class="h-4 w-4" />{{ genLoading ? '生成中…' : '生成素材' }}
                 </button>
-                <button class="btn-ghost" @click="cancelEdit"><X class="h-4 w-4" />取消</button>
-                <p v-if="editError" class="text-sm text-danger">{{ editError }}</p>
               </div>
-            </fieldset>
-          </template>
+            </div>
+            <p v-if="genLoading" class="mt-3 text-[15px] leading-7 text-ink-faint">
+              AI 正在生成素材，通常需要十几秒，请稍候…
+            </p>
+            <p v-if="genError" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger">
+              生成失败：{{ genError }}
+            </p>
 
-          <template v-else>
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="chip border border-chinese/25 text-chinese">{{ KIND_LABELS[m.kind] ?? m.kind }}</span>
-              <span class="chip" :class="originBadge[m.origin]?.cls ?? 'bg-ink/[0.06] text-ink-soft'">
-                {{ originBadge[m.origin]?.label ?? m.origin }}
-              </span>
-              <span class="chip" :class="verificationBadge[m.verification]?.cls ?? 'bg-ink/[0.06] text-ink-soft'">
-                {{ verificationBadge[m.verification]?.label ?? m.verification }}
-              </span>
+            <div v-if="genResult" class="mt-4 rounded-xl border border-warn/25 bg-warn/[0.03] p-4">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="chip bg-warn/10 text-warn">AI 生成</span>
+                <span class="chip bg-danger/10 text-danger">未核实</span>
+                <span class="chip border border-line text-ink-faint">{{ KIND_LABELS[genResult.material.kind] ?? genResult.material.kind }}</span>
+                <span class="text-xs text-ink-faint">已自动保存至个人素材库（#{{ genResult.materialId }}）</span>
+              </div>
+              <p class="mt-3 font-display text-[17px] font-medium text-ink">{{ genResult.material.title }}</p>
+              <p class="mt-1.5 text-[15px] leading-7 text-ink-soft">{{ genResult.material.content }}</p>
+              <p v-if="genResult.material.source" class="mt-2 text-xs leading-6 text-ink-faint">
+                标注来源：{{ genResult.material.source }}
+              </p>
+              <p v-else class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前务必自行查证。</p>
+              <p class="mt-2 text-xs leading-6 text-warn">
+                该素材尚未经过核实，不得直接当作事实引用；请在列表中点击「AI 核实」或人工查证后再用。
+              </p>
+              <div class="mt-3 flex gap-2">
+                <button class="btn-ghost" @click="closeGenerated">保留并查看我的素材</button>
+                <button class="btn-ghost text-danger" @click="discardGenerated">
+                  <Trash2 class="h-4 w-4" />不合适，删除
+                </button>
+              </div>
             </div>
-            <p class="mt-2.5 font-display text-[17px] font-medium text-ink">{{ m.title }}</p>
-            <p class="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-soft">{{ m.content }}</p>
-            <p v-if="m.source" class="mt-2 text-xs leading-6 text-ink-faint">来源：{{ m.source }}</p>
-            <p v-else-if="m.origin === 'ai'" class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前务必自行查证。</p>
-            <p v-if="m.note" class="mt-1.5 text-xs leading-6 text-ink-faint">备注：{{ m.note }}</p>
-            <div class="mt-3 flex flex-wrap items-center gap-2">
-              <span v-for="t in m.themes" :key="t" class="chip border border-line text-ink-faint">{{ t }}</span>
-              <span v-for="a in m.angles" :key="a" class="chip border border-chinese/20 bg-chinese/[0.04] text-chinese">{{ a }}</span>
-            </div>
-            <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-              <button v-if="m.verification !== 'verified'" class="btn-ghost h-8 text-chinese" :disabled="verifyLoadingId === m.id" @click="verifyMaterial(m)">
-                <Sparkles class="h-3.5 w-3.5" />{{ verifyLoadingId === m.id ? '核实中…' : 'AI 核实' }}
-              </button>
-              <button class="btn-ghost h-8" @click="startEdit(m)">
-                <Pencil class="h-3.5 w-3.5" />编辑
-              </button>
-              <button class="btn-ghost h-8 text-danger" @click="removeMaterial(m)">
-                <Trash2 class="h-3.5 w-3.5" />删除
-              </button>
-            </div>
-          </template>
-        </div>
+          </div>
 
-        <div v-if="listLoading && materials.length" class="py-2 text-center text-sm text-ink-faint">正在加载…</div>
-        <div v-if="hasMore && !listLoading" class="pt-1 text-center">
-          <button class="btn-ghost" @click="loadPage(false)">加载更多</button>
-        </div>
+          <div class="mt-5 card p-5 md:p-6">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h2 class="font-display text-xl font-medium text-ink">我的素材</h2>
+              <RouterLink to="/chinese/materials/new" class="btn-ink">
+                <Plus class="h-4 w-4" aria-hidden="true" /> 录入素材
+              </RouterLink>
+            </div>
+            <p v-if="unverifiedCount" class="mt-1 text-xs text-warn">
+              {{ unverifiedCount }} 条素材未核实，引用前请先查证或使用「AI 核实」。
+            </p>
+
+            <div class="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">
+              <div>
+                <label class="label">类型</label>
+                <div class="flex flex-wrap gap-1.5">
+                  <button
+                    class="chip border"
+                    :class="kindFilter === 'all' ? 'border-chinese/40 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-faint'"
+                    @click="kindFilter = 'all'; applyFilter()"
+                  >全部</button>
+                  <button
+                    v-for="k in KIND_OPTIONS"
+                    :key="k.key"
+                    class="chip border"
+                    :class="kindFilter === k.key ? 'border-chinese/40 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-faint'"
+                    @click="kindFilter = k.key; applyFilter()"
+                  >{{ k.label }}</button>
+                </div>
+              </div>
+              <div class="min-w-0 flex-1 basis-48">
+                <label class="label">主题</label>
+                <input
+                  v-model="themeFilter"
+                  class="input"
+                  placeholder="按主题筛选，如：边界"
+                  @keydown.enter="applyFilter"
+                />
+              </div>
+              <button class="btn-ghost h-9" @click="applyFilter"><Sparkles class="h-3.5 w-3.5" />筛选</button>
+            </div>
+
+            <p v-if="listError" class="mt-4 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger">
+              素材加载失败：{{ listError }}
+            </p>
+            <p v-if="verifyError" class="mt-4 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger">
+              AI 核实失败：{{ verifyError }}
+            </p>
+
+            <div v-if="listLoading && !materials.length" class="mt-6 text-center text-sm text-ink-faint">正在加载素材…</div>
+            <div v-else-if="!materials.length && !listError" class="mt-6 text-center text-[15px] text-ink-faint">
+              还没有素材，试试上方「AI 生成素材」或「录入素材」。
+            </div>
+
+            <div v-else class="mt-4 space-y-3">
+              <div
+                v-for="m in materials"
+                :key="m.id"
+                class="rounded-xl border border-line p-4"
+              >
+                <template v-if="editingId === m.id">
+                  <fieldset :disabled="editSaving" class="min-w-0">
+                    <div class="grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label class="label">类型（不可改）</label>
+                        <input class="input" :value="KIND_LABELS[m.kind] ?? m.kind" disabled />
+                      </div>
+                      <div>
+                        <label class="label">标题</label>
+                        <input v-model="editForm.title" class="input" />
+                      </div>
+                    </div>
+                    <div class="mt-3">
+                      <label class="label">正文</label>
+                      <textarea v-model="editForm.content" rows="3" class="input" />
+                    </div>
+                    <div class="mt-3">
+                      <OcrInput :key="editingId ?? 'none'" :disabled="editSaving" @recognized="appendEditOcr" />
+                      <p class="mt-2 text-xs leading-5 text-ink-faint">识别文字会追加到正文末尾，保存前可以校对。</p>
+                    </div>
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label class="label">适用主题（逗号分隔）</label>
+                        <input v-model="editForm.themes" class="input" />
+                      </div>
+                      <div>
+                        <label class="label">适用角度（逗号分隔）</label>
+                        <input v-model="editForm.angles" class="input" />
+                      </div>
+                    </div>
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                      <div>
+                        <label class="label">来源</label>
+                        <input v-model="editForm.source" class="input" />
+                      </div>
+                      <div>
+                        <label class="label">备注</label>
+                        <input v-model="editForm.note" class="input" />
+                      </div>
+                    </div>
+                    <div class="mt-3 flex items-center gap-3">
+                      <button class="btn-ink" :disabled="editSaving" @click="submitEdit">
+                        {{ editSaving ? '保存中…' : '保存修改' }}
+                      </button>
+                      <button class="btn-ghost" @click="cancelEdit"><X class="h-4 w-4" />取消</button>
+                      <p v-if="editError" class="text-sm text-danger">{{ editError }}</p>
+                    </div>
+                  </fieldset>
+                </template>
+
+                <template v-else>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="chip border border-chinese/25 text-chinese">{{ KIND_LABELS[m.kind] ?? m.kind }}</span>
+                    <span class="chip" :class="originBadge[m.origin]?.cls ?? 'bg-ink/[0.06] text-ink-soft'">
+                      {{ originBadge[m.origin]?.label ?? m.origin }}
+                    </span>
+                    <span class="chip" :class="verificationBadge[m.verification]?.cls ?? 'bg-ink/[0.06] text-ink-soft'">
+                      {{ verificationBadge[m.verification]?.label ?? m.verification }}
+                    </span>
+                  </div>
+                  <p class="mt-2.5 font-display text-[17px] font-medium text-ink">{{ m.title }}</p>
+                  <p class="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-soft">{{ m.content }}</p>
+                  <p v-if="m.source" class="mt-2 text-xs leading-6 text-ink-faint">来源：{{ m.source }}</p>
+                  <p v-else-if="m.origin === 'ai'" class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前务必自行查证。</p>
+                  <p v-if="m.note" class="mt-1.5 text-xs leading-6 text-ink-faint">备注：{{ m.note }}</p>
+                  <div class="mt-3 flex flex-wrap items-center gap-2">
+                    <span v-for="t in m.themes" :key="t" class="chip border border-line text-ink-faint">{{ t }}</span>
+                    <span v-for="a in m.angles" :key="a" class="chip border border-chinese/20 bg-chinese/[0.04] text-chinese">{{ a }}</span>
+                  </div>
+                  <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+                    <button v-if="m.verification !== 'verified'" class="btn-ghost h-8 text-chinese" :disabled="verifyLoadingId === m.id" @click="verifyMaterial(m)">
+                      <Sparkles class="h-3.5 w-3.5" />{{ verifyLoadingId === m.id ? '核实中…' : 'AI 核实' }}
+                    </button>
+                    <button class="btn-ghost h-8" @click="startEdit(m)">
+                      <Pencil class="h-3.5 w-3.5" />编辑
+                    </button>
+                    <button class="btn-ghost h-8 text-danger" @click="removeMaterial(m)">
+                      <Trash2 class="h-3.5 w-3.5" />删除
+                    </button>
+                  </div>
+                </template>
+              </div>
+
+              <div v-if="listLoading && materials.length" class="py-2 text-center text-sm text-ink-faint">正在加载…</div>
+              <div v-if="hasMore && !listLoading" class="pt-1 text-center">
+                <button class="btn-ghost" @click="loadPage(false)">加载更多</button>
+              </div>
+            </div>
+          </div>
+
+          <section class="mt-6 min-w-0" aria-label="历史素材卡">
+            <h2 class="font-display text-xl font-medium text-ink">历史素材卡</h2>
+            <p class="mt-1 text-xs leading-5 text-ink-faint">
+              旧版「素材卡」收在这里，仍可查看、配段、复制与编辑删除；新素材请用上方「录入素材」或「AI 生成」。
+            </p>
+            <WenshuCardsBook class="mt-3" embedded scope="mine" />
+          </section>
+        </template>
       </div>
     </div>
+
+    <SubjectEntryCards class="mt-10" />
   </div>
 </template>

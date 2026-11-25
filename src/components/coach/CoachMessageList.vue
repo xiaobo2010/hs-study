@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowDown, Copy, RefreshCw } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ArrowDown, BookmarkPlus, Copy, RefreshCw } from 'lucide-vue-next'
 import { ChatMessage, TypingIndicator } from 'xiaobo-ui'
-import type { CoachMessage } from '@/stores/coach'
+import { useCoachStore, type CoachMessage } from '@/stores/coach'
+import { saveWritingPractice } from '@/api/writingPractice'
+import { useAuthStore } from '@/stores/auth'
 import { formatClock, shortRequestId } from './context'
 import CoachArtifactView from './CoachArtifact.vue'
 
@@ -21,6 +23,12 @@ const scrollRef = ref<HTMLElement | null>(null)
 const atBottom = ref(true)
 const copiedId = ref<string | null>(null)
 const copyFailedId = ref<string | null>(null)
+const coach = useCoachStore()
+const auth = useAuthStore()
+const savingIds = ref<Set<string>>(new Set())
+const savedIds = ref<Set<string>>(new Set())
+const saveErrors = ref<Record<string, string>>({})
+const isChinese = computed(() => coach.conversations.find((item) => item.id === props.conversationId)?.context?.subject === 'chinese')
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 
@@ -80,6 +88,36 @@ async function copyMessage(m: CoachMessage) {
   }, 1600)
 }
 
+async function savePractice(message: CoachMessage) {
+  if (!message.content.trim() || message.status !== 'done' || !isChinese.value || savingIds.value.has(message.id) || savedIds.value.has(message.id)) return
+  const conversation = coach.conversations.find((item) => item.id === props.conversationId)
+  const conversationId = props.conversationId
+  const identity = auth.user?.id
+  const messageId = String(message.serverId ?? message.id)
+  savingIds.value = new Set([...savingIds.value, message.id])
+  delete saveErrors.value[message.id]
+  try {
+    await saveWritingPractice({
+      title: `${conversation?.context?.title || '写作教练'} · AI 示范`,
+      kind: 'ai_revision',
+      content: message.content,
+      source: conversation?.context?.source || '/coach',
+      metadata: {
+        conversationId,
+        messageId,
+        origin: 'ai',
+        subject: 'chinese',
+      },
+    }, { idempotencyKey: `practice:${conversationId}:${messageId}` })
+    if (!disposed && props.conversationId === conversationId && auth.user?.id === identity) savedIds.value = new Set([...savedIds.value, message.id])
+  } catch (cause) {
+    if (!disposed && props.conversationId === conversationId && auth.user?.id === identity) saveErrors.value[message.id] = cause instanceof Error ? cause.message : '保存失败，请重试'
+  } finally {
+    savingIds.value.delete(message.id)
+    savingIds.value = new Set(savingIds.value)
+  }
+}
+
 onMounted(async () => {
   await nextTick()
   scrollToBottom('auto')
@@ -91,8 +129,10 @@ onBeforeUnmount(() => {
 })
 
 watch(
-  () => props.conversationId,
+  () => [props.conversationId, auth.user?.id],
   async () => {
+    savedIds.value = new Set()
+    saveErrors.value = {}
     visibleCount.value = WINDOW
     atBottom.value = true
     await nextTick()
@@ -191,6 +231,15 @@ watch(
                 copiedId === m.id ? '已复制' : copyFailedId === m.id ? '复制失败' : '复制'
               }}
             </button>
+            <button
+              v-if="m.role === 'assistant' && m.status === 'done' && isChinese"
+              type="button"
+              class="btn-ghost h-10 px-3 text-xs"
+              :disabled="savingIds.has(m.id) || savedIds.has(m.id)"
+              @click="savePractice(m)"
+            ><BookmarkPlus class="h-3.5 w-3.5" />{{ savingIds.has(m.id) ? '保存中…' : savedIds.has(m.id) ? '已存到我的练习' : '存到我的练习' }}</button>
+            <RouterLink v-if="savedIds.has(m.id)" to="/library?tab=practice" class="btn-ghost h-10 px-3 text-xs">查看我的练习</RouterLink>
+            <span v-if="saveErrors[m.id]" class="w-full text-xs text-danger" role="alert">{{ saveErrors[m.id] }}</span>
           </template>
         </ChatMessage>
       </template>

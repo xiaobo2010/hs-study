@@ -256,6 +256,16 @@ function mapSummary(summary: CoachSessionSummary, context: CoachContext | null):
 }
 
 function mapDetail(detail: CoachSessionDetail, context: CoachContext | null): CoachConversation {
+  if (!context) {
+    for (const message of [...detail.messages].reverse()) {
+      if (message.role !== 'user') continue
+      const restored = sanitizeContext(message.meta?.pageContext)
+      if (restored) {
+        context = restored
+        break
+      }
+    }
+  }
   const messages: CoachMessage[] = []
   for (const m of detail.messages) {
     const artifacts = m.role === 'assistant' ? parseCoachArtifacts(m.meta?.artifacts) : []

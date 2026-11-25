@@ -9,7 +9,7 @@ from xml.sax.saxutils import escape
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import quota
@@ -609,18 +609,19 @@ async def dictation_queue(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[DictationItemOut]:
+    if kind not in DICTATION_KINDS:
+        raise HTTPException(status_code=422, detail="invalid_dictation_kind")
     stmt = select(ContentItem).where(ContentItem.subject == "chinese", ContentItem.kind == kind, ContentItem.verification_status != "failed")
     if difficulty is not None:
         stmt = stmt.where(ContentItem.difficulty == difficulty)
+    if scope:
+        stmt = stmt.where(or_(ContentItem.stem["scope"].as_string() == scope, ContentItem.stem["module"].as_string() == scope))
+    if phenomenon and kind in PHENOMENON_KINDS:
+        stmt = stmt.where(ContentItem.stem["phenomenon"].as_string() == phenomenon)
     stmt = apply_cursor(stmt, ContentItem, cursor, limit)
     items = (await db.execute(stmt)).scalars().all()
     result: list[DictationItemOut] = []
     for item in items:
-        stem = item.stem or {}
-        if scope and scope not in {stem.get("scope"), stem.get("module")}:
-            continue
-        if phenomenon and kind in PHENOMENON_KINDS and stem.get("phenomenon") != phenomenon:
-            continue
         result.append(_dictation_item_out(item))
     return result
 

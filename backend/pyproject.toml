@@ -1,6 +1,6 @@
 [project]
 name = "hs-study-backend"
-version = "0.1.5"
+version = "0.1.6"
 description = "Backend skeleton for the hs-study application"
 requires-python = ">=3.12"
 dependencies = [

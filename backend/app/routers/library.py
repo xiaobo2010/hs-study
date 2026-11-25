@@ -12,7 +12,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
-from sqlalchemy import LargeBinary, delete, func, select
+from sqlalchemy import LargeBinary, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import idempotency, storage, storage_quota
@@ -21,19 +21,26 @@ from app.core.idempotency import IdempotencyConflict
 from app.db.engine import get_db
 from app.models.asset import Asset
 from app.models.coach import CoachMessage, CoachSession
+from app.models.jobs import Job
 from app.models.library import Courseware, LibraryResource
 from app.models.memory import MemoryItem
 from app.models.note import MathNote
-from app.models.writing import WritingMaterial, WritingVersion, WritingWork
+from app.models.writing import WritingFeedback, WritingMaterial, WritingVersion, WritingWork
 from app.schemas.library import (
     CalculationPayload,
     FunctionPlotPayload,
     LibraryCreateIn,
     LibraryItemOut,
     LibraryListOut,
-    LibraryRenameIn,
+    LibraryPatchIn,
+    WritingPracticePayload,
 )
 from app.services.courseware_html import SanitizeError, sanitize_svg
+from app.services.memory_sync import (
+    MATERIAL_SOURCE_TYPE,
+    delete_source_memory,
+    sync_material_memory,
+)
 
 router = APIRouter(prefix="/me/library", tags=["library"])
 
@@ -43,6 +50,7 @@ LIBRARY_KINDS = frozenset(
         "function_plot",
         "calculation",
         "asset",
+        "writing_practice",
         "writing_material",
         "writing_work",
         "math_note",
@@ -50,8 +58,37 @@ LIBRARY_KINDS = frozenset(
         "coach_session",
     }
 )
-RENAMABLE_KINDS = frozenset({"courseware", "function_plot", "calculation"})
-DELETABLE_KINDS = frozenset({"courseware", "function_plot", "calculation"})
+RESOURCE_KINDS = frozenset({"courseware", "function_plot", "calculation", "writing_practice"})
+RENAMABLE_KINDS = frozenset(
+    {
+        "courseware",
+        "function_plot",
+        "calculation",
+        "writing_practice",
+        "writing_material",
+        "writing_work",
+    }
+)
+DELETABLE_KINDS = frozenset(
+    {
+        "courseware",
+        "function_plot",
+        "calculation",
+        "writing_practice",
+        "writing_material",
+        "writing_work",
+    }
+)
+PATCHABLE_FIELDS = {
+    "courseware": frozenset({"title", "updated_at"}),
+    "function_plot": frozenset({"title", "updated_at"}),
+    "calculation": frozenset({"title", "updated_at"}),
+    "writing_practice": frozenset({"title", "payload", "updated_at"}),
+    "writing_material": frozenset(
+        {"title", "content", "themes", "angles", "source", "note", "updated_at"}
+    ),
+    "writing_work": frozenset({"title", "updated_at"}),
+}
 DOWNLOADABLE_KINDS = frozenset({"asset", "function_plot"})
 MAX_RESOURCE_PAYLOAD_BYTES = 1024 * 1024
 MAX_ANNOTATION_BYTES = 512 * 1024
@@ -134,6 +171,7 @@ def _entry(
     *,
     deletable: bool | None = None,
     downloadable: bool | None = None,
+    purpose: str | None = None,
 ) -> _Entry:
     token = encode_library_id(kind, row_id)
     resolved_updated = updated_at or created_at
@@ -142,6 +180,11 @@ def _entry(
     elif kind in {"function_plot", "calculation"}:
         mode = "plot" if kind == "function_plot" else "calculator"
         href = f"/math/lab?mode={mode}&resource={token}"
+    elif kind == "writing_practice":
+        if purpose == "outline":
+            href = f"/chinese/composition/outline?practice={token}"
+        else:
+            href = f"/library?tab=practice&item={token}"
     elif kind == "writing_material":
         href = "/chinese/materials"
     elif kind == "writing_work":
@@ -171,6 +214,8 @@ def _entry(
         ),
         "deletable": kind in DELETABLE_KINDS if deletable is None else deletable,
         "downloadable": kind in DOWNLOADABLE_KINDS if downloadable is None else downloadable,
+        "renamable": kind in RENAMABLE_KINDS,
+        "purpose": purpose,
     }
     return _Entry(kind, row_id, view, (_timestamp(resolved_updated), kind, str(row_id)))
 
@@ -254,6 +299,8 @@ async def _collect_entries(
             )
         ).all()
         for row in rows:
+            if row.kind == "writing_practice":
+                continue
             if not wanted or row.kind == kind:
                 entries.append(
                     _entry(
@@ -267,6 +314,36 @@ async def _collect_entries(
                         row.updated_at,
                     )
                 )
+
+    if not wanted or kind == "writing_practice":
+        practices = (
+            await db.scalars(
+                select(LibraryResource)
+                .where(
+                    LibraryResource.user_id == user_id,
+                    LibraryResource.kind == "writing_practice",
+                )
+                .order_by(LibraryResource.id)
+            )
+        ).all()
+        for row in practices:
+            payload = row.payload if isinstance(row.payload, dict) else {}
+            purpose = payload.get("kind")
+            if not isinstance(purpose, str):
+                purpose = None
+            entries.append(
+                _entry(
+                    "writing_practice",
+                    row.id,
+                    row.title,
+                    row.summary,
+                    row.status,
+                    row.size_bytes,
+                    row.created_at,
+                    row.updated_at,
+                    purpose=purpose,
+                )
+            )
 
     if not wanted or kind == "asset":
         assets = (
@@ -471,11 +548,15 @@ async def _owned_resource(
 
 
 async def library_detail(db: AsyncSession, user: CurrentUser, kind: str, row_id: int) -> dict[str, Any]:
-    if kind in {"courseware", "function_plot", "calculation"}:
+    if kind in RESOURCE_KINDS:
         row = await _owned_resource(db, kind, row_id, user)
     else:
         row = None
     if row is not None:
+        purpose = None
+        if kind == "writing_practice" and isinstance(row.payload, dict):
+            raw_purpose = row.payload.get("kind")
+            purpose = raw_purpose if isinstance(raw_purpose, str) else None
         entry = _entry(
             row.kind,
             row.id,
@@ -485,6 +566,7 @@ async def library_detail(db: AsyncSession, user: CurrentUser, kind: str, row_id:
             row.size_bytes,
             row.created_at,
             row.updated_at,
+            purpose=purpose,
         )
         detail = dict(entry.view)
         detail["sourceType"] = row.source_type
@@ -808,7 +890,12 @@ async def get_library_item(
 
 
 def _payload_model(kind: str, payload: dict[str, Any]):
-    model = FunctionPlotPayload if kind == "function_plot" else CalculationPayload
+    if kind == "function_plot":
+        model = FunctionPlotPayload
+    elif kind == "calculation":
+        model = CalculationPayload
+    else:
+        model = WritingPracticePayload
     try:
         return model.model_validate(payload)
     except ValidationError as exc:
@@ -818,6 +905,8 @@ def _payload_model(kind: str, payload: dict[str, Any]):
 def _payload_summary(kind: str, payload: dict[str, Any]) -> str:
     if kind == "function_plot":
         return "f(x): " + "；".join(payload.get("functions") or [])
+    if kind == "writing_practice":
+        return _short(str(payload.get("content") or "")) or ""
     return f"{payload.get('expression', '')} = {payload.get('result', '')}"
 
 
@@ -899,6 +988,7 @@ async def create_library_item(
         size_bytes=size_bytes,
         source_type="manual",
         payload=payload,
+        updated_at=datetime.now(timezone.utc),
     )
     db.add(row)
     await db.commit()
@@ -909,20 +999,167 @@ async def create_library_item(
     return detail
 
 
+def _check_updated_at(row: LibraryResource, client_value: str | None) -> None:
+    if client_value is not None and client_value != _iso(row.updated_at):
+        raise HTTPException(status_code=409, detail="library_version_conflict")
+
+
+def _version_conflict() -> HTTPException:
+    return HTTPException(status_code=409, detail="library_version_conflict")
+
+
+async def _ensure_content_quota(
+    db: AsyncSession, user: CurrentUser, delta: int
+) -> JSONResponse | None:
+    if delta <= 0:
+        return None
+    usage = await storage_quota.storage_usage(db, user.id)
+    used_bytes = storage_quota.total_bytes(usage)
+    limit_bytes = storage_quota.storage_limit_bytes(user.plan)
+    if used_bytes + delta > limit_bytes:
+        return storage_error_response(used_bytes, limit_bytes)
+    return None
+
+
 @router.patch("/{resource_id}")
-async def rename_library_item(
+async def patch_library_item(
     resource_id: str,
-    body: LibraryRenameIn,
+    body: LibraryPatchIn,
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> dict[str, Any]:
+) -> Any:
     kind, row_id = decode_library_id(resource_id)
     if kind not in RENAMABLE_KINDS:
         raise HTTPException(status_code=422, detail="library_not_renamable")
-    row = await _owned_resource(db, kind, row_id, user)
-    row.title = body.title
+    provided = body.model_dump(exclude_unset=True)
+    if not provided:
+        raise HTTPException(status_code=422, detail="library_patch_empty")
+    allowed = PATCHABLE_FIELDS[kind]
+    if set(provided) - allowed:
+        raise HTTPException(status_code=422, detail="library_patch_unsupported")
+    if not set(provided) - {"updated_at"}:
+        raise HTTPException(status_code=422, detail="library_patch_empty")
+    if provided.get("title", "kept") is None:
+        raise HTTPException(status_code=422, detail="library_patch_unsupported")
+    if provided.get("content", "kept") is None:
+        raise HTTPException(status_code=422, detail="library_patch_unsupported")
+    if provided.get("payload", "kept") is None:
+        raise HTTPException(status_code=422, detail="library_patch_unsupported")
+
+    if kind in RESOURCE_KINDS:
+        row = await _owned_resource(db, kind, row_id, user)
+        client_version = provided.get("updated_at")
+        if kind == "writing_practice" and "payload" in provided and client_version is None:
+            raise HTTPException(status_code=409, detail="library_version_required")
+        _check_updated_at(row, client_version)
+        if kind == "writing_practice" and "payload" in provided:
+            payload = body.payload.model_dump(by_alias=True, mode="json")
+            size_bytes = len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+            if size_bytes > MAX_RESOURCE_PAYLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="library_payload_too_large")
+            quota_error = await _ensure_content_quota(
+                db, user, size_bytes - int(row.size_bytes or 0)
+            )
+            if quota_error is not None:
+                return quota_error
+            values: dict[str, Any] = {
+                "payload": payload,
+                "summary": _payload_summary(kind, payload),
+                "size_bytes": size_bytes,
+                "updated_at": datetime.now(timezone.utc),
+            }
+            if "title" in provided:
+                values["title"] = provided["title"]
+            result = await db.execute(
+                update(LibraryResource)
+                .where(
+                    LibraryResource.id == row.id,
+                    LibraryResource.user_id == user.id,
+                    LibraryResource.kind == "writing_practice",
+                    LibraryResource.updated_at == row.updated_at,
+                )
+                .values(**values)
+            )
+            if result.rowcount != 1:
+                await db.rollback()
+                raise _version_conflict()
+            await db.commit()
+            await db.refresh(row)
+            return await library_detail(db, user, kind, row_id)
+        if "title" in provided:
+            row.title = provided["title"]
+        row.updated_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(row)
+        return await library_detail(db, user, kind, row_id)
+
+    if kind == "writing_material":
+        material = await db.scalar(
+            select(WritingMaterial).where(
+                WritingMaterial.id == row_id,
+                WritingMaterial.user_id == user.id,
+                WritingMaterial.verification != "failed",
+            )
+        )
+        if material is None:
+            raise HTTPException(status_code=404, detail="library_not_found")
+        old_content = material.content or ""
+        old_themes = list(material.themes or [])
+        if "content" in provided:
+            quota_error = await _ensure_content_quota(
+                db,
+                user,
+                len(provided["content"].encode("utf-8")) - len(old_content.encode("utf-8")),
+            )
+            if quota_error is not None:
+                return quota_error
+        values = {
+            key: provided[key]
+            for key in ("title", "content", "themes", "angles", "source", "note")
+            if key in provided
+        }
+        result = await db.execute(
+            update(WritingMaterial)
+            .where(
+                WritingMaterial.id == material.id,
+                WritingMaterial.user_id == user.id,
+                WritingMaterial.verification != "failed",
+                WritingMaterial.content == old_content,
+            )
+            .values(**values)
+        )
+        if result.rowcount != 1:
+            await db.rollback()
+            raise _version_conflict()
+        await db.refresh(material)
+        content_changed = "content" in provided and provided["content"] != old_content
+        themes_changed = "themes" in provided and list(provided["themes"] or []) != old_themes
+        if content_changed or themes_changed:
+            await sync_material_memory(db, user, material)
+        await db.commit()
+        await db.refresh(material)
+        return await library_detail(db, user, kind, row_id)
+
+    work = await db.scalar(
+        select(WritingWork).where(WritingWork.id == row_id, WritingWork.user_id == user.id)
+    )
+    if work is None:
+        raise HTTPException(status_code=404, detail="library_not_found")
+    old_title = work.title
+    result = await db.execute(
+        update(WritingWork)
+        .where(
+            WritingWork.id == work.id,
+            WritingWork.user_id == user.id,
+            WritingWork.title == old_title,
+        )
+        .values(title=provided["title"])
+    )
+    if result.rowcount != 1:
+        await db.rollback()
+        raise _version_conflict()
     await db.commit()
-    await db.refresh(row)
+    await db.refresh(work)
     return await library_detail(db, user, kind, row_id)
 
 
@@ -935,6 +1172,53 @@ async def delete_library_item(
     kind, row_id = decode_library_id(resource_id)
     if kind not in DELETABLE_KINDS:
         raise HTTPException(status_code=422, detail="library_not_deletable")
+    if kind == "writing_material":
+        material = await db.scalar(
+            select(WritingMaterial).where(
+                WritingMaterial.id == row_id,
+                WritingMaterial.user_id == user.id,
+                WritingMaterial.verification != "failed",
+            )
+        )
+        if material is None:
+            raise HTTPException(status_code=404, detail="library_not_found")
+        await delete_source_memory(db, user.id, MATERIAL_SOURCE_TYPE, material.id)
+        await db.delete(material)
+        await db.commit()
+        return
+    if kind == "writing_work":
+        work = await db.scalar(
+            select(WritingWork).where(WritingWork.id == row_id, WritingWork.user_id == user.id)
+        )
+        if work is None:
+            raise HTTPException(status_code=404, detail="library_not_found")
+        active_jobs = (
+            await db.scalars(
+                select(Job).where(
+                    Job.user_id == user.id,
+                    Job.status.in_(("pending", "running")),
+                )
+            )
+        ).all()
+        for job in active_jobs:
+            params = job.params if isinstance(job.params, dict) else {}
+            if params.get("workId") == work.id or params.get("work_id") == work.id:
+                raise HTTPException(status_code=409, detail="work_has_active_job")
+        version_ids = list(
+            await db.scalars(
+                select(WritingVersion.id).where(WritingVersion.work_id == work.id)
+            )
+        )
+        if version_ids:
+            await db.execute(
+                delete(WritingFeedback).where(WritingFeedback.version_id.in_(version_ids))
+            )
+            await db.execute(
+                delete(WritingVersion).where(WritingVersion.work_id == work.id)
+            )
+        await db.delete(work)
+        await db.commit()
+        return
     row = await _owned_resource(db, kind, row_id, user)
     if kind == "courseware":
         await db.execute(

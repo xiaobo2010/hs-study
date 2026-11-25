@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { MessageCircle, Sparkles, UserRound } from 'lucide-vue-next'
+import { Sparkles, UserRound } from 'lucide-vue-next'
 import { brief, count, splitSent, typeName } from './wenshuEngine'
 import { useWenshuLibrary } from './wenshuApi'
 import { askCoachLangUp } from './wenshuCoach'
-import { goW } from './wenshuNav'
+import { goMaterials, goW } from './wenshuNav'
 import { copyText, fmtDay, showToast, useWenshuMe } from './wenshuStore'
 import type { WenshuDrill, WenshuLexiconItem } from './wenshuTypes'
 import WenshuState from './WenshuState.vue'
@@ -264,19 +264,19 @@ watch(current, () => {
 
     <template v-if="lib.loaded">
       <div class="mb-4 flex flex-wrap items-center gap-1.5">
-        <button type="button" class="chip border" :class="tab === 'drill' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'drill'">换词练习 <span class="opacity-60">{{ drills.length }}</span></button>
+        <button type="button" class="chip border" :class="tab === 'drill' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'drill'">细节表达 <span class="opacity-60">{{ drills.length }}</span></button>
         <button type="button" class="chip border" :class="tab === 'lex' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'lex'">词库 <span class="opacity-60">{{ lexicon.length }}</span></button>
-        <button type="button" class="chip border border-line text-ink-soft" @click="goW(router, 'mine')"><UserRound class="h-3.5 w-3.5" aria-hidden="true" />我的练习</button>
-        <span class="ml-auto self-center text-xs text-ink-faint">写完的稿子、划过的句子都在「我的练习」</span>
+        <RouterLink to="/library?tab=practice" class="chip border border-line text-ink-soft"><UserRound class="h-3.5 w-3.5" aria-hidden="true" />我的练习</RouterLink>
+        <span class="ml-auto self-center text-xs text-ink-faint">记叙文 · 细节表达：把画面、动作与感受写具体，写完的稿子收在「我的练习」</span>
       </div>
 
       <template v-if="tab === 'drill'">
         <div v-if="!current" class="card p-8 text-center text-[15px] text-ink-faint">练习还没装进来。</div>
-        <div v-else class="grid items-start gap-4 xl:grid-cols-2">
+        <div v-else class="grid gap-4 xl:grid-cols-2">
           <section class="card paper-workspace min-w-0 p-4 sm:p-5" aria-label="本轮任务">
             <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">本 轮 原 句</p>
             <p class="mt-2.5 break-words font-display text-lg leading-8 text-ink">{{ current.plain }}</p>
-            <p class="mt-3 break-words text-sm leading-7 text-ink-soft">改写成一段 120—180 字的话：<b class="text-ink">至少用上下面一个词</b>，不要顺着原句往下补。</p>
+            <p class="mt-3 break-words text-sm leading-7 text-ink-soft">写成一段 120—180 字的记叙文字：<b class="text-ink">至少用上下面一个词</b>，写出场景、动作与感受，别只把原句拉长。</p>
 
             <p class="mt-5 text-xs font-medium tracking-[0.18em] text-ink-faint">本 轮 可 用 的 词</p>
             <div class="mt-2 space-y-1.5">
@@ -290,7 +290,7 @@ watch(current, () => {
               <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">本 轮 素 材 · {{ drillCards.length }} 张</p>
               <div class="mt-2 space-y-2">
                 <div v-for="c in drillCards" :key="c.id" class="rounded-xl bg-ink/[0.03] p-3">
-                  <button type="button" class="break-words text-sm font-medium text-ink underline-offset-4 hover:underline" @click="goW(router, 'cards', { card: c.id })">{{ c.title }} <span class="text-xs text-ink-faint">（{{ typeName(c.type) }}）</span></button>
+                  <button type="button" class="break-words text-sm font-medium text-ink underline-offset-4 hover:underline" @click="goMaterials(router, c.id)">{{ c.title }} <span class="text-xs text-ink-faint">（{{ typeName(c.type) }}）</span></button>
                   <p class="mt-1 break-words text-xs leading-6 text-ink-faint">{{ brief(c.text, 62) }}</p>
                 </div>
               </div>
@@ -303,7 +303,7 @@ watch(current, () => {
             </div>
           </section>
 
-          <section class="card min-w-0 p-4 sm:p-5" aria-label="我的升格">
+          <section class="card flex min-w-0 flex-col overflow-hidden p-4 pb-0 sm:p-5 sm:pb-0" aria-label="我的升格">
             <div class="flex items-baseline justify-between">
               <b class="font-display text-lg font-medium text-ink">我的升格</b>
               <span class="text-xs tabular-nums text-ink-faint">{{ count(draft) }} 字 · 建议 120—180 字</span>
@@ -319,16 +319,18 @@ watch(current, () => {
               id="cw-input"
               v-model="draft"
               rows="9"
-              class="input mt-2 block resize-y !text-base sm:min-h-[15rem]"
-              :placeholder="`用上「${current.words[0] || ''}」${current.words[1] ? '或「' + current.words[1] + '」' : ''}，把这句话写成一段。`"
+              class="input mt-2 mb-4 block resize-y !text-base sm:min-h-[15rem]"
+              :placeholder="`用上「${current.words[0] || ''}」${current.words[1] ? '或「' + current.words[1] + '」' : ''}，把这句话展开成一段记叙文字，写出画面与感受。`"
             />
-            <div class="mt-2.5 flex flex-wrap gap-2">
-              <button type="button" class="btn-ghost h-9" @click="showDemoPanel">写完了，看示例</button>
-              <button type="button" class="btn-ghost h-9" @click="pushVersion(false)">存进档案</button>
-              <button type="button" class="btn-ghost h-9" @click="pushVersion(true)">再写一版</button>
-              <button type="button" class="btn-ghost h-9" @click="sendToDiagnose">送去诊断</button>
-              <button type="button" class="btn-ghost h-9" :disabled="!draft.trim()" @click="copyText(draft, '仿写已复制')">复制</button>
-              <button type="button" class="btn-ink h-9" @click="askAi"><MessageCircle class="h-4 w-4" aria-hidden="true" />请 AI 升格示范</button>
+            <div class="mt-auto -mx-4 border-t border-line bg-ink/[0.03] sm:-mx-5" role="group" aria-label="这一稿可以做什么">
+              <div class="grid grid-cols-2 gap-px bg-line sm:grid-cols-3">
+                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05]" @click="showDemoPanel">写完看示例</button>
+                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05]" @click="pushVersion(false)">存进档案</button>
+                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05]" @click="pushVersion(true)">再写一版</button>
+                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05]" @click="sendToDiagnose">送去修改</button>
+                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05] disabled:opacity-40" :disabled="!draft.trim()" @click="copyText(draft, '仿写已复制')">复制</button>
+                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm font-medium text-chinese transition-colors hover:bg-chinese/[0.06]" @click="askAi">AI 升格示范</button>
+              </div>
             </div>
           </section>
         </div>
@@ -398,7 +400,7 @@ watch(current, () => {
           </div>
 
           <div class="mt-4 rounded-xl bg-ink/[0.03] p-3.5">
-            <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">为什么这样改就高一档</p>
+            <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">为什么这样改更打动人</p>
             <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ current.why }}</p>
           </div>
 
@@ -415,11 +417,11 @@ watch(current, () => {
           <div class="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
             <button type="button" class="btn-ghost h-9" @click="pushVersion(true)">再写一版</button>
             <button type="button" class="btn-ghost h-9" @click="nextDrill">下一组 →</button>
-            <button type="button" class="btn-ghost h-9" @click="goW(router, 'mine')">存稿都在我的练习</button>
-            <button type="button" class="btn-ghost h-9" @click="sendToDiagnose">把我的升格送去诊断</button>
+            <RouterLink to="/library?tab=practice" class="btn-ghost h-9">去我的练习看存稿</RouterLink>
+            <button type="button" class="btn-ghost h-9" @click="sendToDiagnose">把我的升格送去修改</button>
             <button type="button" class="btn-ghost h-9" @click="copyText(current.demo, '示例已复制')">复制示例</button>
             <button type="button" class="btn-ghost h-9" @click="tab = 'lex'">去词库</button>
-            <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />示例是书库内容；想要按你的话重写，用「请 AI 升格示范」。</span>
+            <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />示例是书库内容；想要按你的话重写，用「AI 升格示范」。</span>
           </div>
         </section>
       </template>

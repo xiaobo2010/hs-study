@@ -11,17 +11,17 @@ defineProps<{ card: WenshuMaterial }>()
       <span class="chip border border-chinese/25 bg-chinese/[0.05] text-chinese">{{ typeName(card.type) }}</span>
       <span v-if="card.field" class="chip border border-line text-ink-soft">{{ card.field }}</span>
       <span v-if="card.era" class="chip border border-line text-ink-soft">{{ card.era }}</span>
-      <span v-if="card.mine" class="chip border border-warn/30 bg-warn/[0.06] text-warn">我的卡</span>
+      <span v-if="card.mine" class="chip border border-warn/30 bg-warn/[0.06] text-warn">个人素材卡</span>
     </div>
     <p class="break-words font-display text-xl font-medium text-ink">{{ card.title }}</p>
     <p v-if="card.quote" class="break-words rounded-xl bg-chinese/[0.04] px-3.5 py-2.5 text-[15px] leading-7 text-chinese">「{{ card.quote }}」</p>
     <p class="break-words whitespace-pre-wrap text-[15px] leading-7 text-ink-soft">{{ card.text }}</p>
     <div v-if="card.explain" class="rounded-xl bg-ink/[0.03] p-3.5">
-      <p class="text-xs font-medium text-ink-soft">它为什么能证明</p>
+      <p class="text-xs font-medium text-ink-soft">它为什么好用</p>
       <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ card.explain }}</p>
     </div>
     <div v-if="card.turn" class="rounded-xl bg-ink/[0.03] p-3.5">
-      <p class="text-xs font-medium text-ink-soft">可以这样收</p>
+      <p class="text-xs font-medium text-ink-soft">可以这样用</p>
       <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ card.turn }}</p>
     </div>
     <p v-if="card.case" class="break-words text-sm leading-7 text-ink-soft">事例：{{ card.case }}</p>

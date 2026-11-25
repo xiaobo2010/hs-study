@@ -7,10 +7,13 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai import billing
+from app.core.config import settings
 from app.core.deps import CurrentUser, get_current_user
+from app.core.errors import error_body
 from app.db.engine import get_db
-from app.schemas.wenshu import WenshuMeIn
-from app.services import wenshu
+from app.schemas.wenshu import MaterialMatchIn, MaterialMatchResponse, WenshuMeIn
+from app.services import material_matching, wenshu
 
 router = APIRouter(prefix="/chinese/wenshu", tags=["wenshu"])
 
@@ -63,6 +66,24 @@ async def list_cards(
         )
     except wenshu.WenshuInvalidCursor:
         raise HTTPException(status_code=422, detail="invalid_cursor") from None
+
+
+@router.post("/material-matches", response_model=MaterialMatchResponse)
+async def material_matches(
+    body: MaterialMatchIn,
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    if not await billing.rate_limited(
+        f"material_match:{user.id}", settings.memory_search_rate_per_minute
+    ):
+        return JSONResponse(
+            status_code=429,
+            content=error_body("MATERIAL_MATCH_RATE_LIMITED", "rate limited"),
+        )
+    return await material_matching.match_materials(
+        db, user.id, body.text, body.scope, body.limit
+    )
 
 
 @router.get("/me")

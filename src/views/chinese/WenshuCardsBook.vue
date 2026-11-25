@@ -1,20 +1,55 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { MessageCircle, Pencil, Plus, Star, Trash2 } from 'lucide-vue-next'
-import { composeFrame, count, typeName } from './wenshuEngine'
+import { BookmarkPlus, Check, MessageCircle, Pencil, Plus, Star, Trash2 } from 'lucide-vue-next'
+import { composeFrame, typeName } from './wenshuEngine'
 import { useWenshuLibrary } from './wenshuApi'
+import { createWritingMaterial } from '@/api/chinese'
+import { useAuthStore } from '@/stores/auth'
 import { askCoachCompose } from './wenshuCoach'
 import { goW } from './wenshuNav'
-import { copyText, mutateMe, showToast, useWenshuMe } from './wenshuStore'
+import { copyText, showToast, useWenshuMe } from './wenshuStore'
 import type { WenshuMaterial, WenshuMyPassage } from './wenshuTypes'
 import WenshuMaterialDetail from './WenshuMaterialDetail.vue'
 import WenshuState from './WenshuState.vue'
 
+const props = withDefaults(defineProps<{ embedded?: boolean; scope?: 'all' | 'public' | 'mine' }>(), {
+  embedded: false,
+  scope: 'all',
+})
+const emit = defineEmits<{ (e: 'saved-personal'): void }>()
+
+function identityKey(): string {
+  try {
+    const auth = useAuthStore() as unknown as { user: { id: string } | null }
+    return auth.user ? `user:${auth.user.id}` : 'anonymous'
+  } catch {
+    return 'unknown'
+  }
+}
+
+const identity = computed(() => identityKey())
+
+let alive = true
+let saveSeq = 0
+const savingId = ref('')
+const savedIds = ref(new Set<string>())
+
+onUnmounted(() => {
+  alive = false
+  saveSeq++
+})
+
+watch(identity, () => {
+  saveSeq++
+  savingId.value = ''
+  savedIds.value = new Set<string>()
+})
+
 const route = useRoute()
 const router = useRouter()
 const { state: lib, ensure, reload } = useWenshuLibrary()
-const { me, ensure: ensureMe, mutate } = useWenshuMe()
+const { state: meState, me, ensure: ensureMe, mutate } = useWenshuMe()
 
 onMounted(() => {
   void ensure()
@@ -43,7 +78,11 @@ const form = ref<{ id: string; type: string; title: string; text: string; quote:
 const tryClaim = ref('')
 const tryOut = ref<ReturnType<typeof composeFrame> | null>(null)
 
-const all = computed<WenshuMaterial[]>(() => [...(me.myCards ?? []), ...(lib.data?.cards ?? [])])
+const all = computed<WenshuMaterial[]>(() => {
+  if (props.scope === 'public') return lib.data?.cards ?? []
+  if (props.scope === 'mine') return me.myCards ?? []
+  return [...(me.myCards ?? []), ...(lib.data?.cards ?? [])]
+})
 
 const themes = computed(() => {
   const map: Record<string, number> = {}
@@ -109,9 +148,22 @@ const relPassages = computed(() => {
   }).slice(0, 3)
 })
 
-watch(() => route.query.card, (id) => {
-  if (typeof id === 'string' && id) detail.value = all.value.find((c) => c.id === id) ?? detail.value
-}, { immediate: true })
+let resolvedCard = ''
+
+function resolveCard(id: unknown): void {
+  if (typeof id !== 'string' || !id) return
+  const found = all.value.find((c) => c.id === id)
+  if (found) {
+    detail.value = found
+    resolvedCard = id
+  }
+}
+
+watch(() => route.query.card, (id) => resolveCard(id), { immediate: true })
+watch(all, () => {
+  const id = route.query.card
+  if (typeof id === 'string' && id && id !== resolvedCard) resolveCard(id)
+})
 
 watch(detail, () => {
   tryClaim.value = ''
@@ -129,14 +181,10 @@ function pickType(t: string): void {
 function toggleFav(m: WenshuMaterial): void {
   mutate((s) => {
     const i = s.fav.indexOf(m.id)
-    if (i >= 0) {
-      s.fav.splice(i, 1)
-      showToast('已取消收藏')
-    } else {
-      s.fav.push(m.id)
-      showToast('已收藏')
-    }
+    if (i >= 0) s.fav.splice(i, 1)
+    else s.fav.push(m.id)
   })
+  showToast('正在保存…')
 }
 
 function openForm(m?: WenshuMaterial): void {
@@ -153,23 +201,23 @@ function saveForm(): void {
     return
   }
   mutate((s) => {
-    const obj: WenshuMaterial = {
-      id: f.id || 'my' + Date.now(),
+    const patch: Pick<WenshuMaterial, 'type' | 'title' | 'text' | 'quote' | 'themes' | 'usage'> = {
       type: f.type,
       title: f.title.trim() || '未命名素材',
       text: f.text.trim(),
       quote: f.quote.trim() || undefined,
       themes: f.themes.split(/[，,、\s]+/).filter(Boolean),
       usage: f.usage.trim() || undefined,
-      source: '我添加的',
-      mine: true,
     }
-    const idx = s.myCards.findIndex((x) => x.id === obj.id)
-    if (idx >= 0) s.myCards[idx] = obj
-    else s.myCards.unshift(obj)
+    const idx = s.myCards.findIndex((x) => x.id === f.id)
+    if (idx >= 0) {
+      s.myCards[idx] = { ...s.myCards[idx]!, ...patch }
+    } else {
+      s.myCards.unshift({ id: f.id || 'my' + Date.now(), ...patch, source: '我添加的', mine: true })
+    }
   })
   form.value = null
-  showToast(f.id ? '已更新' : '已加入素材卡')
+  showToast('正在保存…')
 }
 
 function removeCard(m: WenshuMaterial): void {
@@ -179,7 +227,7 @@ function removeCard(m: WenshuMaterial): void {
     s.fav = s.fav.filter((x) => x !== m.id)
   })
   if (detail.value?.id === m.id) detail.value = null
-  showToast('已删除')
+  showToast('正在保存…')
 }
 
 function runTry(): void {
@@ -199,7 +247,7 @@ function pushToPractice(m: WenshuMaterial): void {
     s.practice.cardId = m.id
   })
   goW(router, 'practice')
-  showToast('已带到母题练习')
+  showToast('已带到主题练习')
 }
 
 function saveQuoteAsPassage(text: string): void {
@@ -217,23 +265,52 @@ function saveQuoteAsPassage(text: string): void {
     }
     s.myPassages.unshift(obj)
   })
-  showToast('已存入我的语段')
+  showToast('正在保存…')
+}
+
+const KIND_OF: Record<string, string> = { person: 'person', quote: 'quote', event: 'event', theory: 'expression', poem: 'expression' }
+
+async function saveToMine(m: WenshuMaterial): Promise<void> {
+  if (savingId.value || savedIds.value.has(m.id)) return
+  const idKey = identityKey()
+  const seq = ++saveSeq
+  savingId.value = m.id
+  try {
+    await createWritingMaterial({
+      kind: KIND_OF[m.type] ?? 'expression',
+      title: m.title,
+      content: m.quote ? `${m.text}\n金句：「${m.quote}」` : m.text,
+      themes: m.themes ?? [],
+      angles: [],
+      source: m.source ?? null,
+      note: m.usage ? `适用：${m.usage}` : null,
+    })
+    if (!alive || seq !== saveSeq || idKey !== identityKey()) return
+    savedIds.value.add(m.id)
+    showToast('已存入个人素材库')
+    emit('saved-personal')
+  } catch (err) {
+    if (!alive || seq !== saveSeq || idKey !== identityKey()) return
+    showToast(`保存失败，没有存入个人素材库${err instanceof Error && err.message ? '：' + err.message : ''}`)
+  } finally {
+    if (seq === saveSeq) savingId.value = ''
+  }
 }
 </script>
 
 <template>
   <div class="min-w-0">
     <WenshuState
-      :loading="lib.loading && !lib.loaded"
-      :error="lib.error && !lib.loaded ? lib.error : ''"
-      :empty="lib.loaded && !list.length"
-      empty-title="没有匹配的素材卡"
-      empty-text="换个筛选条件，或自己新建一张卡。"
-      @retry="reload"
+      :loading="scope === 'mine' ? meState.loading && !meState.loaded : lib.loading && !lib.loaded"
+      :error="scope === 'mine' ? (meState.error && !meState.loaded ? meState.error : '') : (lib.error && !lib.loaded ? lib.error : '')"
+      :empty="scope === 'mine' ? meState.loaded && !list.length : lib.loaded && !list.length"
+      :empty-title="scope === 'mine' ? '还没有历史素材卡' : '没有匹配的素材'"
+      :empty-text="scope === 'mine' ? '旧版素材卡会出现在这里，仍可查看与编辑；新素材请用「录入素材」或「AI 生成」。' : '换个筛选条件试试。'"
+      @retry="scope === 'mine' ? ensureMe() : reload()"
     >
       <template #actions>
         <button type="button" class="btn-ghost" @click="pickType(''); favOnly = false; kw = ''">清掉筛选</button>
-        <button type="button" class="btn-ink" @click="openForm()">新建素材卡</button>
+        <button v-if="!embedded" type="button" class="btn-ink" @click="openForm()">新建素材卡</button>
       </template>
     </WenshuState>
 
@@ -257,10 +334,10 @@ function saveQuoteAsPassage(text: string): void {
         </div>
         <label for="card-kw" class="sr-only">搜人物、金句、话题</label>
         <input id="card-kw" v-model="kw" class="input ml-auto h-10 min-w-40 flex-1 sm:max-w-56" placeholder="搜人物、金句、话题" />
-        <button type="button" class="btn-ink h-10" @click="openForm()"><Plus class="h-4 w-4" aria-hidden="true" />新建素材卡</button>
+        <button v-if="!embedded" type="button" class="btn-ink h-10" @click="openForm()"><Plus class="h-4 w-4" aria-hidden="true" />新建素材卡</button>
       </div>
 
-      <div v-if="typeFilter === 'person'" class="mb-2 flex flex-wrap items-center gap-1.5">
+      <div v-if="scope !== 'mine' && typeFilter === 'person'" class="mb-2 flex flex-wrap items-center gap-1.5">
         <span class="text-xs text-ink-faint">时代</span>
         <button
           type="button"
@@ -277,7 +354,7 @@ function saveQuoteAsPassage(text: string): void {
           @click="eraFilter = e[0]"
         >{{ e[1] }}</button>
       </div>
-      <div v-if="typeFilter === 'person' || typeFilter === 'theory' || typeFilter === 'event'" class="mb-2 flex flex-wrap items-center gap-1.5">
+      <div v-if="scope !== 'mine' && (typeFilter === 'theory' || typeFilter === 'event' || typeFilter === 'person')" class="mb-2 flex flex-wrap items-center gap-1.5">
         <span class="text-xs text-ink-faint">领域</span>
         <button
           type="button"
@@ -294,7 +371,7 @@ function saveQuoteAsPassage(text: string): void {
           @click="fieldFilter = f"
         >{{ f }}</button>
       </div>
-      <div v-if="typeFilter === 'quote' || typeFilter === 'poem'" class="mb-2 flex flex-wrap items-center gap-1.5">
+      <div v-if="scope !== 'mine' && (typeFilter === 'quote' || typeFilter === 'poem')" class="mb-2 flex flex-wrap items-center gap-1.5">
         <span class="text-xs text-ink-faint">国别</span>
         <button
           v-for="r in ['', '中国', '外国']"
@@ -349,6 +426,17 @@ function saveQuoteAsPassage(text: string): void {
             <div class="mt-3 flex flex-wrap gap-1.5">
               <button type="button" class="btn-ghost h-8" @click="detail = m">配段</button>
               <button type="button" class="btn-ghost h-8" @click="copyText(m.text, '表述已复制')">复制</button>
+              <button
+                v-if="!m.mine"
+                type="button"
+                class="btn-ghost h-8"
+                :disabled="savingId === m.id || savedIds.has(m.id)"
+                @click="saveToMine(m)"
+              >
+                <Check v-if="savedIds.has(m.id)" class="h-3.5 w-3.5" aria-hidden="true" />
+                <BookmarkPlus v-else class="h-3.5 w-3.5" aria-hidden="true" />
+                {{ savedIds.has(m.id) ? '已存入个人素材库' : savingId === m.id ? '存入中…' : '存到个人素材库' }}
+              </button>
               <template v-if="m.mine">
                 <button type="button" class="btn-ghost h-8" @click="openForm(m)"><Pencil class="h-3.5 w-3.5" aria-hidden="true" />编辑</button>
                 <button type="button" class="btn-ghost h-8 text-danger" @click="removeCard(m)"><Trash2 class="h-3.5 w-3.5" aria-hidden="true" />删</button>
@@ -404,7 +492,7 @@ function saveQuoteAsPassage(text: string): void {
                 <MessageCircle class="h-3.5 w-3.5" aria-hidden="true" />请教练补写缺环
               </button>
               <button type="button" class="btn-ghost h-8" :disabled="!tryOut.text" @click="copyText(tryOut.text, '整段已复制')">复制已装配部分</button>
-              <button type="button" class="btn-ink h-8" @click="pushToPractice(detail)">放进练习页</button>
+              <button type="button" class="btn-ink h-8" @click="pushToPractice(detail)">带去主题练习</button>
             </div>
           </div>
         </div>

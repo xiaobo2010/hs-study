@@ -193,7 +193,7 @@ function sendToParse(q: WenshuQuestion): void {
   }
   setHandoff({ target: 'parse', text, topicText: q.material })
   goW(router, 'parse', { from: 'question:' + q.id })
-  showToast('已带入范式解析')
+  showToast('已带入结构分析')
 }
 
 function sendToPractice(q: WenshuQuestion): void {
@@ -310,7 +310,7 @@ function sendToPractice(q: WenshuQuestion): void {
                 <ol v-if="(q.angles || []).length" class="mt-2 list-decimal space-y-1.5 pl-5">
                   <li v-for="a in q.angles" :key="a" class="break-words text-sm leading-7 text-ink-soft">{{ a }}</li>
                 </ol>
-                <p v-else class="mt-2 break-words text-xs leading-6 text-ink-faint">还没写角度。点「修改本题」补两三条，母题练习里也能用上。</p>
+                <p v-else class="mt-2 break-words text-xs leading-6 text-ink-faint">还没写角度。点「修改本题」补两三条，主题练习里也能用上。</p>
                 <p v-if="q.tips" class="mt-2.5 break-words rounded-xl bg-warn/[0.05] px-3.5 py-2.5 text-sm leading-6 text-warn">审题要点：{{ q.tips }}</p>
                 <p class="mt-3 text-xs font-medium tracking-[0.12em] text-ink-faint">关键词</p>
                 <div class="mt-1.5 flex flex-wrap gap-1.5">
@@ -348,7 +348,7 @@ function sendToPractice(q: WenshuQuestion): void {
                 :value="draftOf(q.id)"
                 rows="5"
                 class="input mt-2 block resize-y !text-base"
-                placeholder="把按这道题写的整篇或一个片段贴进来。写完可以送去片段修改诊断，或送去范式解析归档。"
+                placeholder="把按这道题写的整篇或一个片段贴进来。写完可以送去片段修改诊断，或送去结构分析归档。"
                 @input="setDraft(q.id, ($event.target as HTMLTextAreaElement).value)"
               />
               <div class="mt-2.5 flex flex-wrap gap-2">

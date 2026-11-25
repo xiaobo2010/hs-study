@@ -115,7 +115,7 @@ watch(text, () => { if (ran.value) ran.value = ran.value && count(text.value) >=
 
     <p v-if="from" class="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-chinese/[0.04] px-3.5 py-2.5 text-sm text-ink-soft">
       <span class="chip border border-danger/25 bg-danger/[0.05] text-danger">正在改</span>
-      <span class="break-words">来源：{{ from.startsWith('pass:') ? '我的语段' : from.startsWith('question:') ? '真题作答' : from.startsWith('practice:') ? '母题练习' : '语段仿写' }}</span>
+      <span class="break-words">来源：{{ from.startsWith('pass:') ? '我的语段' : from.startsWith('question:') ? '真题作答' : from.startsWith('practice:') ? '主题练习' : '语段仿写' }}</span>
       <button type="button" class="btn-ghost ml-auto h-8" @click="from = ''">取消关联</button>
     </p>
 

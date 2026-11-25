@@ -48,6 +48,8 @@ class LibraryItemOut(APIModel):
     download_url: str | None = None
     deletable: bool
     downloadable: bool
+    renamable: bool = False
+    purpose: str | None = None
 
 
 class LibraryListOut(APIModel):
@@ -56,8 +58,43 @@ class LibraryListOut(APIModel):
     storage: dict[str, Any]
 
 
-class LibraryRenameIn(StrictAPIModel):
-    title: TitleText
+WRITING_PRACTICE_PURPOSES = ("outline", "ai_revision", "paragraph", "imitation", "language", "collection")
+MAX_WRITING_CONTENT = 100_000
+
+
+class WritingPracticePayload(StrictAPIModel):
+    kind: Literal[
+        "outline",
+        "ai_revision",
+        "paragraph",
+        "imitation",
+        "language",
+        "collection",
+    ]
+    content: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_WRITING_CONTENT)
+    ]
+    source: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
+    metadata: dict[str, Any] | None = None
+
+
+MaterialContent = Annotated[
+    str, StringConstraints(min_length=1, max_length=MAX_WRITING_CONTENT)
+]
+MaterialTag = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+MaterialSource = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
+MaterialNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=4000)]
+
+
+class LibraryPatchIn(StrictAPIModel):
+    title: TitleText | None = None
+    payload: WritingPracticePayload | None = None
+    content: MaterialContent | None = None
+    themes: list[MaterialTag] | None = Field(default=None, max_length=50)
+    angles: list[MaterialTag] | None = Field(default=None, max_length=50)
+    source: MaterialSource | None = None
+    note: MaterialNote | None = None
+    updated_at: str | None = Field(default=None, max_length=64)
 
 
 def _plot_expression(value: str) -> str:
@@ -264,7 +301,7 @@ class CalculationPayload(StrictAPIModel):
 
 
 class LibraryCreateIn(StrictAPIModel):
-    kind: Literal["function_plot", "calculation"]
+    kind: Literal["function_plot", "calculation", "writing_practice"]
     title: TitleText
     payload: dict[str, Any]
 

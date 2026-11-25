@@ -11,6 +11,7 @@ export type LibraryKind =
   | 'asset'
   | 'writing_material'
   | 'writing_work'
+  | 'writing_practice'
   | 'math_note'
   | 'memory'
   | 'coach_session'
@@ -37,6 +38,8 @@ export interface LibraryItem {
   downloadUrl: string | null
   deletable: boolean
   downloadable: boolean
+  renamable?: boolean
+  purpose?: string | null
 }
 
 export interface LibraryList {
@@ -98,9 +101,35 @@ export interface CalculationPayload {
 }
 
 export interface LibraryCreateInput {
-  kind: 'function_plot' | 'calculation'
+  kind: 'function_plot' | 'calculation' | 'writing_practice'
   title: string
-  payload: FunctionPlotPayload | CalculationPayload
+  payload: FunctionPlotPayload | CalculationPayload | WritingPracticePayload
+}
+
+export type WritingPracticeKind = 'outline' | 'ai_revision' | 'paragraph' | 'imitation' | 'language' | 'collection'
+
+export interface WritingPracticePayload {
+  kind: WritingPracticeKind
+  content: string
+  source?: string
+  metadata?: Record<string, unknown>
+}
+
+export function updateLibraryItem(id: string, input: {
+  title?: string
+  payload?: WritingPracticePayload
+  updatedAt?: string
+  content?: string
+  themes?: string[]
+  angles?: string[]
+  source?: string | null
+  note?: string | null
+}): Promise<LibraryDetail> {
+  return requestJson<LibraryDetail>(`${LIBRARY_PATH}/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  })
 }
 
 export function fetchLibrary(params: {

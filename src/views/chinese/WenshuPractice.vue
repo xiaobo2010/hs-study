@@ -129,7 +129,7 @@ function fillBlocks(): void {
     if (!m.drafts.practiceBlocks[q.id]) m.drafts.practiceBlocks[q.id] = {}
     b.parts.filter((p) => p.filled).forEach((p) => { m.drafts.practiceBlocks[q.id]![p.role] = p.t })
   })
-  showToast('已填入六格，可直接改')
+  showToast('已填入分段草稿，可以继续修改')
 }
 
 function fillSample(): void {
@@ -265,7 +265,7 @@ watch(() => route.query.card, (id) => {
 
     <template v-if="lib.loaded && currentQ">
       <div class="mb-4 flex flex-wrap items-center gap-1.5">
-        <span class="text-xs text-ink-faint">母题</span>
+        <span class="text-xs text-ink-faint">练习主题</span>
         <button
           type="button"
           class="chip border"
@@ -425,7 +425,7 @@ watch(() => route.query.card, (id) => {
               </div>
             </div>
             <div class="mt-3 flex flex-wrap gap-2">
-              <button type="button" class="btn-ink h-9" @click="fillBlocks">填入下面的六格</button>
+              <button type="button" class="btn-ink h-9" @click="fillBlocks">填入分段草稿</button>
               <button
                 type="button"
                 class="btn-ghost h-9"
@@ -443,7 +443,7 @@ watch(() => route.query.card, (id) => {
                 {{ SLOTS.reduce((n, s) => n + count(blocksOf(currentQ.id)[s] || ''), 0) }} 字 · {{ SLOTS.filter((s) => count(blocksOf(currentQ.id)[s] || '') > 4).length }}/6 格
               </span>
             </div>
-            <p class="mt-1 text-xs leading-6 text-ink-faint">六格不必全填。观点→阐释→事例→分析这四格填满就是一段合格的议论；辩证与总结是加分项。</p>
+            <p class="mt-1 text-xs leading-6 text-ink-faint">按表达需要组织观点、阐释、事例和分析，可补充不同视角或收束。无需填满每一项，结构齐全也不代表论证已经充分。</p>
             <div class="mt-3 space-y-3">
               <div v-for="slot in SLOTS" :key="slot" class="grid items-start gap-1.5 sm:grid-cols-[8rem_minmax(0,1fr)]">
                 <div>
