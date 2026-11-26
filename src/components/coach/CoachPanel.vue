@@ -2,11 +2,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { Brain, Camera, FileText, Paperclip, Send, Sparkles, X } from 'lucide-vue-next'
 import { ChatInput, EmptyState, subjectNames, subjectSoft, subjectText } from 'xiaobo-ui'
-import { useCoachStore } from '@/stores/coach'
+import { useCoachStore, type CoachContext } from '@/stores/coach'
 import CoachMessageList from './CoachMessageList.vue'
 import CoachImageInput from './CoachImageInput.vue'
 import CoachSettingsBar from './CoachSettingsBar.vue'
 import CoachSources from './CoachSources.vue'
+import CoachThinking from './CoachThinking.vue'
 import { removeRef, selectedRefs } from './coachControls'
 import { coachDraft } from './drafts'
 import DictateButton from '@/components/audio/DictateButton.vue'
@@ -15,10 +16,19 @@ import { demoMode, followUpsFor, startersFor } from './context'
 
 const props = withDefaults(
   defineProps<{
-    variant?: 'page' | 'drawer'
+    variant?: 'page' | 'drawer' | 'embed'
+    context?: CoachContext | null
+    suggestable?: boolean
+    wide?: boolean
+    beforeSend?: ((text: string) => string | false | null) | null
   }>(),
-  { variant: 'page' },
+  { variant: 'page', context: null, suggestable: false, wide: false, beforeSend: null },
 )
+
+const emit = defineEmits<{
+  suggest: [text: string]
+  sent: [ok: boolean]
+}>()
 
 const store = useCoachStore()
 const inputRef = ref<{ focus: () => void } | null>(null)
@@ -31,7 +41,11 @@ const imagePanelId = useId()
 const preparing = ref(false)
 const sendError = ref('')
 const creating = ref(false)
-const loadingHistory = ref(!demoMode && props.variant === 'page' && !store.sessionsLoaded)
+const loadingHistory = ref(
+  props.variant === 'embed'
+    ? Boolean(props.context)
+    : !demoMode && props.variant === 'page' && !store.sessionsLoaded,
+)
 const sourcesOpen = ref(false)
 const imagesOpen = ref(false)
 const startersExpanded = ref(false)
@@ -52,6 +66,20 @@ onMounted(async () => {
     narrowQuery.addEventListener('change', syncViewport)
     syncViewport()
   }
+  if (props.variant === 'embed') {
+    if (!props.context) {
+      loadingHistory.value = false
+      return
+    }
+    loadingHistory.value = true
+    try {
+      await store.prepareConversation(props.context)
+      if (!disposed && store.activeId) await store.hydrateConversation(store.activeId)
+    } finally {
+      if (!disposed) loadingHistory.value = false
+    }
+    return
+  }
   if (demoMode || props.variant === 'drawer') return
   try {
     await store.ensureLoaded()
@@ -63,11 +91,11 @@ onMounted(async () => {
 
 const active = computed(() => store.activeConversation)
 const messages = computed(() => active.value?.messages ?? [])
-const context = computed(() => active.value?.context ?? null)
+const context = computed(() => props.context ?? active.value?.context ?? null)
 const subject = computed(() => context.value?.subject ?? 'brand')
 const isEmpty = computed(() => messages.value.length === 0)
 const hasSources = computed(() => selectedRefs.value.length > 0)
-const colWidth = computed(() => (props.variant === 'page' ? 'max-w-5xl' : 'max-w-3xl'))
+const colWidth = computed(() => (props.variant === 'page' || props.wide ? 'max-w-5xl' : 'max-w-3xl'))
 const starters = computed(() => startersFor(subject.value))
 const visibleStarters = computed(() => {
   const all = starters.value
@@ -116,6 +144,14 @@ function clearBackup() {
 }
 
 const liveText = ref('')
+const statusPill = computed(() => {
+  if (loadingHistory.value) return '正在加载会话…'
+  if (creating.value) return '正在准备新会话…'
+  if (preparing.value) return '正在发送…'
+  const status = lastMessage.value?.status
+  if (store.isActiveBusy) return status === 'pending' ? '教练正在思考…' : '教练正在回复…'
+  return ''
+})
 watch(
   () => {
     const m = lastMessage.value
@@ -134,10 +170,17 @@ watch(
 async function doSend() {
   const text = draft.value.trim()
   if (!text || text.length > 2000 || store.isActiveBusy || loadingHistory.value || preparing.value || creating.value) return
+  let outgoing = text
+  if (props.beforeSend) {
+    const result = props.beforeSend(text)
+    if (result === false) return
+    if (typeof result === 'string') outgoing = result
+  }
   const source = currentDraft.value
   const original = source.text
   let targetId = store.activeId
   const version = sessionVersion.value
+  let sentOk = false
   preparing.value = true
   sendError.value = ''
   try {
@@ -159,8 +202,9 @@ async function doSend() {
     if (!ready || (!demoMode && !ready.loaded)) throw new Error('unloaded_conversation')
     if (store.isConversationBusy(targetId)) return
     const beforeIds = new Set(ready.messages.map((m) => m.id))
-    const sending = store.send(text)
-    const accepted = ready.messages.some((m) => !beforeIds.has(m.id) && m.role === 'user' && m.content === text)
+    const sending = store.send(outgoing)
+    const accepted = ready.messages.some((m) => !beforeIds.has(m.id) && m.role === 'user' && m.content === outgoing)
+    sentOk = accepted
     if (accepted) {
       const state = coachDraft(store, targetId)
       if (state.text === original || state.text === original.trimEnd()) state.text = ''
@@ -175,6 +219,7 @@ async function doSend() {
     if (!disposed && store.activeId === targetId) sendError.value = '暂时无法发送，草稿已保留，请重试。'
   } finally {
     preparing.value = false
+    emit('sent', sentOk)
   }
 }
 
@@ -235,7 +280,8 @@ async function newConversation() {
   creating.value = true
   sendError.value = ''
   try {
-    await store.createConversation(props.variant === 'drawer' ? context.value ?? undefined : undefined)
+    const nextContext = props.context ?? (props.variant === 'drawer' ? context.value ?? undefined : undefined)
+    await store.createConversation(nextContext ?? undefined)
   } catch {
     if (!disposed) sendError.value = '新建会话失败，请稍后重试。'
   } finally {
@@ -255,7 +301,7 @@ watch(() => store.activePrefillDraft, (prefill) => {
   const state = coachDraft(store, prefill.conversationId)
   if (!state.text.includes(text)) state.text = [state.text.trimEnd(), text].filter(Boolean).join('\n\n')
   void nextTick(() => {
-    if (!disposed && store.activeId === prefill.conversationId && (props.variant === 'drawer' || !store.drawerOpen)) inputRef.value?.focus()
+    if (!disposed && store.activeId === prefill.conversationId && (props.variant !== 'page' || !store.drawerOpen)) inputRef.value?.focus()
   })
 }, { immediate: true })
 
@@ -349,9 +395,13 @@ defineExpose({ newConversation })
         :class="colWidth"
         :conversation-id="active?.id ?? null"
         :messages="messages"
+        :suggestable="suggestable"
         @retry="onRetry"
+        @suggest="emit('suggest', $event)"
       />
     </div>
+
+    <CoachThinking v-if="statusPill" :label="statusPill" />
 
     <div
       v-if="followUps.length"
@@ -392,6 +442,31 @@ defineExpose({ newConversation })
         </span>
       </div>
 
+      <div class="flex items-center gap-1.5" role="toolbar" aria-label="输入工具">
+        <DictateButton :key="sessionVersion" @transcript="onDictateTranscript" />
+        <button
+          type="button"
+          class="relative grid h-10 w-10 shrink-0 place-items-center rounded-lg border transition-colors"
+          :class="
+            imagesOpen
+              ? 'border-brand/40 bg-brand/[0.06] text-brand'
+              : 'border-line bg-surface text-ink-soft hover:bg-ink/[0.04] hover:text-ink'
+          "
+          :aria-expanded="imagesOpen"
+          :aria-controls="imagePanelId"
+          :aria-label="imagesOpen ? '收起拍照识别' : '拍照识别题目或材料'"
+          :title="imagesOpen ? '收起拍照识别' : '拍照识别'"
+          @click="toggleImages"
+        >
+          <Camera class="h-5 w-5" aria-hidden="true" />
+          <span
+            v-if="!imagesOpen && currentDraft.review"
+            class="absolute right-1 top-1 h-2 w-2 rounded-full bg-brand"
+            aria-hidden="true"
+          />
+        </button>
+      </div>
+
       <ChatInput
         ref="inputRef"
         class="coach-input"
@@ -408,32 +483,6 @@ defineExpose({ newConversation })
       >
         <template #attach-icon>
           <Paperclip class="h-4 w-4" aria-hidden="true" />
-        </template>
-        <template #leading>
-          <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-            <DictateButton :key="sessionVersion" @transcript="onDictateTranscript" />
-            <button
-              type="button"
-              class="relative grid h-10 w-10 shrink-0 place-items-center rounded-lg border transition-colors"
-              :class="
-                imagesOpen
-                  ? 'border-brand/40 bg-brand/[0.06] text-brand'
-                  : 'border-line bg-surface text-ink-soft hover:bg-ink/[0.04] hover:text-ink'
-              "
-              :aria-expanded="imagesOpen"
-              :aria-controls="imagePanelId"
-              :aria-label="imagesOpen ? '收起拍照识别' : '拍照识别题目或材料'"
-              :title="imagesOpen ? '收起拍照识别' : '拍照识别'"
-              @click="toggleImages"
-            >
-              <Camera class="h-5 w-5" aria-hidden="true" />
-              <span
-                v-if="!imagesOpen && currentDraft.review"
-                class="absolute right-1 top-1 h-2 w-2 rounded-full bg-brand"
-                aria-hidden="true"
-              />
-            </button>
-          </div>
         </template>
         <template #send-icon>
           <span class="flex items-center gap-1.5">

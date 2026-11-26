@@ -127,3 +127,15 @@ export function askCoachEssay(topicText: string, text: string, source: string): 
     overLimitAdvice: '全文构思检查建议走「送去作文批改」：那里按全文逐段批改和评分，不受这条字数限制。',
   })
 }
+
+export function askCoachPolish(topicText: string, text: string, source: string): CoachAskResult {
+  return sendBounded({
+    title: '全文润色',
+    source,
+    context: `${topicText}\n${text}`,
+    instruction: '请仅按高中议论文标准润色这篇习作，直接给出润色后的成品，不要只给修改建议、不要分步引导。注意：如果下面带「只发送前 N 字」的截断说明，说明你看到的只是片段——那就做局部润色，只改这段，成品前先注明「局部润色稿（只覆盖发送部分）」，不要声称是全文成品；没有截断说明才按完整全文交付。要求：保留我的中心论点、分论点层次、材料与段落结构，不新增我没有写过的事实；只做表达层提升——删口语和套话、拆长句、修搭配不当与成分残缺、让句间衔接顺一些，判断保持准确，不必刻意对举。成品之后用不超过 3 条短句说明主要改动。',
+    bodyLabel: '题目与习作草稿',
+    body: `作文题目与要求：${topicText.trim() || '未填写'}\n习作草稿：\n${text}`,
+    overLimitAdvice: '全文润色建议一次 2000 字以内：更长的全文请走「AI 点评」按全文逐段批改（不受这条限制），或精简后再润色。截断发送时教练只能做局部润色。',
+  })
+}

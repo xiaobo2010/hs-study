@@ -79,7 +79,7 @@ def _stems():
     return _run(read())
 
 
-def test_script_dry_run_reports_112_and_rolls_back(tmp_path, capsys):
+def test_script_dry_run_reports_57_and_rolls_back(tmp_path, capsys):
     _seed_without_overlay(tmp_path)
     before = _stems()
 
@@ -88,16 +88,16 @@ def test_script_dry_run_reports_112_and_rolls_back(tmp_path, capsys):
     assert _stems() == before
 
     output = capsys.readouterr().out
-    assert "target_total: 112" in output
-    assert "target_collections: passages=32 frames=25 lexicon=55" in output
+    assert "target_total: 57" in output
+    assert "target_collections: passages=32 frames=25" in output
     assert "planned_create: 0" in output
-    assert "planned_update: 112" in output
+    assert "planned_update: 57" in output
     assert "planned_skip: 0" in output
-    assert output.count('"source_key"') == 112
+    assert output.count('"source_key"') == 57
     assert "dry_run: 已回滚，未写入数据库" in output
 
 
-def test_script_apply_updates_112_and_preserves_other_rows(tmp_path, capsys):
+def test_script_apply_updates_57_and_preserves_other_rows(tmp_path, capsys):
     _seed_without_overlay(tmp_path)
 
     async def annotate():
@@ -120,13 +120,10 @@ def test_script_apply_updates_112_and_preserves_other_rows(tmp_path, capsys):
     after = _stems()
 
     changed = {key for key in before if before[key] != after[key]}
-    assert len(changed) == 112
-    assert all(
-        key.startswith(("wenshu:passages:", "wenshu:frames:", "wenshu:lexicon:"))
-        for key in changed
-    )
+    assert len(changed) == 57
+    assert all(key.startswith(("wenshu:passages:", "wenshu:frames:")) for key in changed)
     assert len(before) == 424
-    assert len(before) - len(changed) == 312
+    assert len(before) - len(changed) == 367
 
     async def inspect_row():
         async with SessionLocal() as db:
@@ -144,7 +141,7 @@ def test_script_apply_updates_112_and_preserves_other_rows(tmp_path, capsys):
     assert row.stem["source"]["editorial"]["revision"] == WENSHU_ARGUMENTATIVE_REVISION
 
     output = capsys.readouterr().out
-    assert 'applied_stats: {"total": 112, "created": 0, "updated": 112, "skipped": 0}' in output
+    assert 'applied_stats: {"total": 57, "created": 0, "updated": 57, "skipped": 0}' in output
 
 
 def test_script_second_apply_is_noop(tmp_path, capsys):
@@ -159,10 +156,10 @@ def test_script_second_apply_is_noop(tmp_path, capsys):
         line for line in capsys.readouterr().out.splitlines() if line.startswith("applied_stats: ")
     ]
     assert json.loads(lines[-1].split(": ", 1)[1]) == {
-        "total": 112,
+        "total": 57,
         "created": 0,
         "updated": 0,
-        "skipped": 112,
+        "skipped": 57,
     }
 
 

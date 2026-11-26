@@ -1,11 +1,10 @@
 import type { Component } from 'vue'
-import type { Router } from 'vue-router'
+import type { LocationQuery, LocationQueryRaw, Router } from 'vue-router'
 import {
   BookMarked,
   BookOpenText,
   FileText,
   Layers,
-  ListTree,
   PenLine,
   Quote,
   ScanLine,
@@ -72,7 +71,7 @@ export const wenshuDirectory: WenshuDirGroup[] = [
   {
     label: '写作练习',
     items: [
-      { key: 'practice', title: '主题练习', desc: '写分论点、配素材、成段', icon: Target, path: '/chinese/composition', query: { w: 'practice' } },
+      { key: 'practice', title: '作文写作', desc: '审题、提纲、写作与评改', icon: Target, path: '/chinese/composition', query: { w: 'practice' } },
       { key: 'langup', title: '语言升格', desc: '议论文的观点与论证表达', icon: Sparkles, path: '/chinese/composition', query: { w: 'langup' } },
       { key: 'rewrite', title: '片段修改', desc: '形式体检与改写', icon: PenLine, path: '/chinese/composition', query: { w: 'rewrite' } },
       { key: 'parse', title: '结构分析', desc: '拆解段落范式与形式要素', icon: ScanLine, path: '/chinese/composition', query: { w: 'parse' } },
@@ -80,14 +79,20 @@ export const wenshuDirectory: WenshuDirGroup[] = [
     ],
   },
   {
-    label: '批改工具',
+    label: '习作',
     items: [
-      { key: 'essay', title: '作文批改', desc: '全文批注与分项评价', icon: PenLine, path: '/chinese/composition/essay' },
-      { key: 'outline', title: '写作大纲', desc: '提纲与评判框架', icon: ListTree, path: '/chinese/composition/outline' },
       { key: 'history', title: '习作库', desc: '历次习作与导出', icon: BookMarked, path: '/chinese/composition/essay', query: { tab: 'history' } },
     ],
   },
 ]
+
+export function outlineStepRedirect(to: { query: LocationQuery }): { path: string; query: LocationQueryRaw } {
+  return { path: '/chinese/composition', query: { ...to.query, w: 'practice', step: 'outline' } }
+}
+
+export function essayFlowRedirect(to: { query: LocationQuery }): { path: string; query: LocationQueryRaw } {
+  return { path: '/chinese/composition', query: { ...to.query, w: 'practice' } }
+}
 
 export function findWenshuDirItem(key: string): { group: string; item: WenshuDirItem } | null {
   for (const group of wenshuDirectory) {

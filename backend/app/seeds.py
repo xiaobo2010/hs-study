@@ -39,7 +39,7 @@ WENSHU_COLLECTIONS = (
 )
 WENSHU_KINDS = {"questions": "writing_prompt", "materials": "material"}
 WENSHU_LANGUP_ARGUMENTATIVE_EDITION = "langup-argumentative.json"
-WENSHU_LANGUP_ARGUMENTATIVE_REVISION = "argumentative-langup-2026-11-25"
+WENSHU_LANGUP_ARGUMENTATIVE_REVISION = "argumentative-langup-2026-11-26"
 WENSHU_LANGUP_ARGUMENTATIVE_GENRE = "argumentative"
 WENSHU_LANGUP_ARGUMENTATIVE_COUNT = 22
 WENSHU_LANGUP_ARGUMENTATIVE_IDS = tuple(f"u{index:02d}" for index in range(1, 23))
@@ -99,6 +99,12 @@ WENSHU_ARGUMENTATIVE_FIELD_TYPES = {
     },
 }
 WENSHU_EDITORIAL_META_KEYS = frozenset(("collection", "editorialRevision", "revision"))
+WENSHU_ARGUMENTATIVE_LEXICON_EDITION = "argumentative-lexicon.json"
+WENSHU_ARGUMENTATIVE_LEXICON_REVISION = "argumentative-lexicon-2026-11-26"
+WENSHU_ARGUMENTATIVE_LEXICON_IDENTITY = "w"
+WENSHU_ARGUMENTATIVE_LEXICON_KEYS = frozenset(("w", "next", "cat", "gloss", "bad", "good", "note"))
+WENSHU_ARGUMENTATIVE_LEXICON_REQUIRED_KEYS = frozenset(("w", "cat", "gloss", "bad", "good", "note"))
+WENSHU_ARGUMENTATIVE_LEXICON_META_KEYS = frozenset(("revision", "collection", "identity", "items"))
 
 
 @dataclass
@@ -682,19 +688,35 @@ def _file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _load_lexicon_words(data_dir: Path) -> set[str]:
+def _load_lexicon_source_items(data_dir: Path) -> dict[str, dict]:
     path = data_dir / "lexicon.json"
     if not path.is_file():
         raise ValueError(f"missing wenshu lexicon for langup edition: {path}")
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, list) or not payload:
         raise ValueError(f"invalid wenshu lexicon for langup edition: {path}")
-    words: set[str] = set()
+    items: dict[str, dict] = {}
     for item in payload:
         if not isinstance(item, dict) or not isinstance(item.get("w"), str) or not item["w"].strip():
             raise ValueError(f"invalid wenshu lexicon item for langup edition: {path}")
-        words.add(item["w"].strip())
-    return words
+        word = item["w"].strip()
+        if word in items:
+            raise ValueError(f"duplicate wenshu lexicon word for langup edition: {word}")
+        items[word] = item
+    return items
+
+
+def _lexicon_final_word(item: dict) -> str:
+    next_word = item.get("next")
+    return next_word.strip() if isinstance(next_word, str) else str(item["w"]).strip()
+
+
+def _load_lexicon_words(data_dir: Path) -> set[str]:
+    source_items = _load_lexicon_source_items(data_dir)
+    edition = _load_argumentative_lexicon_edition(data_dir)
+    if edition is None:
+        return set(source_items)
+    return {_lexicon_final_word(item) for item in edition["items"].values()}
 
 
 def _langup_argumentative_type_error(item: dict) -> str:
@@ -902,6 +924,90 @@ def _load_argumentative_edition(data_dir: Path) -> dict | None:
     }
 
 
+def _load_argumentative_lexicon_edition(data_dir: Path) -> dict | None:
+    path = data_dir / WENSHU_ARGUMENTATIVE_LEXICON_EDITION
+    if not path.is_file():
+        return None
+    raw = path.read_bytes()
+    try:
+        document = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"invalid wenshu argumentative lexicon edition: {path}") from error
+    if not isinstance(document, dict):
+        raise ValueError(f"invalid wenshu argumentative lexicon edition: {path}")
+    unknown = set(document) - WENSHU_ARGUMENTATIVE_LEXICON_META_KEYS
+    if unknown:
+        raise ValueError(f"wenshu argumentative lexicon edition has unknown keys: {sorted(unknown)}")
+    revision = str(document.get("revision") or "").strip()
+    if revision != WENSHU_ARGUMENTATIVE_LEXICON_REVISION:
+        raise ValueError(
+            f"wenshu argumentative lexicon edition revision must be {WENSHU_ARGUMENTATIVE_LEXICON_REVISION},"
+            f" got {revision or 'missing'}"
+        )
+    if document.get("collection") != "lexicon":
+        raise ValueError(f"wenshu argumentative lexicon edition collection must be lexicon: {path}")
+    if document.get("identity") != WENSHU_ARGUMENTATIVE_LEXICON_IDENTITY:
+        raise ValueError(
+            f"wenshu argumentative lexicon edition identity must be {WENSHU_ARGUMENTATIVE_LEXICON_IDENTITY}: {path}"
+        )
+    values = document.get("items")
+    if not isinstance(values, list) or len(values) != WENSHU_ARGUMENTATIVE_COLLECTIONS["lexicon"]:
+        raise ValueError(
+            f"wenshu argumentative lexicon edition must contain"
+            f" {WENSHU_ARGUMENTATIVE_COLLECTIONS['lexicon']} items: {path}"
+        )
+    source_items = _load_lexicon_source_items(data_dir)
+    items: dict[str, dict] = {}
+    finals: dict[str, str] = {}
+    for item in values:
+        if not isinstance(item, dict):
+            raise ValueError(f"invalid wenshu argumentative lexicon edition item: {path}")
+        keys = set(item)
+        missing = WENSHU_ARGUMENTATIVE_LEXICON_REQUIRED_KEYS - keys
+        extra = keys - WENSHU_ARGUMENTATIVE_LEXICON_KEYS
+        if missing or extra:
+            raise ValueError(
+                f"wenshu argumentative lexicon edition item is not field-compatible:"
+                f" missing={sorted(missing)} extra={sorted(extra)}"
+            )
+        empty = [key for key in keys if not isinstance(item[key], str) or not item[key].strip()]
+        if empty:
+            raise ValueError(f"wenshu argumentative lexicon edition item has invalid fields: {sorted(empty)}")
+        word = item["w"].strip()
+        if word in items:
+            raise ValueError(f"duplicate wenshu argumentative lexicon source key: {word}")
+        if word not in source_items:
+            raise ValueError(f"wenshu argumentative lexicon edition word is not in the source lexicon: {word}")
+        if "next" in item and item["next"].strip() == word:
+            raise ValueError(f"wenshu argumentative lexicon edition next must differ from w: {word}")
+        final = _lexicon_final_word(item)
+        if len(final) < 2:
+            raise ValueError(f"wenshu argumentative lexicon edition words must be at least 2 characters: {final}")
+        if final in finals:
+            raise ValueError(f"duplicate wenshu argumentative lexicon word: {final}")
+        finals[final] = word
+        items[word] = item
+    missing = sorted(set(source_items) - set(items))
+    extra = sorted(set(items) - set(source_items))
+    if missing or extra:
+        raise ValueError(
+            f"wenshu argumentative lexicon edition does not cover the source lexicon:"
+            f" missing={missing} extra={extra}"
+        )
+    replaced = {word for word, item in items.items() if "next" in item}
+    leftover = sorted(replaced & set(finals))
+    if leftover:
+        raise ValueError(f"wenshu argumentative lexicon edition keeps replaced words: {leftover}")
+    return {
+        "file": WENSHU_ARGUMENTATIVE_LEXICON_EDITION,
+        "bytes": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "revision": revision,
+        "items": items,
+        "words": [_lexicon_final_word(item) for item in items.values()],
+    }
+
+
 def _stem_update_allowed(record: dict) -> bool:
     edition = record.get("editorial_edition")
     if edition == WENSHU_LANGUP_ARGUMENTATIVE_EDITION:
@@ -909,6 +1015,12 @@ def _stem_update_allowed(record: dict) -> bool:
             record.get("collection") == "langup"
             and record.get("editorial_revision") == WENSHU_LANGUP_ARGUMENTATIVE_REVISION
             and record.get("source_key") in WENSHU_LANGUP_ARGUMENTATIVE_SOURCE_KEYS
+        )
+    if edition == WENSHU_ARGUMENTATIVE_LEXICON_EDITION:
+        return (
+            record.get("collection") == "lexicon"
+            and record.get("editorial_revision") == WENSHU_ARGUMENTATIVE_LEXICON_REVISION
+            and str(record.get("source_key") or "").startswith("wenshu:lexicon:")
         )
     return (
         edition == WENSHU_ARGUMENTATIVE_EDITION
@@ -923,6 +1035,7 @@ def load_wenshu(data_dir: Path) -> list[dict]:
     source = _wenshu_source(manifest)
     langup_argumentative_edition = _load_langup_argumentative_edition(data_dir)
     argumentative_edition = _load_argumentative_edition(data_dir)
+    argumentative_lexicon_edition = _load_argumentative_lexicon_edition(data_dir)
     derived = {
         "file": "langup.json",
         "bytes": (data_dir / "langup.json").stat().st_size if (data_dir / "langup.json").is_file() else 0,
@@ -968,7 +1081,26 @@ def load_wenshu(data_dir: Path) -> list[dict]:
                 if not overlay_identity:
                     raise ValueError(f"wenshu {collection} item is missing its overlay id")
                 original_ids[collection].add(overlay_identity)
-                if argumentative_edition is not None:
+                if collection == "lexicon" and argumentative_lexicon_edition is not None:
+                    overlay_item = argumentative_lexicon_edition["items"].get(overlay_identity)
+                    if overlay_item is None:
+                        raise ValueError(
+                            f"wenshu argumentative lexicon edition is missing lexicon:{overlay_identity}"
+                        )
+                    payload = {
+                        "w": _lexicon_final_word(overlay_item),
+                        "cat": overlay_item["cat"],
+                        "gloss": overlay_item["gloss"],
+                        "bad": overlay_item["bad"],
+                        "good": overlay_item["good"],
+                        "note": overlay_item["note"],
+                    }
+                    revised = True
+                    editorial_edition = argumentative_lexicon_edition["file"]
+                    editorial_revision = argumentative_lexicon_edition["revision"]
+                    editorial_bytes = argumentative_lexicon_edition["bytes"]
+                    editorial_sha256 = argumentative_lexicon_edition["sha256"]
+                elif argumentative_edition is not None:
                     overlay_item = argumentative_edition["items"][collection].get(overlay_identity)
                     if overlay_item is None:
                         raise ValueError(
@@ -982,6 +1114,8 @@ def load_wenshu(data_dir: Path) -> list[dict]:
                     revised = True
                     editorial_edition = argumentative_edition["file"]
                     editorial_revision = argumentative_edition["revision"]
+                    editorial_bytes = argumentative_edition["bytes"]
+                    editorial_sha256 = argumentative_edition["sha256"]
             record_source = dict(source)
             if revised:
                 if collection == "langup":
@@ -998,8 +1132,8 @@ def load_wenshu(data_dir: Path) -> list[dict]:
                         "revision": editorial_revision,
                         "collection": collection,
                         "source_file": editorial_edition,
-                        "source_bytes": argumentative_edition["bytes"],
-                        "source_sha256": argumentative_edition["sha256"],
+                        "source_bytes": editorial_bytes,
+                        "source_sha256": editorial_sha256,
                         "derived_from": {
                             "file": f"{collection}.json",
                             "bytes": path.stat().st_size,
@@ -1040,6 +1174,20 @@ def load_wenshu(data_dir: Path) -> list[dict]:
                     f"wenshu argumentative edition {collection} covers {len(original_ids[collection])} items,"
                     f" expected {expected}"
                 )
+    if argumentative_lexicon_edition is not None:
+        overlay_ids = set(argumentative_lexicon_edition["items"])
+        missing = sorted(original_ids["lexicon"] - overlay_ids)
+        extra = sorted(overlay_ids - original_ids["lexicon"])
+        if missing or extra:
+            raise ValueError(
+                f"wenshu argumentative lexicon edition does not match source ids:"
+                f" missing={missing} extra={extra}"
+            )
+        if len(original_ids["lexicon"]) != WENSHU_ARGUMENTATIVE_COLLECTIONS["lexicon"]:
+            raise ValueError(
+                f"wenshu argumentative lexicon edition covers {len(original_ids['lexicon'])} items,"
+                f" expected {WENSHU_ARGUMENTATIVE_COLLECTIONS['lexicon']}"
+            )
     return records
 
 

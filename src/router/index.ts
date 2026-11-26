@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AppLayout from '@/layouts/AppLayout.vue'
 import { useAuthStore } from '@/stores/auth'
+import { essayFlowRedirect, outlineStepRedirect } from '@/views/chinese/wenshuNav'
 import { preloadableRoute } from './route-preload'
 
 const loadComposition = preloadableRoute(() => import('@/views/chinese/CompositionView.vue'))
@@ -105,12 +106,12 @@ const router = createRouter({
           name: 'chinese-composition-essay',
           component: loadComposition,
           props: { mode: 'essay' },
+          beforeEnter: (to) => (to.query.tab === 'history' ? true : essayFlowRedirect(to)),
         },
         {
           path: 'chinese/composition/outline',
           name: 'chinese-composition-outline',
-          component: loadComposition,
-          props: { mode: 'outline' },
+          redirect: (to) => outlineStepRedirect(to),
         },
         {
           path: 'chinese/materials',

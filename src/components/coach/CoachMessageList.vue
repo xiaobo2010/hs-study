@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowDown, BookmarkPlus, Copy, RefreshCw } from 'lucide-vue-next'
+import { ArrowDown, BookmarkPlus, Copy, RefreshCw, Wand2 } from 'lucide-vue-next'
 import { ChatMessage, TypingIndicator } from 'xiaobo-ui'
 import { useCoachStore, type CoachMessage } from '@/stores/coach'
 import { saveWritingPractice } from '@/api/writingPractice'
 import { useAuthStore } from '@/stores/auth'
+import { coachErrorText } from './errors'
 import { formatClock, shortRequestId } from './context'
 import CoachArtifactView from './CoachArtifact.vue'
 import { anchorScrollTop, resolveScrollIntent } from './scroll-follow'
@@ -12,10 +13,12 @@ import { anchorScrollTop, resolveScrollIntent } from './scroll-follow'
 const props = defineProps<{
   conversationId: string | null
   messages: CoachMessage[]
+  suggestable?: boolean
 }>()
 
 const emit = defineEmits<{
   retry: [messageId: string]
+  suggest: [text: string]
 }>()
 
 const WINDOW = 30
@@ -229,6 +232,7 @@ watch(
             :text="m.content"
             :status="m.status"
             :error-code="m.errorCode"
+            :error-text="coachErrorText(m.errorCode)"
             :time="formatClock(m.createdAt)"
           >
             <template v-for="(artifact, index) in m.artifacts" :key="index">
@@ -289,6 +293,13 @@ watch(
                   copiedId === m.id ? '已复制' : copyFailedId === m.id ? '复制失败' : '复制'
                 }}
               </button>
+              <button
+                v-if="m.role === 'assistant' && m.status === 'done' && suggestable && m.content"
+                type="button"
+                class="btn-ghost h-10 px-3 text-xs"
+                aria-label="把这条回复作为修改建议"
+                @click="emit('suggest', m.content)"
+              ><Wand2 class="h-3.5 w-3.5" />用作修改建议</button>
               <button
                 v-if="m.role === 'assistant' && m.status === 'done' && isChinese"
                 type="button"

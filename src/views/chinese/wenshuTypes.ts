@@ -1,4 +1,38 @@
+import type { FeedbackState, MindmapDoc } from './outlineMindmap'
+
 export type WenshuMaterialType = 'person' | 'theory' | 'event' | 'quote' | 'poem'
+
+export type WenshuParaMode = 'text' | 'slots'
+
+export interface WenshuFlowPara {
+  id: string
+  mode: WenshuParaMode
+  text: string
+  slots: Record<string, string>
+}
+
+export interface WenshuFlowDoc {
+  questionId: string
+  topicText: string
+  title: string
+  claim: string
+  outlineDraft: string
+  outline: MindmapDoc
+  outlineFeedback: FeedbackState | null
+  intro: string
+  paras: WenshuFlowPara[]
+  outro: string
+}
+
+export interface WenshuFlowReviewSession<R = unknown> {
+  review: R | null
+  workId: number | null
+  versionId: number | null
+  savedId: string
+  savedSnapshot: string
+  savedCount: number
+  stale: boolean
+}
 
 export interface WenshuMaterial {
   id: string
@@ -185,6 +219,7 @@ export interface WenshuMe {
     questionDrafts: Record<string, string>
     langupDrafts: Record<string, string>
     passNotes: Record<string, string>
+    flowDocs: Record<string, WenshuFlowDoc>
   }
   practice: {
     mother: string

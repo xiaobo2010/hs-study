@@ -52,14 +52,14 @@ function invalidateTopic(initial = false) {
 }
 
 onMounted(async () => {
-  const handoff = takeHandoff('essay')
+  const handoff = history.value ? null : takeHandoff('essay')
   if (handoff) {
     title.value = handoff.title ?? ''
     text.value = handoff.text
     presetTopicText.value = handoff.topicText ?? ''
     saved.value = snapshot()
   }
-  if (!useMock || handoff) return
+  if (history.value || !useMock || handoff) return
   const revision = topicRevision
   try {
     const example = await fetchEssayReview()
@@ -172,7 +172,7 @@ function startNewEssay() {
               <Send class="h-4 w-4" aria-hidden="true" />{{ reviewing ? '批改中…' : '提交批改' }}
             </button>
           </div>
-          <p v-if="reviewing" class="text-sm text-ink-faint" role="status">正在生成批注和评分，约几十秒。</p>
+          <p v-if="reviewing" class="text-sm text-ink-faint" role="status">正在生成批注和评分。草稿保稿，评完可以继续改。</p>
           <p v-if="reviewError" class="rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
             批改失败：{{ reviewError }}
           </p>

@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { ApiError, requestJson, requestJsonCached } from '@/api/client'
 import { dropLocalCache } from '@/lib/local-cache'
+import { normalizeFlowDocs } from './compositionFlow'
 import type {
   WenshuDrill,
   WenshuEssay,
@@ -19,7 +20,7 @@ const LIBRARY_PATH = '/api/v1/chinese/wenshu/library'
 const CARDS_PATH = '/api/v1/chinese/wenshu/cards'
 const ME_PATH = '/api/v1/chinese/wenshu/me'
 
-export const WENSHU_LIBRARY_EDITION = 'langup-argumentative-2026-11-25'
+export const WENSHU_LIBRARY_EDITION = 'composition-workflow-2026-11-26'
 const WENSHU_LIBRARY_CACHE_KEY = `wenshu-library:${WENSHU_LIBRARY_EDITION}`
 
 type Raw = Record<string, unknown>
@@ -264,6 +265,7 @@ function pickMe(raw: unknown): WenshuMe {
       questionDrafts: asRecord(drafts.questionDrafts) as Record<string, string>,
       langupDrafts: asRecord(drafts.langupDrafts) as Record<string, string>,
       passNotes: asRecord(drafts.passNotes) as Record<string, string>,
+      flowDocs: normalizeFlowDocs(drafts.flowDocs),
     },
     practice: {
       ...practice,
@@ -317,6 +319,7 @@ export function emptyWenshuMe(): WenshuMe {
       questionDrafts: {},
       langupDrafts: {},
       passNotes: {},
+      flowDocs: {},
     },
     practice: { mother: '', questionId: '', claim: '', cardId: '' },
     questionEdits: {},
