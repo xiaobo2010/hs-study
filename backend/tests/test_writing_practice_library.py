@@ -18,6 +18,14 @@ STUDENT = auth_headers()
 OTHER = auth_headers(uid="uid-practice-other", username="practice-other")
 
 
+@pytest.fixture(autouse=True)
+def idle_worker(monkeypatch: pytest.MonkeyPatch):
+    async def _nothing(db):
+        return None
+
+    monkeypatch.setattr("app.workers.claim_next", _nothing)
+
+
 def _run(coro):
     return asyncio.run(coro)
 

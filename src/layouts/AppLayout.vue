@@ -46,7 +46,7 @@ const isMobileWorkspace = computed(() =>
   || route.path.startsWith('/courseware/'),
 )
 const mobileSubjectGroups = navGroups.filter((group) => group.key !== 'brand' || group.label === '学习工具')
-const useCompositionRail = computed(() => Boolean(compositionActiveKey(route)) && ui.sidebarCollapsed)
+const useCompositionRail = computed(() => Boolean(compositionActiveKey(route)))
 
 const planBadges: Record<Exclude<PlanKey, 'owner'>, { text: string; class: string }> = {
   premium: { text: '赞助档', class: 'bg-brand/10 text-brand' },
@@ -115,6 +115,7 @@ function openCoach() {
           <CompositionRail
             v-if="useCompositionRail"
             class="shell-sidebar fixed inset-y-0 left-0 z-40 hidden flex-col md:flex"
+            :collapsed="ui.sidebarCollapsed"
             @toggle="ui.toggleSidebar()"
           />
           <AppSidebar

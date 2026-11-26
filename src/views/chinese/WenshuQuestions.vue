@@ -203,7 +203,7 @@ function sendToPractice(q: WenshuQuestion): void {
     m.practice.cardId = ''
     if (draftOf(q.id).trim()) m.practice.claim = ''
   })
-  goW(router, 'practice')
+  goW(router, 'practice', { question: q.id, step: 'write' })
 }
 </script>
 
@@ -361,7 +361,7 @@ function sendToPractice(q: WenshuQuestion): void {
 
             <div class="flex flex-wrap gap-2">
               <button type="button" class="btn-ghost h-9" @click="openForm(q)"><Pencil class="h-3.5 w-3.5" aria-hidden="true" />修改本题</button>
-              <button type="button" class="btn-ghost h-9" @click="sendToPractice(q)">拿去练仿写 →</button>
+              <button type="button" class="btn-ghost h-9" @click="sendToPractice(q)">去写全文 →</button>
               <button type="button" class="btn-ghost h-9" @click="copyText(q.material, '题面已复制')">复制题面</button>
               <button v-if="q.edited && !q.mine" type="button" class="btn-ghost h-9" @click="resetQuestion(q)"><RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />恢复原样</button>
               <button v-if="q.mine" type="button" class="btn-ghost h-9 text-danger" @click="removeQuestion(q)"><Trash2 class="h-3.5 w-3.5" aria-hidden="true" />删除</button>

@@ -8,6 +8,7 @@ import { createWritingMaterial } from '@/api/chinese'
 import { useAuthStore } from '@/stores/auth'
 import { askCoachCompose } from './wenshuCoach'
 import { goW } from './wenshuNav'
+import { filterByMother, wenshuMothers } from './wenshuMothers'
 import { copyText, showToast, useWenshuMe } from './wenshuStore'
 import type { WenshuMaterial, WenshuMyPassage } from './wenshuTypes'
 import WenshuMaterialDetail from './WenshuMaterialDetail.vue'
@@ -69,7 +70,7 @@ const typeFilter = ref('')
 const eraFilter = ref('')
 const fieldFilter = ref('')
 const regionFilter = ref('')
-const themeFilter = ref('')
+const motherFilter = ref('')
 const favOnly = ref(false)
 const kw = ref('')
 const detail = ref<WenshuMaterial | null>(null)
@@ -77,12 +78,6 @@ const tryClaim = ref('')
 const tryOut = ref<ReturnType<typeof composeFrame> | null>(null)
 
 const all = computed<WenshuMaterial[]>(() => lib.data?.cards ?? [])
-
-const themes = computed(() => {
-  const map: Record<string, number> = {}
-  all.value.forEach((m) => (m.themes || []).forEach((t) => { map[t] = (map[t] || 0) + 1 }))
-  return Object.keys(map).sort((a, b) => map[b]! - map[a]!).slice(0, 16).map((t) => ({ t, n: map[t]! }))
-})
 
 const fields = computed(() => {
   const set = new Set<string>()
@@ -96,7 +91,7 @@ const list = computed(() => {
   if (eraFilter.value) out = out.filter((m) => m.eraKey === eraFilter.value)
   if (fieldFilter.value) out = out.filter((m) => m.field === fieldFilter.value)
   if (regionFilter.value) out = out.filter((m) => (m.region || '外国') === regionFilter.value)
-  if (themeFilter.value) out = out.filter((m) => (m.themes || []).includes(themeFilter.value))
+  if (motherFilter.value) out = filterByMother(out, motherFilter.value)
   if (favOnly.value) out = out.filter((m) => me.fav.includes(m.id))
   const k = kw.value.trim()
   if (k) out = out.filter((m) => (m.title + m.text + (m.quote || '') + (m.themes || []).join('')).includes(k))
@@ -169,7 +164,7 @@ function pickType(t: string): void {
   eraFilter.value = ''
   fieldFilter.value = ''
   regionFilter.value = ''
-  themeFilter.value = ''
+  motherFilter.value = ''
 }
 
 function toggleFav(m: WenshuMaterial): void {
@@ -332,21 +327,21 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
         >{{ r || '全部' }}</button>
       </div>
       <div class="mb-4 flex flex-wrap items-center gap-1.5">
-        <span class="text-xs text-ink-faint">话题</span>
+        <span class="text-xs text-ink-faint">母题</span>
         <button
           type="button"
           class="chip border"
-          :class="!themeFilter ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-          @click="themeFilter = ''"
+          :class="!motherFilter ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+          @click="motherFilter = ''"
         >全部</button>
         <button
-          v-for="t in themes"
-          :key="t.t"
+          v-for="mo in wenshuMothers"
+          :key="mo.id"
           type="button"
           class="chip border"
-          :class="themeFilter === t.t ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-          @click="themeFilter = t.t"
-        >{{ t.t }}</button>
+          :class="motherFilter === mo.id ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+          @click="motherFilter = mo.id"
+        >{{ mo.name }}</button>
         <span class="ml-auto text-xs text-ink-faint">当前 {{ list.length }} 张 · {{ groups.length }} 组</span>
       </div>
 

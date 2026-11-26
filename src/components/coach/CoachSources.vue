@@ -229,7 +229,8 @@ function kindLabel(kind: string): string {
       </div>
     </div>
 
-    <footer v-if="micSupported || store.memoryEnabled" class="shrink-0 border-t border-line px-4 py-2.5">
+    <footer class="shrink-0 border-t border-line px-4 py-2.5">
+      <p class="text-2xs leading-5 text-ink-soft">课件按摘要和节选给 AI 看；图片和记忆文件有大小上限，太大的引用不了，换小一点的再试。</p>
       <p v-if="store.memoryEnabled" class="text-2xs leading-5 text-ink-soft">开启记忆检索后，相关记忆会发送给 AI 服务。</p>
       <p v-if="micSupported" class="text-2xs leading-5 text-ink-soft">录音会上传到语音转写服务，结果先填入草稿。</p>
     </footer>

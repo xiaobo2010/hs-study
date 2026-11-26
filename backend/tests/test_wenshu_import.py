@@ -12,6 +12,8 @@ from app.models import ContentItem, User
 from app.seeds import (
     DEFAULT_DATA_DIR,
     WENSHU_ARGUMENTATIVE_EDITION,
+    WENSHU_ARGUMENTATIVE_LEXICON_EDITION,
+    WENSHU_ARGUMENTATIVE_LEXICON_REVISION,
     WENSHU_ARGUMENTATIVE_REVISION,
     WENSHU_COLLECTIONS,
     import_context_supplement,
@@ -459,10 +461,10 @@ def test_argumentative_overlay_is_optional_and_leaves_original_payloads(tmp_path
             str(item["id"]) if "id" in item else item["w"]: item
             for item in json.loads((WENSHU_DIR / f"{collection}.json").read_text(encoding="utf-8"))
         }
-        for collection in ARGUMENTATIVE_COUNTS
+        for collection in ("passages", "frames")
     }
-    assert sum(1 for record in records if record["revised"]) == 22
-    for collection in ARGUMENTATIVE_COUNTS:
+    assert sum(1 for record in records if record["revised"]) == 22 + 55
+    for collection in ("passages", "frames"):
         rows = [record for record in records if record["collection"] == collection]
         assert len(rows) == ARGUMENTATIVE_COUNTS[collection]
         for record in rows:
@@ -470,12 +472,33 @@ def test_argumentative_overlay_is_optional_and_leaves_original_payloads(tmp_path
             assert record["payload"] == original[collection][identity]
             assert record["revised"] is False
             assert "editorial" not in record["stem"]["source"]
+    lexicon_rows = [record for record in records if record["collection"] == "lexicon"]
+    assert len(lexicon_rows) == ARGUMENTATIVE_COUNTS["lexicon"]
+    for record in lexicon_rows:
+        assert record["revised"] is True
+        assert record["editorial_revision"] == WENSHU_ARGUMENTATIVE_LEXICON_REVISION
+        assert record["stem"]["source"]["editorial"]["source_file"] == WENSHU_ARGUMENTATIVE_LEXICON_EDITION
 
 
 def test_argumentative_overlay_covers_112_ids_and_keeps_source_keys_and_order(tmp_path):
     original_records = load_wenshu(_without_overlay(tmp_path))
     original_by_key = {record["source_key"]: record for record in original_records}
     records = load_wenshu(_overlay_dir(tmp_path))
+    layers = {
+        "passages": (WENSHU_ARGUMENTATIVE_EDITION, WENSHU_ARGUMENTATIVE_REVISION),
+        "frames": (WENSHU_ARGUMENTATIVE_EDITION, WENSHU_ARGUMENTATIVE_REVISION),
+        "lexicon": (WENSHU_ARGUMENTATIVE_LEXICON_EDITION, WENSHU_ARGUMENTATIVE_LEXICON_REVISION),
+    }
+    lexicon_original = {
+        item["w"]: item
+        for item in json.loads((WENSHU_DIR / "lexicon.json").read_text(encoding="utf-8"))
+    }
+    lexicon_anchor = {
+        (item["next"] if "next" in item else item["w"]): item["w"]
+        for item in json.loads((WENSHU_DIR / WENSHU_ARGUMENTATIVE_LEXICON_EDITION).read_text(encoding="utf-8"))[
+            "items"
+        ]
+    }
 
     assert len(records) == 424
     assert [record["source_key"] for record in records] == [
@@ -487,21 +510,31 @@ def test_argumentative_overlay_covers_112_ids_and_keeps_source_keys_and_order(tm
         if record["revised"] and record["collection"] in ARGUMENTATIVE_COUNTS
     ]
     assert Counter(record["collection"] for record in revised) == ARGUMENTATIVE_COUNTS
-    assert all(record["editorial_revision"] == WENSHU_ARGUMENTATIVE_REVISION for record in revised)
 
-    overlay_sha = hashlib.sha256((tmp_path / "wenshu" / WENSHU_ARGUMENTATIVE_EDITION).read_bytes()).hexdigest()
+    overlay_dir = tmp_path / "wenshu"
+    overlay_sha = {
+        name: hashlib.sha256((overlay_dir / name).read_bytes()).hexdigest()
+        for name in (WENSHU_ARGUMENTATIVE_EDITION, WENSHU_ARGUMENTATIVE_LEXICON_EDITION)
+    }
     for record in revised:
+        edition, revision = layers[record["collection"]]
+        assert record["editorial_revision"] == revision
         original = original_by_key[record["source_key"]]
         assert record["source_key"] == original["source_key"]
-        assert record["payload"] != original["payload"]
+        if record["collection"] == "lexicon":
+            anchor = lexicon_anchor[record["payload"]["w"]]
+            assert anchor in lexicon_original
+            assert record["payload"] != lexicon_original[anchor]
+        else:
+            assert record["payload"] != original["payload"]
         authority = record["stem"]["source"]["editorial"]
-        assert authority["revision"] == WENSHU_ARGUMENTATIVE_REVISION
+        assert authority["revision"] == revision
         assert authority["collection"] == record["collection"]
-        assert authority["source_file"] == WENSHU_ARGUMENTATIVE_EDITION
-        assert authority["source_sha256"] == overlay_sha
+        assert authority["source_file"] == edition
+        assert authority["source_sha256"] == overlay_sha[edition]
         assert authority["derived_from"]["file"] == f"{record['collection']}.json"
         assert authority["derived_from"]["sha256"] == hashlib.sha256(
-            (tmp_path / "wenshu" / f"{record['collection']}.json").read_bytes()
+            (overlay_dir / f"{record['collection']}.json").read_bytes()
         ).hexdigest()
 
     for record in records:
@@ -602,7 +635,7 @@ def test_argumentative_import_updates_only_controlled_stems_and_is_idempotent(tm
         before_stem,
         material_stem,
     ) = _run(run())
-    assert first == {"total": 424, "created": 0, "updated": 112, "skipped": 312}
+    assert first == {"total": 424, "created": 0, "updated": 57, "skipped": 367}
     assert second == {"total": 424, "created": 0, "updated": 0, "skipped": 424}
     assert len(rows) == 424
 
@@ -623,7 +656,7 @@ def test_argumentative_import_updates_only_controlled_stems_and_is_idempotent(tm
         for item in rows
         if (item.stem or {}).get("source", {}).get("editorial", {}).get("revision")
         == WENSHU_ARGUMENTATIVE_REVISION
-    ) == 112
+    ) == 57
 
 
 def test_generic_revised_flag_cannot_overwrite_uncontrolled_stem():
@@ -686,11 +719,11 @@ def test_argumentative_dry_run_reports_planned_updates_without_persisting(tmp_pa
     dry = _run(run_import(data_dir, {"chinese"}, dry_run=True))
     assert dry["chinese_wenshu_total"] == 424
     assert dry["chinese_wenshu_created"] == 0
-    assert dry["chinese_wenshu_updated"] == 112
+    assert dry["chinese_wenshu_updated"] == 57
     assert _run(stems()) == before
 
     first = _run(run_import(data_dir, {"chinese"}))
-    assert first["chinese_wenshu_updated"] == 112
+    assert first["chinese_wenshu_updated"] == 57
     second = _run(run_import(data_dir, {"chinese"}))
     assert second["chinese_wenshu_created"] == 0
     assert second["chinese_wenshu_updated"] == 0
@@ -701,6 +734,10 @@ def test_repository_argumentative_overlay_covers_exactly_112_records():
     overlay_path = WENSHU_DIR / WENSHU_ARGUMENTATIVE_EDITION
     overlay = json.loads(overlay_path.read_text(encoding="utf-8"))
     assert overlay["revision"] == WENSHU_ARGUMENTATIVE_REVISION
+    lexicon_overlay = json.loads(
+        (WENSHU_DIR / WENSHU_ARGUMENTATIVE_LEXICON_EDITION).read_text(encoding="utf-8")
+    )
+    assert lexicon_overlay["revision"] == WENSHU_ARGUMENTATIVE_LEXICON_REVISION
     records = load_wenshu(WENSHU_DIR)
     revised = [
         record
@@ -708,10 +745,15 @@ def test_repository_argumentative_overlay_covers_exactly_112_records():
         if record["collection"] in ARGUMENTATIVE_COUNTS and record["revised"]
     ]
     assert Counter(record["collection"] for record in revised) == ARGUMENTATIVE_COUNTS
+    assert Counter(record["editorial_edition"] for record in revised) == {
+        WENSHU_ARGUMENTATIVE_EDITION: 57,
+        WENSHU_ARGUMENTATIVE_LEXICON_EDITION: 55,
+    }
     assert len(revised) == 112
-    assert all(record["editorial_revision"] == WENSHU_ARGUMENTATIVE_REVISION for record in revised)
+    revisions = {record["editorial_revision"] for record in revised}
+    assert revisions == {WENSHU_ARGUMENTATIVE_REVISION, WENSHU_ARGUMENTATIVE_LEXICON_REVISION}
     assert all(
-        record["stem"]["source"]["editorial"]["revision"] == WENSHU_ARGUMENTATIVE_REVISION
+        record["stem"]["source"]["editorial"]["revision"] == record["editorial_revision"]
         for record in revised
     )
 

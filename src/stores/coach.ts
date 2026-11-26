@@ -13,6 +13,7 @@ import {
 } from '@/api/coach'
 import { useMock } from '@/lib/mode'
 import { isAbortError } from '@/lib/sse'
+import { useAuthStore } from '@/stores/auth'
 import { subjectNames } from 'xiaobo-ui'
 import type {
   CoachArtifact,
@@ -71,6 +72,15 @@ function nowISO(): string {
 
 function uid(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function coachOwnerKey(): string {
+  try {
+    const auth = useAuthStore() as { user: { id: string | number } | null }
+    return auth.user ? `user:${auth.user.id}` : 'anonymous'
+  } catch {
+    return 'unknown'
+  }
 }
 
 function scheduleFrame(cb: () => void): number {
@@ -334,6 +344,7 @@ export const useCoachStore = defineStore('coach', {
         reasoningEnabled: controls.reasoningEnabled,
         reasoningEffort: controls.reasoningEffort,
         libraryItemIds: [] as string[],
+        prepareSeq: 0,
       }
     }
     return {
@@ -349,6 +360,7 @@ export const useCoachStore = defineStore('coach', {
       reasoningEnabled: controls.reasoningEnabled,
       reasoningEffort: controls.reasoningEffort,
       libraryItemIds: [] as string[],
+      prepareSeq: 0,
     }
   },
   getters: {
@@ -571,6 +583,39 @@ export const useCoachStore = defineStore('coach', {
 
     openDrawer(context?: CoachContext): void {
       void this.openDrawerConversation(context).catch(() => undefined)
+    },
+
+    invalidatePrepares(): void {
+      this.prepareSeq++
+      this.prefillDraft = null
+    },
+
+    async prepareConversation(context: CoachContext): Promise<string | null> {
+      const seq = ++this.prepareSeq
+      const owner = coachOwnerKey()
+      const ownerDropped = (): boolean => {
+        if (coachOwnerKey() === owner) return false
+        this.prepareSeq++
+        return true
+      }
+      if (!useMock) await this.ensureLoaded()
+      if (ownerDropped()) return null
+      if (seq !== this.prepareSeq) return null
+      const existing = this.findConversationByContext(context)
+      let targetId: string
+      if (existing) {
+        existing.context = { ...context }
+        targetId = existing.id
+      } else {
+        targetId = await this.createConversation({ ...context })
+      }
+      if (ownerDropped()) return null
+      if (seq !== this.prepareSeq) return null
+      this.activeId = targetId
+      this.persist()
+      if (!useMock) await this.hydrateConversation(targetId)
+      if (ownerDropped()) return null
+      return targetId
     },
 
     async openWithContext(context: CoachContext, prompt?: string): Promise<void> {

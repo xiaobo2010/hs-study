@@ -15,6 +15,8 @@ from app.seeds import (
     DEFAULT_DATA_DIR,
     WENSHU_ARGUMENTATIVE_COLLECTIONS,
     WENSHU_ARGUMENTATIVE_EDITION,
+    WENSHU_ARGUMENTATIVE_LEXICON_EDITION,
+    WENSHU_ARGUMENTATIVE_LEXICON_REVISION,
     WENSHU_ARGUMENTATIVE_REVISION,
     WENSHU_LANGUP_ARGUMENTATIVE_EDITION,
     WENSHU_LANGUP_ARGUMENTATIVE_IDS,
@@ -29,6 +31,7 @@ LANGUP_PATH = WENSHU_DIR / "langup.json"
 EDITION_PATH = WENSHU_DIR / WENSHU_LANGUP_ARGUMENTATIVE_EDITION
 ARCHIVE_PATH = WENSHU_DIR / "langup-narrative.json"
 LEXICON_PATH = WENSHU_DIR / "lexicon.json"
+LEXICON_EDITION_PATH = WENSHU_DIR / WENSHU_ARGUMENTATIVE_LEXICON_EDITION
 MANIFEST_PATH = WENSHU_DIR / "manifest.json"
 
 
@@ -76,12 +79,17 @@ def _edition_dir(tmp_path, name: str, mutate) -> Path:
 def test_argumentative_langup_edition_matches_contract():
     source = _json(LANGUP_PATH)
     edition = _json(EDITION_PATH)
-    lexicon = {item["w"] for item in _json(LEXICON_PATH)}
+    lexicon_edition = _json(LEXICON_EDITION_PATH)
+    lexicon = {
+        item["next"] if "next" in item else item["w"] for item in lexicon_edition["items"]
+    }
+    anchors = {item["w"] for item in lexicon_edition["items"]}
 
     assert len(source) == 22
     assert [item["id"] for item in edition] == [item["id"] for item in source]
     assert tuple(item["id"] for item in edition) == WENSHU_LANGUP_ARGUMENTATIVE_IDS
     assert len(lexicon) == 55
+    assert anchors == {item["w"] for item in _json(LEXICON_PATH)}
 
     for item, original in zip(edition, source):
         assert set(item) == {
@@ -217,9 +225,13 @@ def test_load_wenshu_overlays_argumentative_langup_and_keeps_extraction_provenan
         if collection in WENSHU_ARGUMENTATIVE_COLLECTIONS:
             assert record["revised"] is True
             editorial = record["stem"]["source"]["editorial"]
-            assert editorial["revision"] == WENSHU_ARGUMENTATIVE_REVISION
             assert editorial["collection"] == collection
-            assert editorial["source_file"] == WENSHU_ARGUMENTATIVE_EDITION
+            if collection == "lexicon":
+                assert editorial["revision"] == WENSHU_ARGUMENTATIVE_LEXICON_REVISION
+                assert editorial["source_file"] == WENSHU_ARGUMENTATIVE_LEXICON_EDITION
+            else:
+                assert editorial["revision"] == WENSHU_ARGUMENTATIVE_REVISION
+                assert editorial["source_file"] == WENSHU_ARGUMENTATIVE_EDITION
         else:
             assert record["revised"] is False
             assert "editorial" not in record["stem"]["source"]

@@ -19,13 +19,19 @@ from app.models import ContentItem
 from app.seeds import (
     WENSHU_ARGUMENTATIVE_COLLECTIONS,
     WENSHU_ARGUMENTATIVE_EDITION,
+    WENSHU_ARGUMENTATIVE_LEXICON_EDITION,
     WENSHU_ARGUMENTATIVE_REVISION,
     _stem_update_allowed,
     import_wenshu_records_with_stats,
     load_wenshu,
 )
 
-TARGET_TOTAL = sum(WENSHU_ARGUMENTATIVE_COLLECTIONS.values())
+TARGET_COLLECTIONS = {
+    name: count
+    for name, count in WENSHU_ARGUMENTATIVE_COLLECTIONS.items()
+    if name != "lexicon"
+}
+TARGET_TOTAL = sum(TARGET_COLLECTIONS.values())
 
 
 def _select_records(data_dir: Path) -> list[dict]:
@@ -33,17 +39,18 @@ def _select_records(data_dir: Path) -> list[dict]:
     selected = [
         record
         for record in records
-        if record["collection"] in WENSHU_ARGUMENTATIVE_COLLECTIONS
+        if record["collection"] in TARGET_COLLECTIONS
         and record.get("editorial_edition") == WENSHU_ARGUMENTATIVE_EDITION
         and record.get("editorial_revision") == WENSHU_ARGUMENTATIVE_REVISION
         and _stem_update_allowed(record)
     ]
     counts = Counter(record["collection"] for record in selected)
-    expected = Counter(WENSHU_ARGUMENTATIVE_COLLECTIONS)
+    expected = Counter(TARGET_COLLECTIONS)
     if counts != expected or len(selected) != TARGET_TOTAL:
         raise ValueError(
             "议论文覆盖层集合或 revision 不匹配："
             f"expected={dict(expected)} actual={dict(counts)} total={len(selected)}"
+            f"（lexicon 由 {WENSHU_ARGUMENTATIVE_LEXICON_EDITION} 受控导入）"
         )
     return selected
 
@@ -112,7 +119,7 @@ def _print_plan(records: list[dict], existing: dict[str, ContentItem], plan: dic
     print(f"target_total: {TARGET_TOTAL}")
     print(
         "target_collections: "
-        + " ".join(f"{name}={count}" for name, count in WENSHU_ARGUMENTATIVE_COLLECTIONS.items())
+        + " ".join(f"{name}={count}" for name, count in TARGET_COLLECTIONS.items())
     )
     print(f"planned_create: {plan['create']}")
     print(f"planned_update: {plan['update']}")

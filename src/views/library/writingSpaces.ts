@@ -163,7 +163,7 @@ export function matchesView(item: LibraryItem, view: SpaceView, resolved?: strin
 }
 
 export function outlineHref(id: string): string {
-  return `/chinese/composition/outline?practice=${encodeURIComponent(id)}`
+  return `/chinese/composition?w=practice&step=outline&practice=${encodeURIComponent(id)}`
 }
 
 export function splitTags(raw: string): string[] {

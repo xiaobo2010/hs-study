@@ -1,6 +1,7 @@
 import { reactive } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { emptyWenshuMe, fetchWenshuMe, resetWenshuLibrary, saveWenshuMe, WenshuMeConflictError } from './wenshuApi'
+import { mergeFlowDocs, normalizeFlowDocs } from './compositionFlow'
 import type { WenshuHandoff, WenshuLangupStar, WenshuMe } from './wenshuTypes'
 
 export const wenshuToast = reactive({ message: '', on: false })
@@ -163,6 +164,7 @@ function mergeDocs(server: WenshuMe, local: WenshuMe): WenshuMe {
       questionDrafts: { ...server.drafts.questionDrafts, ...local.drafts.questionDrafts },
       langupDrafts: { ...server.drafts.langupDrafts, ...local.drafts.langupDrafts },
       passNotes: { ...server.drafts.passNotes, ...local.drafts.passNotes },
+      flowDocs: mergeFlowDocs(server.drafts.flowDocs ?? {}, local.drafts.flowDocs ?? {}),
     },
     practice: {
       ...server.practice,
@@ -293,11 +295,13 @@ export function mergeBackup(raw: unknown): boolean {
   const questionEdits = asRec(obj.questionEdits)
   const fav = asStrList(obj.fav)
   const read = asStrList(obj.read)
+  const flowDocs = normalizeFlowDocs(drafts.flowDocs)
 
   const anyContent = cards.length || essays.length || passages.length
     || Object.keys(notes).length || Object.keys(passNotes).length
     || Object.keys(questionDrafts).length || Object.keys(questionEdits).length
     || rewrite || parse || Object.keys(langup).length || Object.keys(practice).length
+    || Object.keys(flowDocs).length
   if (!anyContent) return false
 
   mutateMe((me) => {
@@ -314,6 +318,7 @@ export function mergeBackup(raw: unknown): boolean {
     Object.entries(questionEdits).forEach(([id, value]) => {
       if (id) me.questionEdits[id] = { ...asRec(value), id } as WenshuMe['questionEdits'][string]
     })
+    me.drafts.flowDocs = mergeFlowDocs(me.drafts.flowDocs ?? {}, flowDocs)
     if (Object.keys(practice).length) {
       me.practice.mother = asStr(practice.mother) || me.practice.mother
       me.practice.questionId = asStr(practice.questionId) || me.practice.questionId

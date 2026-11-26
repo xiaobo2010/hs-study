@@ -32,7 +32,7 @@ import { useAuthStore } from '@/stores/auth'
 import { fetchWenshuMe } from '@/views/chinese/wenshuApi'
 import type { WenshuMyPassage } from '@/views/chinese/wenshuTypes'
 import MaterialItemPanel from './MaterialItemPanel.vue'
-import PracticeItemPanel from './PracticeItemPanel.vue'
+import LibraryItemEditor from '@/components/library/LibraryItemEditor.vue'
 import { sameSession, sessionKey } from './sessionIdentity'
 import {
   formatBytes,
@@ -131,6 +131,7 @@ const selected = ref<ViewDetail | null>(null)
 const detailLoading = ref(false)
 const detailError = ref('')
 const detailReady = ref(false)
+const editorItem = ref<ViewResource | null>(null)
 
 const renameTitle = ref('')
 const actionError = ref('')
@@ -221,7 +222,8 @@ function syncQuery() {
   else next.purpose = viewKey.value
   const q = query.value.trim()
   if (q) next.q = q
-  if (selectedId.value) next.item = selectedId.value
+  const activeItemId = editorItem.value?.id ?? selectedId.value
+  if (activeItemId) next.item = activeItemId
   const keys = Object.keys(next)
   const current = route.query
   const same = keys.length === Object.keys(current).length && keys.every((key) => current[key] === next[key])
@@ -365,9 +367,20 @@ function onSearchInput() {
   }, 300)
 }
 
+function isEditorLike(resource: ViewResource): boolean {
+  return resource.kind === 'writing_practice' || isWenshuResource(resource.id)
+}
+
+function openEditor(resource: ViewResource) {
+  closeDrawer(false)
+  editorItem.value = resource
+  notice.value = ''
+  syncQuery()
+}
+
 async function openResource(resource: ViewResource) {
-  if (isWenshuResource(resource.id)) {
-    void router.push(resource.href || passageHref(resource.id))
+  if (isEditorLike(resource)) {
+    openEditor(resource)
     return
   }
   selectedId.value = resource.id
@@ -412,12 +425,16 @@ function openById(id: string) {
   const row = resources.value.find((item) => item.id === id)
   if (row) return openResource(row)
   if (isWenshuResource(id)) {
-    void router.push(passageHref(id))
+    openEditor({ id, kind: 'writing_practice', title: '我的语段', purpose: 'imitation', summary: '', status: 'ready', sizeBytes: 0, createdAt: '', updatedAt: '', href: passageHref(id), deletable: false, downloadable: false, downloadUrl: null })
     return Promise.resolve()
   }
   const kind = id.split(':')[0] as LibraryKind
   if (!kindMeta[kind]) {
     loadError.value = `打不开这条资源：标识「${id}」无法识别。`
+    return Promise.resolve()
+  }
+  if (kind === 'writing_practice') {
+    openEditor({ id, kind, title: '资源详情', summary: '', status: 'ready', sizeBytes: 0, createdAt: '', updatedAt: '', href: '', deletable: false, downloadable: false, downloadUrl: null })
     return Promise.resolve()
   }
   selectedId.value = id
@@ -443,14 +460,34 @@ function openById(id: string) {
   return loadDetail(id)
 }
 
-function closeDrawer() {
+function closeDrawer(sync = true) {
   detailGen++
   selectedId.value = null
   selected.value = null
   detailError.value = ''
   detailReady.value = false
   deleteArmed.value = false
+  if (sync) syncQuery()
+}
+
+function closeEditor() {
+  editorItem.value = null
   syncQuery()
+}
+
+function onEditorSaved(update: { id: string; title: string; summary: string; updatedAt: string }) {
+  if (disposed) return
+  const row = resources.value.find((item) => item.id === update.id)
+  if (row) Object.assign(row, { title: update.title, summary: update.summary, updatedAt: update.updatedAt })
+  notice.value = '已保存'
+}
+
+function onEditorDeleted(id: string) {
+  if (disposed) return
+  resources.value = resources.value.filter((item) => item.id !== id)
+  delete purposeCache[id]
+  closeEditor()
+  notice.value = '资源已删除'
 }
 
 function onUpdated(detail: LibraryDetail) {
@@ -567,9 +604,12 @@ async function downloadSelected() {
 
 watch(() => route.query.item, (raw) => {
   const id = typeof raw === 'string' && raw ? raw : null
-  if (id === selectedId.value) return
+  if (id === (editorItem.value?.id ?? selectedId.value)) return
   if (id) void openById(id)
-  else closeDrawer()
+  else {
+    closeDrawer()
+    closeEditor()
+  }
 })
 
 const auth = useAuthStore()
@@ -587,6 +627,7 @@ function invalidateLocalState() {
   Object.keys(cursors).forEach((key) => { delete cursors[key] })
   Object.keys(purposeCache).forEach((key) => { delete purposeCache[key] })
   resolving.clear()
+  editorItem.value = null
   selectedId.value = null
   selected.value = null
   detailLoading.value = false
@@ -727,7 +768,7 @@ onMounted(() => {
             <span class="mt-1 line-clamp-2 text-xs leading-5 text-ink-soft">{{ resource.summary }}</span>
             <span class="mt-1 block text-2xs text-ink-faint">{{ kindMeta[resource.kind].label }} · 更新于 {{ formatDate(resource.updatedAt) }}<template v-if="resource.sizeBytes"> · {{ formatBytes(resource.sizeBytes) }}</template></span>
           </button>
-          <button type="button" class="btn-ghost min-h-10 shrink-0 px-3" @click="openResource(resource)">{{ isWenshuResource(resource.id) ? '打开' : '管理' }}</button>
+          <button type="button" class="btn-ghost min-h-10 shrink-0 px-3" @click="openResource(resource)">{{ isEditorLike(resource) ? '编辑' : '管理' }}</button>
         </li>
       </ul>
       <div v-if="hasMore" class="mt-4 text-center">
@@ -744,15 +785,8 @@ onMounted(() => {
           <button type="button" class="btn-ghost min-h-11 w-full" @click="loadDetail(selected.id)">重新读取</button>
         </template>
         <template v-else>
-          <PracticeItemPanel
-            v-if="selected.kind === 'writing_practice' && !staticItem"
-            :key="selected.id"
-            :item="selected"
-            @updated="onUpdated"
-            @deleted="onDeleted"
-          />
           <MaterialItemPanel
-            v-else-if="selected.kind === 'writing_material' && !staticItem"
+            v-if="selected.kind === 'writing_material' && !staticItem"
             :key="selected.id"
             :item="selected"
             @updated="onUpdated"
@@ -795,5 +829,14 @@ onMounted(() => {
         </template>
       </div>
     </AdminDrawer>
+
+    <LibraryItemEditor
+      v-if="editorItem"
+      :key="editorItem.id"
+      :resource="editorItem"
+      @close="closeEditor"
+      @saved="onEditorSaved"
+      @deleted="onEditorDeleted"
+    />
   </div>
 </template>

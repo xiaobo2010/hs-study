@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { authentikLogoutUrl, fetchSession, logoutSession } from '@/api/auth'
 import { invalidateTodayBundle } from '@/api/today'
 import { clearLocalCache, setCacheScope } from '@/lib/local-cache'
+import { clearEditorDraftStore } from '@/components/library/editorDrafts'
 import { useThemeStore } from '@/stores/theme'
 import type { SessionUser } from '@/types/admin'
 
@@ -25,6 +26,7 @@ export const useAuthStore = defineStore('auth', {
         await this.pending?.catch(() => {})
         invalidateTodayBundle()
         await clearLocalCache()
+        clearEditorDraftStore()
         setCacheScope('anonymous')
         this.user = null
         this.loaded = false
