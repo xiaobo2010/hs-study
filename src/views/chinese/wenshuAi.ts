@@ -139,6 +139,7 @@ export function buildLangUpReference(input: LangUpReferenceInput): string {
 }
 
 export type ReviewMode = 'rewrite' | 'langup'
+export type ExtractMode = ReviewMode | 'exemplar'
 
 export interface ExtractedRevision {
   full: string
@@ -177,6 +178,7 @@ export function shouldPrefillReviewDraft(check: ReviewPrefillCheck): boolean {
 
 const REWRITE_MARKERS = ['修改稿', '修改后', '改后稿', '改写稿', '成品']
 const LANGUP_MARKERS = ['升格稿', '升格示范', '示范稿', '示范']
+const EXEMPLAR_MARKERS = ['范文', '示范', '修改稿', '成稿', '成品']
 
 function markerPattern(markers: string[]): RegExp {
   const body = markers.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
@@ -223,7 +225,7 @@ function stripWrapping(text: string): string {
   return t
 }
 
-export function extractRevision(full: string, mode: ReviewMode): ExtractedRevision {
+export function extractRevision(full: string, mode: ExtractMode): ExtractedRevision {
   const text = String(full || '').replace(/\r/g, '').trim()
   if (!text) return { full: '', draft: '', confidence: 'none' }
 
@@ -234,7 +236,7 @@ export function extractRevision(full: string, mode: ReviewMode): ExtractedRevisi
     .pop()
   if (fenceDraft) return { full: text, draft: fenceDraft, confidence: 'fence' }
 
-  const markers = mode === 'langup' ? LANGUP_MARKERS : REWRITE_MARKERS
+  const markers = mode === 'langup' ? LANGUP_MARKERS : mode === 'exemplar' ? EXEMPLAR_MARKERS : REWRITE_MARKERS
   const markerRe = markerPattern(markers)
   const matches = [...text.matchAll(new RegExp(markerRe.source, 'g'))]
   const marker = matches[matches.length - 1]
@@ -391,5 +393,74 @@ export function composeReviewPrompt(
     reference,
     referenceLabel: '机器参考数据',
     limit,
+  })
+}
+
+export type WriteAssistMode = 'exemplar' | 'help'
+export type WriteAssistScope = 'single' | 'multi' | 'full'
+
+export function buildWriteAssistInstruction(mode: WriteAssistMode, scope: WriteAssistScope): string {
+  const commonTail = [
+    '围绕题目与已有观点展开，把观点、论据、分析的证明关系讲清，说清条件与边界。',
+    '不喊口号，不编造真实人物经历，不为用词牺牲论证；判断准确优先，不必刻意对举。',
+    '上下文里若带过渡段的「上文论点／下文论点」，请保持这层衔接逻辑。',
+  ]
+  if (mode === 'help') {
+    const aim = scope === 'single'
+      ? '针对这一段'
+      : scope === 'multi'
+        ? '针对所选的这几段，逐段说'
+        : '针对全文的开头、主体与结尾'
+    return [
+      '你是高中议论文写作教练。这是一次明确的写作帮助请求，请直接交付，不要分步引导，也不要把问题抛回给我。',
+      '请严格按下面的格式输出：',
+      '【写作帮助】',
+      `${aim}说清该怎么写：要证明什么、拿什么材料、怎么分析、和上下文怎么衔接；给可直接落笔的要点句，但不要写成完整段落范文。`,
+      '【提醒】',
+      '用一两句说最容易写砸的地方。',
+      ...commonTail,
+      '若消息里带截断说明，只针对你实际看到的片段给建议，不要声称看过全文。',
+    ].join('\n')
+  }
+  const deliver = scope === 'single'
+    ? '写一段可直接采用的连续范文（120—220 字），这一段只放正文。'
+    : scope === 'multi'
+      ? '按所选段落的顺序逐段写范文，每段只放正文，段与段之间空一行，段数必须与所选段落一致。'
+      : '写一篇完整范文：开头一段、主体若干段、结尾一段，段与段之间空一行，每段只放正文。'
+  return [
+    '你是高中议论文写作教练。这是一次明确的范文写作请求，请直接交付，不要分步引导，也不要把问题抛回给我。',
+    '请严格按下面的格式输出，方便我暂存范文：',
+    '【评价】',
+    '用 1—2 条说说这样写的道理。',
+    '【范文】',
+    deliver,
+    '不要放评价、编号说明或代码围栏。',
+    '【理由】',
+    '用一两句说明为什么这样写。',
+    ...commonTail,
+  ].join('\n')
+}
+
+export interface WriteAssistPromptInput {
+  mode: WriteAssistMode
+  scope: WriteAssistScope
+  topicText: string
+  claim?: string
+  targetLabel: string
+  target: string
+  question: string
+  limit?: number
+}
+
+export function composeWriteAssistPrompt(input: WriteAssistPromptInput): CoachPromptPlan {
+  const instruction = `${buildWriteAssistInstruction(input.mode, input.scope)}\n\n我的补充要求：${input.question.trim()}`
+  const parts = [`作文题目与要求：${clean(input.topicText) || '未填写'}`]
+  if (clean(input.claim ?? '')) parts.push(`我的立意：${clean(input.claim ?? '')}`)
+  parts.push(`${input.targetLabel}：\n${clean(input.target)}`)
+  return planCoachPrompt({
+    instruction,
+    bodyLabel: '题目与写作上下文',
+    body: parts.join('\n'),
+    limit: input.limit ?? AI_PROMPT_LIMIT,
   })
 }

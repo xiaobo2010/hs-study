@@ -32,8 +32,11 @@ def code_hint(code: str) -> str:
 def merged_plan(base_plan: str | None, grants: list[UserPlanGrant]) -> str:
     best = base_plan or "free"
     for grant in grants:
-        if PLAN_RANK.get(grant.plan, 0) > PLAN_RANK.get(best, 0):
-            best = grant.plan
+        plan = grant.plan
+        if plan not in PLAN_RANK or plan == "owner":
+            continue
+        if PLAN_RANK[plan] > PLAN_RANK.get(best, 0):
+            best = plan
     return best
 
 

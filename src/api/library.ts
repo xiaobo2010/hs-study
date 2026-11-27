@@ -15,6 +15,8 @@ export type LibraryKind =
   | 'math_note'
   | 'memory'
   | 'coach_session'
+  | 'web_capture'
+  | 'math_bank_draft'
 
 export interface LibraryStorage {
   plan: string

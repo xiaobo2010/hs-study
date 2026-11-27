@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { BookOpenText, LoaderCircle, LogIn, RefreshCw, SearchX, SlidersHorizontal } from 'lucide-vue-next'
+import { BookOpenText, LoaderCircle, LogIn, RefreshCw, SearchX, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import { fetchBankPapers, fetchBankQuestions, type BankPaper, type BankQuestionFormat, type BankQuestionSummary } from '@/api/mathBank'
@@ -167,7 +167,10 @@ onMounted(async () => {
       artwork="/workspace-art/daily.webp"
     />
 
-    <div class="mt-3 flex justify-end">
+    <div class="mt-3 flex flex-wrap items-center justify-end gap-2">
+      <RouterLink :to="{ name: 'math-bank-intake' }" class="btn-ghost inline-flex h-10 items-center gap-1.5 px-3 text-sm">
+        <Sparkles class="h-4 w-4" aria-hidden="true" />AI 找题与扩充
+      </RouterLink>
       <WebSearchButton default-target="library" />
     </div>
 
@@ -288,7 +291,11 @@ onMounted(async () => {
               >{{ tag }}</span>
             </div>
             <p class="mt-2 flex items-center gap-1">
-              <template v-if="difficultyLabel(item.difficulty, item.difficultyStatus)">
+              <span
+                v-if="difficultyLabel(item.difficulty, item.difficultyStatus)"
+                class="inline-flex items-center gap-1"
+                :title="item.difficultyStatus === 'estimated' ? (item.difficultySource?.trim() || '非官方估算') : undefined"
+              >
                 <span
                   v-for="dot in 3"
                   :key="dot"
@@ -297,7 +304,7 @@ onMounted(async () => {
                   aria-hidden="true"
                 />
                 <span class="sr-only">{{ difficultyLabel(item.difficulty, item.difficultyStatus) }}</span>
-              </template>
+              </span>
               <span v-else class="text-2xs text-ink-faint">难度未标注</span>
               <span class="ml-1 text-2xs text-ink-faint">{{ item.title }}</span>
             </p>

@@ -1,22 +1,31 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue'
-import type { CoachArtifact } from '@/types/coach'
+import { computed, defineAsyncComponent } from 'vue'
+import type { CoachArtifact, CoachMathBankDraftArtifact, CoachWebCaptureArtifact } from '@/types/coach'
 import FunctionPlot from './FunctionPlot.vue'
 import WebSourcesArtifact from '@/components/search/WebSourcesArtifact.vue'
+import MathIntakeArtifact from './MathIntakeArtifact.vue'
 
 const MermaidDiagram = defineAsyncComponent(() => import('./MermaidDiagram.vue'))
 
-defineProps<{ artifact: CoachArtifact }>()
+const props = defineProps<{ artifact: CoachArtifact }>()
+
+const intake = computed<CoachWebCaptureArtifact | CoachMathBankDraftArtifact | null>(() =>
+  props.artifact.type === 'web_capture' || props.artifact.type === 'math_bank_draft' ? props.artifact : null,
+)
 
 function fallbackTitle(artifact: CoachArtifact): string {
   if (artifact.type === 'plot') return '函数图像'
   if (artifact.type === 'mermaid') return '学习导图'
+  if (artifact.type === 'web_capture') return '网页快照'
+  if (artifact.type === 'math_bank_draft') return '候选草稿'
   return '网页来源'
 }
 
 function typeLabel(artifact: CoachArtifact): string {
   if (artifact.type === 'plot') return '本地交互图'
   if (artifact.type === 'mermaid') return '结构图'
+  if (artifact.type === 'web_capture') return '网页快照'
+  if (artifact.type === 'math_bank_draft') return '题库候选'
   return '待核实'
 }
 </script>
@@ -30,6 +39,7 @@ function typeLabel(artifact: CoachArtifact): string {
     <FunctionPlot v-if="artifact.type === 'plot'" :artifact="artifact" />
     <MermaidDiagram v-else-if="artifact.type === 'mermaid'" :source="artifact.source" :title="artifact.title" />
     <WebSourcesArtifact v-else-if="artifact.type === 'web_sources'" :artifact="artifact" />
+    <MathIntakeArtifact v-else-if="intake" :artifact="intake" />
     <p v-else class="px-3 py-3 text-2xs text-ink-faint">暂不支持的内容</p>
   </section>
 </template>

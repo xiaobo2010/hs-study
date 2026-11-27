@@ -43,6 +43,7 @@ def test_rate_multiplier_for_plan():
     settings = ai_settings()
     assert settings.rate_multiplier_for("free") == 1
     assert settings.rate_multiplier_for("premium") == 3
+    assert settings.rate_multiplier_for("ultra") == 5
     assert settings.rate_multiplier_for("owner") == 0
     assert settings.rate_multiplier_for("unknown") == settings.rate_multiplier_free
     assert settings.rate_multiplier_for(None) == settings.rate_multiplier_free

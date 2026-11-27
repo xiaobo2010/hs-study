@@ -78,7 +78,7 @@ const minPlan = ref<AdminAiPlanGate | ''>('')
 const saving = ref(false)
 const saveError = ref('')
 const savedName = ref('')
-const planLabels: Record<AdminAiPlanGate, string> = { free: '免费档及以上', premium: '赞助档及以上', owner: '仅 owner' }
+const planLabels: Record<AdminAiPlanGate, string> = { free: 'Basic 及以上', premium: 'Plus 及以上', ultra: 'Pro 及以上', owner: '仅 owner' }
 const capabilityOptions: Array<{ key: AiCapability; label: string; hint?: string }> = [
   { key: 'text', label: '文本' },
   { key: 'vision', label: '图像理解' },

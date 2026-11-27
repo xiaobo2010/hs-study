@@ -15,9 +15,11 @@ from app.models.writing import WritingMaterial, WritingVersion, WritingWork
 MB = 1024 * 1024
 
 
-def _plan_value(plan: str | None, free: int, premium: int, owner: int) -> int:
+def _plan_value(plan: str | None, free: int, premium: int, ultra: int, owner: int) -> int:
     if plan == "owner":
         return owner
+    if plan == "ultra":
+        return ultra
     if plan == "premium":
         return premium
     return free
@@ -25,13 +27,21 @@ def _plan_value(plan: str | None, free: int, premium: int, owner: int) -> int:
 
 def storage_limit_mb(plan: str | None) -> int:
     return _plan_value(
-        plan, settings.storage_mb_free, settings.storage_mb_premium, settings.storage_mb_owner
+        plan,
+        settings.storage_mb_free,
+        settings.storage_mb_premium,
+        settings.storage_mb_ultra,
+        settings.storage_mb_owner,
     )
 
 
 def max_upload_mb(plan: str | None) -> int:
     return _plan_value(
-        plan, settings.asset_max_mb_free, settings.asset_max_mb_premium, settings.asset_max_mb_owner
+        plan,
+        settings.asset_max_mb_free,
+        settings.asset_max_mb_premium,
+        settings.asset_max_mb_ultra,
+        settings.asset_max_mb_owner,
     )
 
 

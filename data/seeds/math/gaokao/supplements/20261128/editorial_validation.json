@@ -1,0 +1,56 @@
+{
+ "candidate": "/tmp/opencode/hs-math-supplement-20261127/editorial/questions_20261128_editorial.jsonl",
+ "candidate_sha256": "40d6921f404f052ca3e925897927d72d0ab489aa9d2a1a0f08fbb48f2ed2b716",
+ "candidate_bytes": 4127080,
+ "record_count": 869,
+ "schema_ok": true,
+ "boundary_ok": true,
+ "hash_ok": true,
+ "all_pending": true,
+ "all_scoring_unknown": true,
+ "all_needs_review_unchanged": true,
+ "figure_counts": {
+  "ready": 2,
+  "pending": 227,
+  "missing": 4
+ },
+ "q16": {
+  "stem_figures": 1,
+  "solution_figures": 1,
+  "stem": {
+   "path": "/math/figures/editorial/2023/new-2/q16-stem.svg",
+   "alt": "函数曲线与直线 y=1/2 交于 A、B 两点，x 轴标有 2π/3 刻度的示意图",
+   "status": "ready",
+   "source_ref": "img_repaint/2023/new_gaokao_paper_2/q16_fig1.tex",
+   "kind": "tikz",
+   "sha256": "0274dfcbc408065cf40202f77da78a21fde36be349b5534fb1f10eef5653bbf9"
+  },
+  "solution": {
+   "path": "/math/figures/editorial/2023/new-2/q16-solution.svg",
+   "alt": "y=sin(4x−2π/3) 的曲线与直线 y=1/2 交于 A、B、C，A、B 间距 π/6，x 轴标有 2π/3 刻度的示意图",
+   "status": "ready",
+   "source_ref": "img_repaint/2023/new_gaokao_paper_2/q16_solution_fig1.tex",
+   "kind": "tikz",
+   "sha256": "eae77efbd2c4616bc41166c273a03f55c92b7b85bcaf5faaa2112234c673f278"
+  },
+  "warnings": [],
+  "needs_review": true,
+  "hash_changed": true
+ },
+ "difficulty": {
+  "min": 1,
+  "max": 3,
+  "max_source_len": 141
+ },
+ "unexpected_diffs": {},
+ "non_q16_hash_mismatch": [],
+ "unique_source_keys": 869,
+ "all_revision_20261128": true,
+ "figure_count_expected": {
+  "ready": 2,
+  "pending": 227,
+  "missing": 4
+ },
+ "figure_counts_ok": true,
+ "ok": true
+}

@@ -143,6 +143,29 @@ export function parseCoachArtifact(value: unknown): CoachArtifact | null {
     if (!hasOnlyKeys(value, ['type', 'title', 'source']) || typeof value.source !== 'string' || !isSafeMermaidSource(value.source)) return null
     return { type: 'mermaid', ...(title !== undefined ? { title } : {}), source: value.source }
   }
+  if (value.type === 'web_capture') {
+    if (!hasOnlyKeys(value, ['type', 'title', 'captureId', 'url', 'mime', 'sha256', 'textLength', 'extractionStatus', 'truncated'])) return null
+    if (typeof value.captureId !== 'number' || !Number.isSafeInteger(value.captureId) || value.captureId <= 0) return null
+    const url = value.url === null ? null : safeWebUrl(value.url)
+    if (value.url !== null && url === null) return null
+    if (typeof value.mime !== 'string' || !/^(?:text\/(?:html|plain|markdown|x-tex|x-latex|latex)|application\/(?:json|pdf|x-tex|x-latex)|image\/(?:png|jpeg|webp))$/.test(value.mime)) return null
+    if (typeof value.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(value.sha256)) return null
+    if (typeof value.textLength !== 'number' || !Number.isSafeInteger(value.textLength) || value.textLength < 0 || value.textLength > 80000) return null
+    if (value.extractionStatus !== 'ready' && value.extractionStatus !== 'needs_ocr' && value.extractionStatus !== 'unavailable') return null
+    if (typeof value.truncated !== 'boolean') return null
+    return {
+      type: 'web_capture', ...(title !== undefined ? { title } : {}),
+      captureId: value.captureId, url, mime: value.mime, sha256: value.sha256,
+      textLength: value.textLength, extractionStatus: value.extractionStatus, truncated: value.truncated,
+    }
+  }
+  if (value.type === 'math_bank_draft') {
+    if (!hasOnlyKeys(value, ['type', 'title', 'draftId', 'recordCount', 'status'])) return null
+    if (typeof value.draftId !== 'number' || !Number.isSafeInteger(value.draftId) || value.draftId <= 0) return null
+    if (typeof value.recordCount !== 'number' || !Number.isSafeInteger(value.recordCount) || value.recordCount < 1 || value.recordCount > 20) return null
+    if (value.status !== 'draft' && value.status !== 'validated' && value.status !== 'conflict' && value.status !== 'applied') return null
+    return { type: 'math_bank_draft', ...(title !== undefined ? { title } : {}), draftId: value.draftId, recordCount: value.recordCount, status: value.status }
+  }
   if (value.type === 'web_sources') {
     if (!hasOnlyKeys(value, ['type', 'title', 'query', 'results', 'provider', 'searchedAt', 'fetchedAt', 'requestId', 'truncated'])) return null
     if (typeof value.query !== 'string' || !value.query.trim() || value.query.length > 2048) return null

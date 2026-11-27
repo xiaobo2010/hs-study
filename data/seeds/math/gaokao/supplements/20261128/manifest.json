@@ -1,0 +1,92 @@
+{
+ "schema_version": 1,
+ "supplement": "20261128",
+ "generated_at": "2026-11-27",
+ "license": "CC BY-SA 4.0",
+ "license_note": "Editorial q16 figures are original algorithmic MathLab redraws, not upstream official artwork and not PDF crops; geometry evidence comes from the stored TikZ source. Dataset text retains the upstream compilation attribution elsewhere in this directory tree.",
+ "datasets": {
+  "legacy31": {
+   "file": "legacy31_20261128.jsonl",
+   "record_count": 31,
+   "sha256": "3eb779bd9665e8103b7c3d362ff91407be057410125ef412c49fcf47a36278c0",
+   "bytes": 88644,
+   "revision": "20261128",
+   "status": "applied_in_production"
+  },
+  "editorial": {
+   "file": "questions_20261128_editorial.jsonl",
+   "record_count": 869,
+   "sha256": "40d6921f404f052ca3e925897927d72d0ab489aa9d2a1a0f08fbb48f2ed2b716",
+   "bytes": 4127080,
+   "revision": "20261128",
+   "status": "candidate_not_applied"
+  }
+ },
+ "base": {
+  "path": "../../release/questions_20261123_release.jsonl",
+  "sha256": "487544f598ce9ff3782883ae4566a35d2d62663b8cf8954e4a11e22a7ef7881e",
+  "record_count": 869
+ },
+ "difficulty": {
+  "scores_file": "difficulty_scores_20261128.json",
+  "scores_sha256": "cfd109de75ac71de3a2d2cb6cf5dfff72d37d27bc4c3e63a60709166faee7359",
+  "estimates_file": "difficulty_estimates_20261128.json",
+  "estimates_sha256": "d930d16b5fe74fc3c296466d1986fd3767f8a0f0b135aa963b88a215449d0baf",
+  "official": false,
+  "confidence": "low",
+  "method": "question-position-heuristic-v1",
+  "range": [
+   1,
+   3
+  ],
+  "note": "题位启发式粗估，未做内容难度审校；不得当作官方难度"
+ },
+ "figures": {
+  "counts": {
+   "ready": 2,
+   "pending": 227,
+   "missing": 4
+  },
+  "total": 233,
+  "assets": [
+   {
+    "deploy_path": "/math/figures/editorial/2023/new-2/q16-stem.svg",
+    "repo_path": "public/math/figures/editorial/2023/new-2/q16-stem.svg",
+    "sha256": "0274dfcbc408065cf40202f77da78a21fde36be349b5534fb1f10eef5653bbf9",
+    "alt": "函数曲线与直线 y=1/2 交于 A、B 两点，x 轴标有 2π/3 刻度的示意图"
+   },
+   {
+    "deploy_path": "/math/figures/editorial/2023/new-2/q16-solution.svg",
+    "repo_path": "public/math/figures/editorial/2023/new-2/q16-solution.svg",
+    "sha256": "eae77efbd2c4616bc41166c273a03f55c92b7b85bcaf5faaa2112234c673f278",
+    "alt": "y=sin(4x−2π/3) 的曲线与直线 y=1/2 交于 A、B、C，A、B 间距 π/6，x 轴标有 2π/3 刻度的示意图"
+   }
+  ]
+ },
+ "audit": {
+  "editorial_validation": "editorial_validation.json",
+  "editorial_validation_sha256": "8847d35ae37ee26ec7f0cd2aff59b4f34063fc6533fd0e3ddb2767d2bc2c9e35",
+  "legacy31_validation": "audit/legacy31_validation.json",
+  "legacy31_validation_sha256": "35c33653d00e7f132d14918af2cbc8784e7109ab9c20005a2bb408517724cb94",
+  "independent_review": "audit/independent_review_legacy31.md",
+  "independent_review_sha256": "b312214682c3de73f0813d32363c725c2c60f3639ecac1295d25ca4c91b5906b",
+  "q16_report": "audit/q16_REPORT.md",
+  "q16_report_sha256": "57e38b3bd11dde4fca7d7b286a6c9cfd625c86c36e4b8040afef0e56a8b870e2",
+  "q16_visual_review": "audit/q16_VISUAL_REVIEW.md",
+  "q16_visual_review_sha256": "647fd7e9e421c2478eb25316f8bbd954e331b5c4e135f0c57ff52f51359764a1",
+  "q16_validation": "audit/q16_validation.json",
+  "q16_validation_sha256": "e7aafa40a93df69b2d6881f4bf6f2c17211b1582e6332284a45079cc754eede0"
+ },
+ "build": {
+  "script": "build_editorial.py",
+  "sha256": "437562c55f8d6eedb3bf637e236a320cfc1aacd95bb4ebc9def7a0740894b060",
+  "reproduced_editorial_sha256": "40d6921f404f052ca3e925897927d72d0ab489aa9d2a1a0f08fbb48f2ed2b716",
+  "expected_sha": "40d6921f404f052ca3e925897927d72d0ab489aa9d2a1a0f08fbb48f2ed2b716"
+ },
+ "notices": [
+  "legacy31_20261128.jsonl is byte-identical to the frozen approved delta sha256 3eb779bd9665e8103b7c3d362ff91407be057410125ef412c49fcf47a36278c0 and is already applied in production.",
+  "questions_20261128_editorial.jsonl is a candidate only; it requires the estimated-difficulty app contract plus static SVG deployment before apply.",
+  "Original 869 records remain pending with unknown scoring; old data is immutable here.",
+  "The two q16 figures are original algorithmic redraws, not upstream official artwork; do not treat them as PDF-derived assets."
+ ]
+}

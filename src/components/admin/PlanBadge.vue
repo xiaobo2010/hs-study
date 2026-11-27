@@ -10,6 +10,7 @@ const cls = computed(() => {
     case 'owner':
       return 'bg-ink text-white'
     case 'premium':
+    case 'ultra':
       return 'bg-brand/10 text-brand'
     default:
       return 'bg-ink/[0.06] text-ink-soft'

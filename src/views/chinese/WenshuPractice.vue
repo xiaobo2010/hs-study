@@ -31,6 +31,7 @@ import {
 } from './compositionFlow'
 import type { WenshuFlowDoc, WenshuFlowPara, WenshuFlowReviewSession, WenshuHandoff, WenshuQuestion } from './wenshuTypes'
 import OutlineWorkspace from './OutlineWorkspace.vue'
+import FlowTopicBanner from './FlowTopicBanner.vue'
 import FlowWritePanel from './FlowWritePanel.vue'
 import FlowReviewPanel from './FlowReviewPanel.vue'
 import type { FeedbackState, MindmapDoc } from './outlineMindmap'
@@ -54,6 +55,7 @@ const restored = ref(false)
 const exiting = ref(false)
 const restoreBlocked = ref('')
 const intakeError = ref('')
+const resetEpoch = ref(0)
 const reviewSessions = reactive<Record<string, WenshuFlowReviewSession<EssayReviewData>>>({})
 
 let alive = true
@@ -279,6 +281,7 @@ function resetCurrent(): void {
     m.practice.cardId = ''
   })
   ensureFlowDoc(key)
+  resetEpoch.value += 1
   reviewed.value = false
   archived.value = false
   showToast('本题流程草稿已清空')
@@ -593,6 +596,13 @@ onMounted(() => {
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="font-display text-xl font-medium text-ink">二、列提纲</h2>
         </div>
+        <FlowTopicBanner
+          :key="`${flowKey}-${step}`"
+          :topic-text="topicText"
+          :claim="claim"
+          :meta="currentQ ? `${currentQ.year} · ${currentQ.region}` : '自拟题目'"
+          step-label="提纲"
+        />
         <OutlineWorkspace
           embedded
           :context-key="flowKey"
@@ -609,11 +619,27 @@ onMounted(() => {
 
       <section v-show="step === 'write'" class="min-w-0 space-y-4" aria-label="三、写作">
         <h2 class="sr-only">三、写作</h2>
+        <FlowTopicBanner
+          :key="`${flowKey}-${step}`"
+          :topic-text="topicText"
+          :claim="claim"
+          :meta="currentQ ? `${currentQ.year} · ${currentQ.region}` : '自拟题目'"
+          step-label="写作"
+        />
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" class="btn-ghost h-10" @click="setStep('outline')"><ChevronLeft class="h-4 w-4" aria-hidden="true" />上一步：提纲</button>
           <button type="button" class="btn-ink ml-auto h-10" @click="setStep('review')">下一步：点评归档 <ChevronRight class="h-4 w-4" aria-hidden="true" /></button>
         </div>
-        <FlowWritePanel v-model:title="flowTitle" v-model:intro="flowIntro" v-model:paras="flowParas" v-model:outro="flowOutro" :topic-text="topicText" />
+        <FlowWritePanel
+          :key="`${auth.user?.id ?? 'anon'}::${flowKey}::${resetEpoch}`"
+          v-model:title="flowTitle"
+          v-model:intro="flowIntro"
+          v-model:paras="flowParas"
+          v-model:outro="flowOutro"
+          :topic-text="topicText"
+          :claim="claim"
+          :question-id="flowKey"
+        />
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" class="btn-ghost h-10" @click="setStep('outline')"><ChevronLeft class="h-4 w-4" aria-hidden="true" />上一步：提纲</button>
           <button type="button" class="btn-ink ml-auto h-10" @click="setStep('review')">下一步：点评归档 <ChevronRight class="h-4 w-4" aria-hidden="true" /></button>
@@ -622,6 +648,13 @@ onMounted(() => {
 
       <section v-show="step === 'review'" class="min-w-0 space-y-4" aria-label="四、AI 点评与润色、保存归档">
         <h2 class="sr-only">四、AI 点评与润色、保存归档</h2>
+        <FlowTopicBanner
+          :key="`${flowKey}-${step}`"
+          :topic-text="topicText"
+          :claim="claim"
+          :meta="currentQ ? `${currentQ.year} · ${currentQ.region}` : '自拟题目'"
+          step-label="点评归档"
+        />
         <FlowReviewPanel
           :doc="flowDoc"
           :session="sessionFor(flowKey)"

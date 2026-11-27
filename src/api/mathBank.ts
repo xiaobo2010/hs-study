@@ -51,6 +51,7 @@ export interface BankQuestionSummary {
   questionFormat: BankQuestionFormat
   difficulty: number | null
   difficultyStatus?: DifficultyStatus
+  difficultySource?: string | null
   figureStatus: FigureStatus
   needsReview: boolean
   verificationStatus: string
@@ -68,13 +69,22 @@ export interface BankQuestionDetail {
   paperName: string
   number: number
   difficulty: number | null
+  difficultyStatus?: DifficultyStatus
+  difficultySource?: string | null
   needsReview: boolean
   warnings: string[]
   verificationStatus: string
   answerable: boolean
   practiceReady: boolean
   figureStatus: FigureStatus
-  stem: { text: string; options: BankOption[]; blankCount: number; figures: BankFigure[]; difficultyStatus?: DifficultyStatus }
+  stem: {
+    text: string
+    options: BankOption[]
+    blankCount: number
+    figures: BankFigure[]
+    difficultyStatus?: DifficultyStatus
+    difficultySource?: string | null
+  }
   scoring: BankScoring
   subquestionLabels: string[]
   hasExplanation: boolean
@@ -287,6 +297,7 @@ function mockSummaries(query: BankQuestionQuery): { items: BankQuestionSummary[]
         answerable: item.answerable,
         practiceReady: item.practiceReady,
         difficultyStatus: item.stem.difficultyStatus ?? (item.difficulty === null ? 'unmapped' : 'provided'),
+        difficultySource: item.stem.difficultySource ?? null,
         scoring: { maxScore: item.scoring.maxScore, strategy: item.scoring.strategy, ruleKnown: item.scoring.ruleKnown },
       }),
     )

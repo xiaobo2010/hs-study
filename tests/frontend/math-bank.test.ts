@@ -150,6 +150,35 @@ test('numberFillMarkers numbers blanks in order', () => {
   )
 })
 
+test('real paper fill line renders without raw underline or hspace commands', () => {
+  const html = renderMathContent('函数 \\(f(x)=\\frac{1}{x}+\\sqrt{1-x}\\) 的定义域是\\underline{\\hspace{2em}}.')
+  assert.ok(html.includes('katex'))
+  assert.ok(html.includes('________'))
+  assert.ok(!html.includes('\\underline'))
+  assert.ok(!html.includes('\\hspace'))
+  assert.equal(normalizeTextControls('前\\underline{\\hspace*{1.5cm}}后'), '前________后')
+  assert.equal(normalizeTextControls('\\underline{重要结论}'), '\\underline{重要结论}')
+})
+
+test('real paper enumerated subquestions keep numbering across math segments', () => {
+  const html = renderMathContent('在三角形中。\\begin{enumerate}\n\\item 求 \\(\\angle C\\)；\n\\item 若 \\(b=6\\)，求周长。\\end{enumerate}')
+  assert.ok(html.includes('（1） 求'))
+  assert.ok(html.includes('（2） 若'))
+  assert.ok(html.includes('katex'))
+  assert.ok(!html.includes('\\begin'))
+  assert.ok(!html.includes('\\item'))
+  assert.ok(!html.includes('\\end'))
+})
+
+test('enumerated labels and nested questions stay escaped and scoped to one render', () => {
+  const html = renderMathContent('\\begin{enumerate}\\item[<b>甲</b>] 外层\\begin{enumerate}\\item 子问\\end{enumerate}\\item 外层二\\end{enumerate}')
+  assert.ok(html.includes('&lt;b&gt;甲&lt;/b&gt;'))
+  assert.ok(!html.includes('<b>'))
+  assert.ok(html.includes('（1） 子问'))
+  assert.ok(html.includes('（2） 外层二'))
+  assert.ok(renderMathContent('\\item 不属于列表').includes('\\item'))
+})
+
 test('buildMultipleAnswer allows a single pick, dedupes and sorts', () => {
   assert.deepEqual(buildMultipleAnswer(['c', 'B', 'b']), { kind: 'multiple', values: ['B', 'C'] })
   assert.deepEqual(buildMultipleAnswer(['A']), { kind: 'multiple', values: ['A'] })
@@ -395,4 +424,13 @@ test('optionReveal builds reveal only from non-null perOption detail', () => {
     optionReveal({ detail: { perOption: { A: true } }, expected: null }),
     { perOption: { A: true }, expectedKeys: [] },
   )
+})
+
+test('difficultyLabel marks estimates and still hides unmapped', () => {
+  assert.equal(difficultyLabel(2, 'estimated'), '估算难度 2 / 3')
+  assert.equal(difficultyLabel(3, 'estimated'), '估算难度 3 / 3')
+  assert.equal(difficultyLabel(2, 'provided'), '难度 2 / 3')
+  assert.equal(difficultyLabel(2), '难度 2 / 3')
+  assert.equal(difficultyLabel(2, 'unmapped'), null)
+  assert.equal(difficultyLabel(null, 'estimated'), null)
 })

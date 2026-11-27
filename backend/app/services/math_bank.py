@@ -189,10 +189,27 @@ def question_format(item: ContentItem) -> str | None:
     return value if value in QUESTION_FORMATS else None
 
 
+DEFAULT_DIFFICULTY_STATUS = "unmapped"
+DIFFICULTY_STATUSES = ("provided", "estimated", "unmapped")
+
+
+def question_difficulty_status(item: ContentItem) -> str:
+    value = _stem(item).get("difficulty_status")
+    return value if value in DIFFICULTY_STATUSES else DEFAULT_DIFFICULTY_STATUS
+
+
+def question_difficulty_source(item: ContentItem) -> str | None:
+    value = _stem(item).get("difficulty_source")
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    return value or None
+
+
 def question_difficulty(item: ContentItem) -> int | None:
     """Only explicit, imported difficulty is exposed; DB defaults are not truth."""
 
-    if _stem(item).get("difficulty_status") != "provided":
+    if question_difficulty_status(item) not in ("provided", "estimated"):
         return None
     value = item.difficulty
     if isinstance(value, bool) or not isinstance(value, int):
@@ -214,9 +231,18 @@ def attribution(item: ContentItem) -> str | None:
     name = paper_name_of(item)
     if name is None:
         return None
-    license_name = _source(item).get("license")
+    source = _source(item)
+    license_name = source.get("license")
     if not isinstance(license_name, str) or not license_name:
-        license_name = "CC BY-SA 4.0"
+        license_name = "授权信息未提供"
+    if not source.get("repo_commit"):
+        url = source.get("url")
+        filename = source.get("file")
+        origin = url if isinstance(url, str) and url.strip() else (
+            f"上传文件：{filename}" if source.get("origin") == "upload" and isinstance(filename, str) and filename.strip()
+            else "来源待核对"
+        )
+        return f"{name} · {origin}（{license_name}）"
     return f"{name} · DxAThing 汇编（{license_name}）"
 
 
@@ -651,6 +677,8 @@ def list_item(item: ContentItem) -> dict[str, Any]:
         "number": source_number(item),
         "question_format": question_format(item),
         "difficulty": question_difficulty(item),
+        "difficulty_status": question_difficulty_status(item),
+        "difficulty_source": question_difficulty_source(item),
         "figure_status": figure_status(item),
         "needs_review": bool(_stem(item).get("needs_review")),
         "verification_status": item.verification_status,
@@ -679,6 +707,8 @@ def detail(item: ContentItem) -> dict[str, Any]:
         "paper_name": paper_name_of(item),
         "number": source_number(item),
         "difficulty": question_difficulty(item),
+        "difficulty_status": question_difficulty_status(item),
+        "difficulty_source": question_difficulty_source(item),
         "needs_review": bool(stem.get("needs_review")),
         "warnings": [w for w in warnings if isinstance(w, str)] if isinstance(warnings, list) else [],
         "verification_status": item.verification_status,
@@ -692,6 +722,8 @@ def detail(item: ContentItem) -> dict[str, Any]:
             "blank_count": _blank_count(item),
             "subquestion_count": _subquestion_count(item),
             "figures": _figures(item),
+            "difficulty_status": question_difficulty_status(item),
+            "difficulty_source": question_difficulty_source(item),
         },
         "scoring": {
             "max_score": scoring.max_score,

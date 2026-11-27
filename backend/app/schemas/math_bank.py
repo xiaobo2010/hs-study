@@ -40,11 +40,13 @@ Rules that are enforced here, not left to the importer:
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import math
 import re
 import unicodedata
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import (
     BaseModel,
@@ -67,7 +69,7 @@ OPTION_KEY_PATTERN = r"^[A-D]$"
 
 QUESTION_FORMATS = ("single_choice", "multiple_choice", "fill_blank", "solution")
 SCORING_STRATEGIES = ("all_or_nothing", "partial_credit", "per_blank", "rubric", "manual")
-LICENSES = ("CC BY-SA 4.0", "CC BY 4.0")
+LICENSES = ("CC BY-SA 4.0", "CC BY 4.0", "public-domain", "permission-granted")
 
 PARTIAL_RULE_KEY_GROUPS = (
     frozenset({"full", "partial", "zero"}),
@@ -79,6 +81,8 @@ PARTIAL_ZERO_KEYS = frozenset({"zero", "any_wrong"})
 
 QuestionFormat = Literal["single_choice", "multiple_choice", "fill_blank", "solution"]
 ScoringStrategy = Literal["all_or_nothing", "partial_credit", "per_blank", "rubric", "manual"]
+DifficultyStatus = Literal["provided", "estimated", "unmapped"]
+LicenseName = Literal["CC BY-SA 4.0", "CC BY 4.0", "public-domain", "permission-granted"]
 
 TitleText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 BodyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40_000)]
@@ -158,14 +162,60 @@ class QuestionAppearance(StrictModel):
     paper_name: EvidenceText | None = None
 
 
+def is_public_http_url(value: str) -> bool:
+    raw = (value or "").strip()
+    if not raw or len(raw) > 1_000 or "\\" in raw:
+        return False
+    if any(char.isspace() or ord(char) < 0x20 for char in raw):
+        return False
+    try:
+        parts = urlsplit(raw)
+    except ValueError:
+        return False
+    scheme = parts.scheme.lower()
+    if scheme not in ("http", "https"):
+        return False
+    if not parts.netloc or parts.username is not None or parts.password is not None:
+        return False
+    host = (parts.hostname or "").rstrip(".").lower()
+    if not host or host == "localhost" or host.endswith(".localhost"):
+        return False
+    if host.endswith((".local", ".internal", ".lan", ".home", ".corp")):
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        labels = host.split(".")
+        if len(labels) < 2 or any(
+            not label or label.startswith("-") or label.endswith("-") for label in labels
+        ):
+            return False
+    else:
+        if not address.is_global:
+            return False
+    try:
+        port = parts.port
+    except ValueError:
+        return False
+    if port is not None and (scheme, port) not in (("http", 80), ("https", 443)):
+        return False
+    return True
+
+
 class QuestionSource(StrictModel):
     year: int = Field(ge=2022, le=2030)
     paper: Annotated[str, StringConstraints(strip_whitespace=True, pattern=PAPER_PATTERN)]
     number: int = Field(ge=1, le=99)
     section: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-z_]+$")] | None = None
     revision: Annotated[str, StringConstraints(strip_whitespace=True, pattern=REVISION_PATTERN)]
-    repo_commit: Annotated[str, StringConstraints(strip_whitespace=True, pattern=COMMIT_PATTERN)]
-    license: Literal["CC BY-SA 4.0", "CC BY 4.0"]
+    repo_commit: Annotated[str, StringConstraints(strip_whitespace=True, pattern=COMMIT_PATTERN)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    origin: Literal["web", "upload"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    license: LicenseName
+    permission_evidence: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1_000)
+    ] | None = Field(default=None, exclude_if=lambda value: value is None)
     content_hash: Annotated[str, StringConstraints(strip_whitespace=True, pattern=HASH_PATTERN)] | None = None
     source_content_hash: Annotated[str, StringConstraints(strip_whitespace=True, pattern=HASH_PATTERN)] | None = None
     paper_name: EvidenceText | None = None
@@ -180,6 +230,30 @@ class QuestionSource(StrictModel):
     scope_note: EvidenceText | None = None
     duplicate_of: Annotated[str, StringConstraints(strip_whitespace=True, max_length=255)] | None = None
     appearances: list[QuestionAppearance] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def check_web_origin(self) -> "QuestionSource":
+        if self.repo_commit is not None:
+            if self.origin is not None:
+                raise ValueError("repo_source_origin_conflict")
+            return self
+        if self.origin == "upload":
+            if not isinstance(self.file, str) or not self.file.strip():
+                raise ValueError("upload_origin_requires_file")
+            if self.file_sha256 is None:
+                raise ValueError("upload_origin_requires_file_sha256")
+            if not self.permission_evidence:
+                raise ValueError("upload_origin_requires_permission_evidence")
+            if self.url is not None and not is_public_http_url(self.url):
+                raise ValueError("upload_origin_requires_public_url")
+            return self
+        if self.url is None or not is_public_http_url(self.url):
+            raise ValueError("web_origin_requires_public_url")
+        if self.file_sha256 is None:
+            raise ValueError("web_origin_requires_file_sha256")
+        if not self.permission_evidence:
+            raise ValueError("web_origin_requires_permission_evidence")
+        return self
 
 
 class ScoringRule(StrictModel):
@@ -253,9 +327,16 @@ class QuestionStem(StrictModel):
     figures: list[QuestionFigure] = Field(default_factory=list, max_length=20)
     source: QuestionSource
     scoring: ScoringRule
-    difficulty_status: Literal["provided", "unmapped"] = "provided"
+    difficulty_status: DifficultyStatus = "provided"
+    difficulty_source: EvidenceText | None = Field(default=None, exclude_if=lambda value: value is None)
     needs_review: bool
     warnings: list[WarningText] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode="after")
+    def check_difficulty_provenance(self) -> "QuestionStem":
+        if self.difficulty_status == "estimated" and not self.difficulty_source:
+            raise ValueError("estimated_difficulty_requires_source")
+        return self
 
     @model_validator(mode="after")
     def check_question_shape(self) -> "QuestionStem":
@@ -434,8 +515,8 @@ class GaokaoQuestionRecord(StrictModel):
         if self.difficulty is None:
             if self.stem.difficulty_status != "unmapped":
                 raise ValueError("unknown_difficulty_requires_unmapped_status")
-        elif self.stem.difficulty_status != "provided":
-            raise ValueError("provided_difficulty_requires_provided_status")
+        elif self.stem.difficulty_status not in ("provided", "estimated"):
+            raise ValueError("provided_difficulty_requires_mapped_status")
 
         # Guard against the known draft adapter that injects placeholder
         # scores/difficulty while warning that they are unverified.
@@ -455,7 +536,7 @@ class GaokaoQuestionRecord(StrictModel):
                 raise ValueError("verified_requires_known_answer")
             if self.explanation is None:
                 raise ValueError("verified_requires_explanation")
-            if self.difficulty is None:
+            if self.difficulty is None or self.stem.difficulty_status != "provided":
                 raise ValueError("verified_requires_known_difficulty")
             if not self.stem.scoring.rule_known or self.stem.scoring.max_score is None:
                 raise ValueError("verified_requires_known_score")

@@ -1,4 +1,4 @@
-export type AdminAiPlanGate = 'free' | 'premium' | 'owner'
+export type AdminAiPlanGate = 'free' | 'premium' | 'ultra' | 'owner'
 export type AdminAiModelCapability = 'text' | 'vision' | 'reasoning' | 'thinking_toggle'
 export type AdminAiModelBindingStatus = 'bound' | 'pending'
 

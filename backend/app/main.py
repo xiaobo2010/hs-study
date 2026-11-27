@@ -3,11 +3,12 @@ from contextlib import asynccontextmanager, suppress
 import asyncio
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app.ai import providers, registry
 from app.core.config import settings
-from app.core.errors import install_error_handlers
+from app.core.errors import error_body, install_error_handlers
 from app.core.startup_checks import log_startup_warnings
 from app.db.base import Base
 from app.db.engine import SessionLocal, engine
@@ -21,6 +22,9 @@ from app.models.ai import AiApiKey, AiModel, AiProvider, AiQuota, AiUsageLog
 from app.models.asset import Asset
 from app.models.library import Courseware, LibraryResource
 from app.models.redeem import RedeemCode, Redemption, UserPlanGrant
+from app.services.math_intake import MathIntakeError
+from app.services.math_intake_ai import MathIntakeAIError
+from app.services.web_fetch import WebFetchError
 from app.routers import (
     account,
     admin,
@@ -39,6 +43,8 @@ from app.routers import (
     library,
     math,
     math_bank,
+    math_intake,
+    math_intake_support,
     math_lab,
     memory,
     profile,
@@ -120,12 +126,20 @@ async def lifespan(app: FastAPI):
                 await task
 
 
-app = FastAPI(title="拾级 (The Stairs)", version="0.1.9", lifespan=lifespan)
+app = FastAPI(title="拾级 (The Stairs)", version="0.2.0", lifespan=lifespan)
 
-for router in (auth.router, profile.router, account.router, library.router, courseware.router, today.router, chinese.router, math.router, math_bank.router, math_lab.router, english.router, jobs.router, assets.router, ai.router, sponsor.router, admin.router, admin_ai.router, admin_library.router, admin_resources.router, admin_references.router, memory.router, coach.router, voice.router, references.router, wenshu.router, web_search.router):
+for router in (auth.router, profile.router, account.router, library.router, courseware.router, today.router, chinese.router, math.router, math_bank.router, math_intake.router, math_intake_support.router, math_lab.router, english.router, jobs.router, assets.router, ai.router, sponsor.router, admin.router, admin_ai.router, admin_library.router, admin_resources.router, admin_references.router, memory.router, coach.router, voice.router, references.router, wenshu.router, web_search.router):
     app.include_router(router, prefix="/api/v1")
 
 install_error_handlers(app)
+
+
+async def intake_error(request: Request, exc: WebFetchError | MathIntakeError | MathIntakeAIError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content=error_body(exc.code))
+
+
+for error_type in (WebFetchError, MathIntakeError, MathIntakeAIError):
+    app.add_exception_handler(error_type, intake_error)
 
 
 @app.get("/healthz")

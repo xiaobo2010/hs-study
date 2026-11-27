@@ -71,13 +71,7 @@ async def _redeem(db: AsyncSession, user: CurrentUser, code: str) -> dict:
         and row.used_count < row.max_uses
     )
     if "af" in grants and claimable:
-        await quota_service._ensure_row(
-            db,
-            user.id,
-            quota_service.period_now(),
-            quota_service.KIND,
-            quota_service.default_limit_for(merged),
-        )
+        await quota_service.prepare_rows(db, user.id, merged)
     code_id = row.id
     claimed = await _claim(db, row, now)
     if claimed is None:
@@ -96,6 +90,23 @@ async def _redeem(db: AsyncSession, user: CurrentUser, code: str) -> dict:
             await db.rollback()
             raise HTTPException(status_code=422, detail="redeem_already_used") from None
         granted_out: dict = {}
+        plan_name = str(claimed["plan"]) if claimed.get("plan") else None
+        expires_at: datetime | None = None
+        if plan_name is not None:
+            days = claimed.get("planDays")
+            expires_at = now + timedelta(days=int(days)) if days else None
+            db.add(
+                UserPlanGrant(
+                    user_id=user.id,
+                    plan=plan_name,
+                    expires_at=expires_at,
+                    source="redeem",
+                    source_code_id=row.id,
+                )
+            )
+            await db.flush()
+        after_plan = await effective_plan(db, user.id, user.plan)
+        await quota_service.sync_plan_budget(db, user.id, merged, after_plan)
         if "af" in claimed:
             amount = int(claimed["af"])
             await db.execute(
@@ -105,22 +116,15 @@ async def _redeem(db: AsyncSession, user: CurrentUser, code: str) -> dict:
                     AiQuota.period == quota_service.period_now(),
                     AiQuota.kind == quota_service.KIND,
                 )
-                .values(limit_count=AiQuota.limit_count + amount)
-            )
-            granted_out["af"] = amount
-        if claimed.get("plan"):
-            days = claimed.get("planDays")
-            expires_at = now + timedelta(days=int(days)) if days else None
-            db.add(
-                UserPlanGrant(
-                    user_id=user.id,
-                    plan=str(claimed["plan"]),
-                    expires_at=expires_at,
-                    source="redeem",
-                    source_code_id=row.id,
+                .values(
+                    limit_count=AiQuota.limit_count + amount,
+                    budget_source=quota_service.BUDGET_OVERRIDE,
+                    budget_plan=None,
                 )
             )
-            granted_out["plan"] = str(claimed["plan"])
+            granted_out["af"] = amount
+        if plan_name is not None:
+            granted_out["plan"] = plan_name
             if expires_at is not None:
                 granted_out["planExpiresAt"] = expires_at.isoformat()
         await db.commit()

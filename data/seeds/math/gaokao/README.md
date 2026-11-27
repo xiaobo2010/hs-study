@@ -1,9 +1,8 @@
 # 高考数学公共题库数据契约
 
-状态：**审计数据契约 + 受控导入器 + 869 条规范化数据**。本目录数据**没有写入生产库**。
+状态：**数据契约、受控导入器与网页扩充工作台**。869 条发行题已于 2026-11-27 经授权导入生产，31 条答案/解析补充已通过独立复核并应用，全部保留 pending。
 `questions_20261123.jsonl` 只用于审计与来源对照，**不是发行或生产导入输入**；
-`release/questions_20261123_release.jsonl` 是本轮唯一允许用于发行、以及将来经用户
-显式授权后 apply 的 869 数据集。两份文件的差异见第 6、9 节与
+`release/questions_20261123_release.jsonl` 是 869 条不可变发行基线；新增补充位于 `supplements/20261128/`，其 legacy31 已应用，整合候选须待新应用契约和图形资产部署后单独验证。两份原始文件的差异见第 6、9 节与
 `docs/MATH_BANK_RELEASE_ISOLATION_20261127.md`。自动化测试使用自建合成
 fixture（`paper=fixture`），不把 fixture 冒充真题。
 
@@ -14,7 +13,8 @@ fixture（`paper=fixture`），不把 fixture 冒充真题。
 | `backend/app/schemas/math_bank.py` | 严格 Pydantic 数据契约、LaTeX 归一化、`content_hash` 计算 |
 | `data/seeds/math/gaokao/schema.json` | 由上述模型生成的 JSON Schema（draft 2020-12） |
 | `data/seeds/math/gaokao/questions_20261123.jsonl` | **仅审计**：869 条源规范化题目（revision `20261123`），不是发行/导入输入 |
-| `data/seeds/math/gaokao/release/questions_20261123_release.jsonl` | **唯一发行/授权 apply 输入**：869 条，5 条受限图引用为 `pending`，图片不随包 |
+| `data/seeds/math/gaokao/release/questions_20261123_release.jsonl` | 不可变发行基线：869 条，5 条受限图引用为 `pending`，图片不随包 |
+| `data/seeds/math/gaokao/supplements/20261128/` | 31 条已应用补丁、869 条后续整合候选、难度依据与复核清单 |
 | `data/seeds/math/gaokao/manifest.json` | 源数据记录数、题型计数、文件 SHA-256、来源与许可；含发行边界说明 |
 | `data/seeds/math/gaokao/release/manifest.release.json` | 发行副本清单；`figures.ready=0`，受限图片已移除 |
 | `data/seeds/math/gaokao/golden-figures.json` | 5 张 2024 新高考 I 卷 golden 图的 crop/page/sourcehash/observer 记录；仅审计，不是发布素材 |
@@ -22,8 +22,7 @@ fixture（`paper=fixture`），不把 fixture 冒充真题。
 | `scripts/import_math_gaokao.py` | JSONL/JSON 受控导入器（含中间层适配器） |
 | `backend/tests/test_math_gaokao_import.py` | 四类题、图像选项、重复题、869 dry-run/apply、幂等与漂移测试 |
 
-本契约只描述“导入前的公共题库记录”，不改 `ContentItem` 表结构，不改
-`math_answers.py`、`app/seeds.py`、现有 API 或前端。
+本契约描述导入前的公共题库记录，不改 `ContentItem` 表结构。0.2.0 增加 `/math/bank/intake` 网页工作台与 `/api/v1/math/intake`：采集私有来源、AI 提取、编辑候选、校验预览与管理员明确写入；CLI 仍用于受控数据发行。
 
 ## 2. 输入格式与适配器
 
@@ -215,7 +214,8 @@ gaokao-math:{year}:{paper}:q{number:02d}
 难度：
 
 - `difficulty` 为 `int|null`；
-- `stem.difficulty_status` 为 `provided` / `unmapped`；
+- `stem.difficulty_status` 为 `provided` / `estimated` / `unmapped`；
+- `estimated` 必须附非空 `difficulty_source`，网页显示「估算难度」与依据；它不代表官方难度，也不能满足 verified；
 - 未知难度用 `difficulty=null, difficulty_status="unmapped"`。
 - `ContentItem.difficulty` 是非空列，导入器对未知难度只写技术默认 `1`；
   **API/UI 必须检查 `stem.difficulty_status`，不得把技术默认值展示为事实难度**。
@@ -248,8 +248,8 @@ q17 题图、q17 解析图）在源数据中记录为 `ready`，但独立复核�
 
 - `year` / `paper` / `number` / `section` / `section_label` / `paper_name` / `elective`；
 - `revision`：数据批次 revision，例如 `20261123`；
-- `repo_commit`：40 位小写 git commit；
-- `license`：`CC BY-SA 4.0` 或 `CC BY 4.0`；
+- Git 来源 `repo_commit`：40 位小写 commit；网页来源不伪造 commit，使用真实 URL、抓取文件 `file_sha256` 和非空 `permission_evidence`。上传来源明确 `origin=upload`，绑定本人的真实上传快照、文件名/hash 与授权依据，不编造网页 URL；
+- `license`：`CC BY-SA 4.0`、`CC BY 4.0`、`public-domain` 或 `permission-granted`，必须有相应事实依据。许可未知可暂存候选，但不能通过公共入库校验；
 - `content_hash`：可省略；省略时由导入器计算并写入；
 - `source_content_hash`：清洗中间层的原始 hash（如有）；
 - `repo` / `upstream` / `upstream_license` / `file` / `file_sha256` / `url` / `scope_note`；
@@ -321,10 +321,7 @@ backend/.venv/bin/python scripts/import_math_gaokao.py \
   --report /tmp/opencode/hs-fixem-verify/logs/import-intermediate-audit-dryrun.json
 ```
 
-**apply 当前未获授权，不可执行。** 导入器仍保留 `--apply` 与 revision 确认
-参数供未来显式授权使用，但本文不提供可复制的 apply 命令，也不以任何 dry-run
-结果冒充写入授权。正式 apply 只能由主代理在用户明确授权后，按
-`docs/MATH_BANK_RELEASE_ISOLATION_20261127.md` 的隔离流程单独准备和验收。
+正式 apply 需要限定范围的授权、备份与隔离验证。2026-11-27 的 869 条基线和 31 条补丁已有授权与实际写入证据；后续整合输入必须核对对应清单和当前 revision，不把某次授权变为任意未来数据写入许可。CLI 的 `--apply --confirm-revision` 与网页的预览 token / revision 确认各自保留严格边界。
 
 安全边界：
 
@@ -348,10 +345,15 @@ commit `eb6a0f156948155093f0cc2e5344e03bbb764856`，release `20261123`，
 版权仍归命题方/出版方，仓库许可不能替代原卷版权；自托管个人学习风险较低，
 公开发布或商业化需另行确认，且不要公开分发原 PDF。
 
-## 11. 当前非目标
+## 11. 网页与 Agent 操作流程
 
-- 未把 869 条写入生产库；本轮没有 apply 授权，所有示例均为 `--dry-run`。
-- `questions_20261123.jsonl` 仅审计；发行与未来显式授权 apply 只使用 `release/questions_20261123_release.jsonl`。
-- 不实现题库 API/UI、公式渲染、图形编译；这些由其他 lane 负责。
-- 不改判分逻辑、每日题轮转、管理端导入。
-- 不做 Alembic 迁移，不写生产库。
+1. 从题库点击「AI 找题与扩充」，查看收录约定。可直接贴公开链接、上传文件，或打开 AI 助手带上查题目标后手动发送。
+2. `search_web` 查来源；`fetch_web_resource` 直接抓取公开网页、PDF、文本或图片并保存私有快照。后者不依赖 Tavily Key，仍服从联网开关。网页只提取文本与链接，原文件只允许本人下载。
+3. 文本 PDF 在现有沙箱中提取；图片可按需使用已接入 OCR；扫描 PDF 无文字层时明确提示截图识别，不假称提取成功。正文、页数或文件超限如实提示，不以截断片段冒充完整原卷。
+4. 网页「整理为候选草稿」或 Agent `propose_math_questions` 只建立当前账号候选；来源 URL/hash 由服务端绑定，AI 无权代填授权声明。题干、选项、答案、解析、授权与难度依据在网页逐题核对。
+5. 保存后校验预览，检查 create / update / skip / conflict、完整字段差异、未知项与图形状态。未知许可、错误题型或虚假图形 ready 阻止写入。
+6. 只有管理员勾选核对、确认对应 revision 后写入公共题库；候选或目标版本改变会使旧预览失效。事务内重新校验，任一冲突整批回滚，重放返回原回执。写入仍为 pending，不代表人工审核完成。
+
+来源快照与候选纳入个人空间和存储用量。跨账号不可见；可先删除不再需要的候选再清理其来源文件。图片下载不会自动发布为题库静态资源，MathLab 重绘须另做数学/视觉复核并留存授权与生成依据。
+
+生产数据现状与本轮具体证据见 `docs/RELEASE_0.2.0.md`；补充文件与哈希见 `supplements/20261128/manifest.json`。受限 PDF 裁图仍不发布，剩余缺陷题继续保留未知。

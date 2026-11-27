@@ -54,7 +54,7 @@ def test_owner_ignores_legacy_settings_and_exhausted_rows(monkeypatch, explicit_
     run(scenario())
 
 
-@pytest.mark.parametrize("plan", ["free", "premium"])
+@pytest.mark.parametrize("plan", ["free", "premium", "ultra"])
 def test_non_owner_zero_limit_still_denies(plan):
     async def scenario():
         engine, Session = make_session()
@@ -97,7 +97,7 @@ def test_owner_billing_keeps_quota_and_usage_log():
 def test_public_plans_exclude_owner(client):
     response = client.get("/api/v1/account/plans")
     assert response.status_code == 200
-    assert [plan["key"] for plan in response.json()["plans"]] == ["free", "premium"]
+    assert [plan["key"] for plan in response.json()["plans"]] == ["free", "premium", "ultra"]
 
 
 def test_owner_quota_api_reports_unlimited(client, monkeypatch):

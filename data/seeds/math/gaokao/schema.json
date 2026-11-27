@@ -405,17 +405,57 @@
           "type": "string"
         },
         "repo_commit": {
-          "pattern": "^[0-9a-f]{40}$",
-          "title": "Repo Commit",
-          "type": "string"
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{40}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repo Commit"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "enum": [
+                "web",
+                "upload"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin"
         },
         "license": {
           "enum": [
             "CC BY-SA 4.0",
-            "CC BY 4.0"
+            "CC BY 4.0",
+            "public-domain",
+            "permission-granted"
           ],
           "title": "License",
           "type": "string"
+        },
+        "permission_evidence": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Permission Evidence"
         },
         "content_hash": {
           "anyOf": [
@@ -592,7 +632,6 @@
         "paper",
         "number",
         "revision",
-        "repo_commit",
         "license"
       ],
       "title": "QuestionSource",
@@ -691,10 +730,24 @@
           "default": "provided",
           "enum": [
             "provided",
+            "estimated",
             "unmapped"
           ],
           "title": "Difficulty Status",
           "type": "string"
+        },
+        "difficulty_source": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Difficulty Source"
         },
         "needs_review": {
           "title": "Needs Review",

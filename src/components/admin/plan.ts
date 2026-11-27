@@ -2,12 +2,13 @@ import type { PlanKey } from '@/types/admin'
 
 export const planLabels: Record<PlanKey, string> = {
   owner: 'owner',
-  premium: '赞助档',
-  free: '免费档',
+  ultra: 'Pro',
+  premium: 'Plus',
+  free: 'Basic',
 }
 
 export function planLabel(plan: PlanKey): string {
-  return planLabels[plan] ?? '免费档'
+  return planLabels[plan] ?? 'Basic'
 }
 
 export interface GrantLike {

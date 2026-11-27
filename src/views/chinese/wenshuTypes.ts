@@ -2,7 +2,7 @@ import type { FeedbackState, MindmapDoc } from './outlineMindmap'
 
 export type WenshuMaterialType = 'person' | 'theory' | 'event' | 'quote' | 'poem'
 
-export type WenshuParaMode = 'text' | 'slots'
+export type WenshuParaMode = 'text' | 'slots' | 'transition'
 
 export interface WenshuFlowPara {
   id: string

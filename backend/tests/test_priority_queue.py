@@ -25,7 +25,12 @@ def _seed_users() -> dict[str, int]:
     async def run() -> dict[str, int]:
         async with SessionLocal() as db:
             users = {}
-            for plan, role in (("free", "student"), ("premium", "student"), ("owner", "owner")):
+            for plan, role in (
+                ("free", "student"),
+                ("premium", "student"),
+                ("ultra", "student"),
+                ("owner", "owner"),
+            ):
                 user = User(
                     authentik_uid=f"uid-{plan}", username=f"user-{plan}", role=role, plan=plan
                 )
@@ -66,10 +71,11 @@ def test_claim_order_by_plan_then_fifo():
     _seed_users()
     _enqueue("free", "free-1")
     _enqueue("premium", "premium-1")
+    _enqueue("ultra", "ultra-1")
     _enqueue("owner", "owner-1")
     _enqueue("free", "free-2")
 
-    assert _claim_all(4) == ["owner-1", "premium-1", "free-1", "free-2"]
+    assert _claim_all(5) == ["owner-1", "ultra-1", "premium-1", "free-1", "free-2"]
 
 
 def test_create_job_snapshots_plan_at_enqueue():
@@ -96,6 +102,7 @@ def test_known_plan_ranks():
     _seed_users()
     _enqueue("free", "free-a")
     _enqueue("premium", "premium-a")
+    _enqueue("ultra", "ultra-a")
     _enqueue("owner", "owner-a")
 
     async def run() -> dict[str, int]:
@@ -103,4 +110,9 @@ def test_known_plan_ranks():
             jobs = (await db.scalars(select(Job))).all()
             return {job.kind: int(job.priority) for job in jobs}
 
-    assert asyncio.run(run()) == {"free-a": 0, "premium-a": 1, "owner-a": 2}
+    assert asyncio.run(run()) == {
+        "free-a": 0,
+        "premium-a": 1,
+        "ultra-a": 2,
+        "owner-a": 3,
+    }

@@ -5,9 +5,11 @@ import { fetchLibrary } from '@/api/library'
 import { uploadCourseware } from '@/api/courseware'
 import { useCoachStore } from '@/stores/coach'
 import { useMock } from '@/lib/mode'
+import { isPlanGate, planGateAllows, planGateLabel, type CoachPlanGate } from './planGate'
 import type { CoachModelInfo } from '@/types/coach'
 
-export type CoachPlanGate = 'free' | 'premium' | 'owner'
+export type { CoachPlanGate }
+export { planGateLabel }
 
 export interface CoachModelOption {
   name: string
@@ -32,7 +34,6 @@ export const COACH_MAX_REFS = 8
 const QUOTA_PATH = '/api/v1/ai/quota'
 const ASSETS_PATH = '/api/v1/assets'
 const FILE_KINDS = new Set(['asset', 'courseware'])
-const PLAN_RANK: Record<string, number> = { free: 0, premium: 1, owner: 2 }
 const IMAGE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp'])
 const SLIDE_SUFFIX = new Set(['.ppt', '.pptx'])
 const EFFORT_LABEL: Record<string, string> = { low: '低', medium: '中', high: '高', max: '最高', xhigh: '超高', minimal: '极简' }
@@ -41,13 +42,6 @@ export const coachFileAccept = 'image/jpeg,image/png,image/webp,.ppt,.pptx'
 
 export function effortLabel(value: string): string {
   return EFFORT_LABEL[value] ?? value
-}
-
-export function planGateLabel(value: CoachPlanGate | null): string {
-  if (value === 'free') return '免费档及以上'
-  if (value === 'premium') return '赞助档及以上'
-  if (value === 'owner') return '仅 owner'
-  return '不限'
 }
 
 function coachStore() {
@@ -64,10 +58,6 @@ function intOf(value: unknown): number | null {
 
 function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : []
-}
-
-function isPlanGate(value: unknown): value is CoachPlanGate {
-  return value === 'free' || value === 'premium' || value === 'owner'
 }
 
 function normalizeModel(name: string, info: CoachModelInfo | undefined, gate: Record<string, string>): CoachModelOption {
@@ -229,8 +219,7 @@ export function isRefSelected(id: string): boolean {
 }
 
 export function modelBlocked(model: CoachModelOption): boolean {
-  if (model.minPlan === null || ui.plan === null) return false
-  return (PLAN_RANK[ui.plan] ?? 0) < (PLAN_RANK[model.minPlan] ?? 0)
+  return !planGateAllows(ui.plan, model.minPlan)
 }
 
 export function modelLabel(model: CoachModelOption | null): string {

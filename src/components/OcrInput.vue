@@ -255,7 +255,7 @@ async function recognize() {
       <button v-if="preserveImage && queue.length === 1" type="button" class="btn-ghost min-h-11 px-3 text-xs" :disabled="disabled || busy" @click="useOriginalImage">含图形，按原图解题</button>
     </div>
     <p :id="hintId" class="text-xs leading-5 text-ink-soft">
-      {{ useMock ? '演示模式不上传，按顺序追加。' : '识别时上传，按顺序追加，可能消耗 AF。' }}
+      {{ useMock ? '演示模式不上传，按顺序追加。' : '识别时上传，按顺序追加。' }}
     </p>
     <ol v-if="queue.length" class="list-decimal space-y-1 pl-5 text-sm text-ink">
       <li v-for="item in queue" :key="item.id" class="marker:text-ink-soft">

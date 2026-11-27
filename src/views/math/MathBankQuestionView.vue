@@ -261,6 +261,12 @@ onMounted(load)
             {{ difficultyLabel(detail.difficulty, detail.stem.difficultyStatus) ?? '难度未标注' }}
           </span>
         </div>
+        <p
+          v-if="detail.stem.difficultyStatus === 'estimated' && difficultyLabel(detail.difficulty, detail.stem.difficultyStatus)"
+          class="mt-2 text-2xs leading-5 break-words text-ink-faint"
+        >
+          {{ (detail.stem.difficultySource?.trim() || detail.difficultySource?.trim()) ? `估算依据：${detail.stem.difficultySource?.trim() || detail.difficultySource?.trim()}` : '非官方估算' }}
+        </p>
         <div class="mt-4">
           <MathQuestion
             :format="detail.questionFormat"

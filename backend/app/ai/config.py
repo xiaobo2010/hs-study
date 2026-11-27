@@ -15,18 +15,21 @@ class AiSettings(BaseSettings):
     model_rates: str = "{}"
     request_timeout_s: float = 120.0
     max_concurrency: int = 8
-    plan_group_map: str = '{"admins":"owner","study-premium":"premium"}'
+    plan_group_map: str = '{"admins":"owner","study-premium":"premium","study-ultra":"ultra"}'
     monthly_af_free: int = 500
     monthly_af_premium: int = 3000
+    monthly_af_ultra: int = 6000
     monthly_af_owner: int = 0
     daily_af_free: int = 50
     daily_af_premium: int = 200
+    daily_af_ultra: int = 400
     daily_af_owner: int = 0
     key_cache_ttl_s: float = 30.0
     quota_tz: str = "Asia/Shanghai"
     rate_limit_per_minute: int = 60
     rate_multiplier_free: int = 1
     rate_multiplier_premium: int = 3
+    rate_multiplier_ultra: int = 5
     rate_multiplier_owner: int = 0
     ocr_mode: str = "auto"
     ocr_vision_model: str = ""
@@ -51,6 +54,8 @@ class AiSettings(BaseSettings):
     def rate_multiplier_for(self, plan: str | None) -> int:
         if plan == "owner":
             return self.rate_multiplier_owner
+        if plan == "ultra":
+            return self.rate_multiplier_ultra
         if plan == "premium":
             return self.rate_multiplier_premium
         return self.rate_multiplier_free

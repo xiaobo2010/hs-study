@@ -67,8 +67,9 @@ const statusMeta: Record<MemoryStatus, { label: string; tone: StatusTone }> = {
 }
 
 const planLabels: Record<string, string> = {
-  free: '免费档',
-  premium: '赞助档',
+  free: 'Basic',
+  premium: 'Plus',
+  ultra: 'Pro',
   owner: '管理账号',
 }
 

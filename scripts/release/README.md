@@ -1,6 +1,6 @@
 # hs-study 发布脚本
 
-面向 0.1.8 已执行流程的固定 runbook：同一版本只打包一次，上传目录、上一 release 和既有 venv 全部显式传入，不再每次临时拼命令。
+面向现有双机发布流程的固定 runbook：同一版本只打包一次，上传目录、上一 release 和既有 venv 全部显式传入。0.2.0 的实际结果见 `docs/RELEASE_0.2.0.md`。
 
 ## 契约
 
@@ -29,10 +29,10 @@ package.sh  ->  upload dir  ->  backup-*.sh  ->  prepare-*.sh  ->  activate-*.sh
 以下命令在仓库根执行；`<...>` 都是占位符，不包含任何凭证。
 
 ```bash
-VERSION=0.1.9
+VERSION=0.2.0
 TS="$(date +%Y%m%d-%H%M%S)"
-PREV_BACKEND=/opt/hs-study/releases/0.1.8-20261125-224334
-PREV_FE=/www/study/prepared/0.1.8-20261125-224334/dist
+PREV_BACKEND=/opt/hs-study/releases/0.1.9-20261127-165305
+PREV_FE=/www/study/prepared/0.1.9-20261127-165305/dist
 VENV="$PREV_BACKEND/.venv"
 BACKEND_UPLOAD="/var/tmp/hs-release-$VERSION-$TS"
 FRONTEND_UPLOAD="/var/tmp/hs-release-$VERSION-$TS"
@@ -104,7 +104,7 @@ HS_STAGE_PORT=8339          # 可设 auto 自动选空闲端口
 HS_STAGE_TMP_ROOT=/tmp
 ```
 
-0.1.8 的实际 venv 是 `/opt/hs-study/releases/0.1.3-20261122-092253/.venv`；本次沿用，不升级、不装依赖。
+0.2.0 沿用现场解析出的既有 venv `/opt/hs-study/releases/0.1.3-20261122-092253/.venv`；不升级、不安装依赖。实际发布时间戳应沿用本次两机 verified backup state 中的值。
 
 预演不会创建目录；`--apply` 后任何一步失败，脚本只删除本次自己创建、且路径严格匹配 `<releases>/<version>-<ts>` 的不完整 release，方便原参数重跑。
 
@@ -123,7 +123,7 @@ sudo bash scripts/release/prepare-frontend.sh --apply \
 `prepare-frontend.sh --apply` 会：
 
 1. 校验 `SHA256SUMS`、`SOURCE.txt` 的版本和时间戳。
-2. 校验 `frontend-$VERSION-dist.tar.gz` 的条目集合与 `dist-files.SHA256SUMS` 完全一致；数量、`index.html`、`sw.js` 的 hash 与 `PACKAGE.txt` 对齐。0.1.8 是 166 个文件，但脚本按 manifest 动态比较，不写死 166。
+2. 校验 `frontend-$VERSION-dist.tar.gz` 的条目集合与 `dist-files.SHA256SUMS` 完全一致；数量、`index.html`、`sw.js` 的 hash 与 `PACKAGE.txt` 对齐。文件数按 manifest 动态比较，不写死历史构建文件数。
 3. 拒绝覆盖已存在的 staging 或 prepared 目录。
 4. 解包到 `/www/study/staging/<version>-<ts>/dist`，执行 `sha256sum -c dist-files.SHA256SUMS`。
 5. 复制到 `/www/study/prepared/<version>-<ts>/dist`，再次执行同一份 manifest 校验。
@@ -137,9 +137,11 @@ HS_STAGING_ROOT=/www/study/staging
 HS_PREPARED_ROOT=/www/study/prepared
 ```
 
-### 5. 激活
+### 5. 迁移与激活
 
-后端，先确认备份 state 已 verified，并取备份中的 Alembic head：
+先现场核对上一活动 release、venv 真实目标与数据库 head，不能只复制上述示例。后端 prepare 的 SQLite `create_all` 只验证应用启动，不证明 Alembic 迁移。需要迁移时，先在隔离数据库验证，再在新 release 的 backend 目录加载目标运行环境执行 Alembic；不输出连接凭证。0.2.0 的目标 head 为 `c9d1e5a7b3f2`。
+
+后端激活前确认备份 state 已 verified，并传入迁移后的目标 Alembic head：
 
 ```bash
 sudo bash scripts/release/activate-backend.sh \

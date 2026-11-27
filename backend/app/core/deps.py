@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.config import ai_settings
+from app.ai.quota import PLAN_RANK, sync_plan_budget
 from app.core.config import settings
 from app.core.grants import effective_plan
 from app.core.session import get_session_store, session_ttl
@@ -45,11 +46,14 @@ def plan_from_groups(groups: list[str], role: str) -> str:
     if role == "owner":
         return "owner"
     mapping = ai_settings().plan_map
+    best = "free"
     for group in groups:
         plan = mapping.get(group)
-        if plan:
-            return plan
-    return "free"
+        if plan not in PLAN_RANK or plan == "owner":
+            continue
+        if PLAN_RANK[plan] > PLAN_RANK[best]:
+            best = plan
+    return best
 
 
 def header_identity(request: Request) -> tuple[str, str | None, str | None, str | None, list[str]]:
@@ -94,12 +98,15 @@ async def _upsert_user(
         else:
             await db.refresh(user)
         return user
+    previous_plan = await effective_plan(db, user.id, user.plan or "free")
     user.username = username
     user.email = email
     user.name = name
     user.role = role
     user.plan = plan
     user.last_login_at = datetime.now(timezone.utc)
+    merged = await effective_plan(db, user.id, plan)
+    await sync_plan_budget(db, user.id, previous_plan, merged)
     await db.commit()
     await db.refresh(user)
     return user

@@ -36,6 +36,18 @@ test('wenshu 评审：不同 source 不复用，同 source 复用', () => {
   assert.equal(pickConversationByContext([old], context('wenshu:rewrite:aaaa1111'), true), old)
 })
 
+test('作文写作助手按题目和目标范围隔离同名历史', () => {
+  const title = '作文写作助手'
+  const orphan = conversation(null, title)
+  const exact = conversation(context('wenshu:flow:q1:para:p1', title), title)
+  const sameCountOtherTargets = conversation(context('wenshu:flow:q1:multi:p1,p2', title), title)
+  assert.equal(pickConversationByContext([orphan], context('wenshu:flow:q1:para:p1', title), true), null)
+  assert.equal(pickConversationByContext([exact], context('wenshu:flow:q2:para:p1', title), true), null)
+  assert.equal(pickConversationByContext([exact], context('wenshu:flow:q1:para:p2', title), true), null)
+  assert.equal(pickConversationByContext([sameCountOtherTargets], context('wenshu:flow:q1:multi:p2,p3', title), true), null)
+  assert.equal(pickConversationByContext([exact], context('wenshu:flow:q1:para:p1', title), true), exact)
+})
+
 test('普通 Coach：context=null 同名历史仍按原行为回退', () => {
   const old = conversation(null, '每日任务')
   assert.equal(pickConversationByContext([old], context(undefined, '每日任务'), true), old)
@@ -50,6 +62,7 @@ test('普通 Coach：精确 context 匹配保持原行为', () => {
 test('作文评审 source 前缀识别', () => {
   assert.equal(isWenshuReviewSource('wenshu:rewrite:aaaa1111'), true)
   assert.equal(isWenshuReviewSource('wenshu:langup:bbbb2222'), true)
+  assert.equal(isWenshuReviewSource('wenshu:flow:q1:full'), true)
   assert.equal(isWenshuReviewSource('wenshu:other'), false)
   assert.equal(isWenshuReviewSource(undefined), false)
 })
