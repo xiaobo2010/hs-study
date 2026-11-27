@@ -62,11 +62,14 @@ git -C "$ROOT" rev-parse HEAD >/dev/null 2>&1 || die "$ROOT is not a git work tr
 BACKEND_TAR="backend-$VERSION-source.tar.gz"
 SEEDS_TAR="data-seeds-$VERSION.tar.gz"
 FRONTEND_TAR="frontend-$VERSION-dist.tar.gz"
+AUDIT_ONLY_SEED="seeds/math/gaokao/questions_20261123.jsonl"
+RELEASE_SEED="seeds/math/gaokao/release/questions_20261123_release.jsonl"
 
 if [ "$DRY" = 1 ]; then
   log "dry-run: would write $OUT"
   log "dry-run: version=$VERSION ts=$TS root=$ROOT head=$(git -C "$ROOT" rev-parse --short HEAD)"
   log "dry-run: backend=$BACKEND_TAR seeds=$SEEDS_TAR frontend=$FRONTEND_TAR"
+  log "dry-run: excluded_seed=$AUDIT_ONLY_SEED"
   log "dry-run: dist_files=$(find "$ROOT/dist" -type f | wc -l) seed_files=$(find "$ROOT/data/seeds" -type f | wc -l)"
   exit 0
 fi
@@ -103,8 +106,14 @@ done
 grep -Eq '^\./alembic/versions/[^/]+\.py$' "$OUT/$BACKEND_TAR.list" || die "no alembic revision in $BACKEND_TAR"
 
 log "data seeds package"
-tar -C "$ROOT/data" -czf "$OUT/$SEEDS_TAR" seeds
+tar -C "$ROOT/data" --exclude="$AUDIT_ONLY_SEED" -czf "$OUT/$SEEDS_TAR" seeds
 tar -tzf "$OUT/$SEEDS_TAR" > "$OUT/$SEEDS_TAR.list"
+if [ -e "$ROOT/data/$AUDIT_ONLY_SEED" ]; then
+  if grep -Fxq "$AUDIT_ONLY_SEED" "$OUT/$SEEDS_TAR.list"; then
+    die "audit-only seed file was packaged: $AUDIT_ONLY_SEED"
+  fi
+  grep -Fxq "$RELEASE_SEED" "$OUT/$SEEDS_TAR.list" || die "missing release seed file: $RELEASE_SEED"
+fi
 seed_files=$(find "$ROOT/data/seeds" -type f | wc -l)
 [ "$seed_files" -gt 0 ] || die "data/seeds has no files"
 

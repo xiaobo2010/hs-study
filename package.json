@@ -10,6 +10,7 @@
     "ci": "bash scripts/ci.sh"
   },
   "dependencies": {
+    "katex": "^0.19.1",
     "lucide-vue-next": "^0.460.0",
     "mermaid": "12.3.0",
     "pinia": "^3.0.0",
@@ -18,6 +19,7 @@
     "xiaobo-ui": "workspace:*"
   },
   "devDependencies": {
+    "@types/katex": "^0.16.8",
     "@types/node": "^22.0.0",
     "@vitejs/plugin-vue": "^5.1.0",
     "autoprefixer": "^10.4.20",

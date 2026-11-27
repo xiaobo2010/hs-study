@@ -171,6 +171,16 @@ const router = createRouter({
           component: preloadableRoute(() => import('@/views/math/MistakesView.vue')),
         },
         {
+          path: 'math/bank',
+          name: 'math-bank',
+          component: preloadableRoute(() => import('@/views/math/MathBankView.vue')),
+        },
+        {
+          path: 'math/bank/:sourceKey',
+          name: 'math-bank-question',
+          component: preloadableRoute(() => import('@/views/math/MathBankQuestionView.vue')),
+        },
+        {
           path: 'english/words',
           name: 'english-words',
           component: preloadableRoute(() => import('@/views/english/WordsView.vue')),

@@ -40,6 +40,15 @@ check_log() {
   fi
 }
 
+check_absent() {
+  local desc="$1" pattern="$2" file="$3"
+  if grep -Fxq "$pattern" "$file"; then
+    fail "$desc"
+  else
+    pass "$desc"
+  fi
+}
+
 free_port() {
   python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'
 }
@@ -147,7 +156,32 @@ EOF
   chmod 0755 "$FX_VENV/bin/uvicorn"
 }
 
-for f in "$REL/prepare-backend.sh" "$REL/prepare-frontend.sh" "$REL/staging-backend.sh" "$REL/tests/run-tests.sh"; do
+make_package_fixture() {
+  local ver="$1" base="$2"
+  PKG_ROOT="$base/root"
+  PKG_OUT="$base/out"
+  mkdir -p "$PKG_ROOT/backend/app" "$PKG_ROOT/backend/alembic/versions" \
+    "$PKG_ROOT/data/seeds/math/gaokao/release" "$PKG_ROOT/dist"
+
+  printf 'app = FastAPI(title="fixture", version="%s")\n' "$ver" > "$PKG_ROOT/backend/app/main.py"
+  printf '[project]\nname = "fixture-backend"\nversion = "%s"\n' "$ver" > "$PKG_ROOT/backend/pyproject.toml"
+  printf '[alembic]\nscript_location = alembic\n' > "$PKG_ROOT/backend/alembic.ini"
+  printf 'revision = "0001"\n' > "$PKG_ROOT/backend/alembic/versions/0001_init.py"
+  printf '{"sample": true}\n' > "$PKG_ROOT/data/seeds/sample.json"
+  printf '{"audit": "only"}\n' > "$PKG_ROOT/data/seeds/math/gaokao/questions_20261123.jsonl"
+  printf '# attribution\n' > "$PKG_ROOT/data/seeds/math/gaokao/ATTRIBUTION.md"
+  printf '{"files": {}}\n' > "$PKG_ROOT/data/seeds/math/gaokao/manifest.json"
+  printf '{"release": "manifest"}\n' > "$PKG_ROOT/data/seeds/math/gaokao/release/manifest.release.json"
+  printf '{"release": true}\n' > "$PKG_ROOT/data/seeds/math/gaokao/release/questions_20261123_release.jsonl"
+  printf '<html>fixture %s</html>\n' "$ver" > "$PKG_ROOT/dist/index.html"
+  printf 'self.addEventListener("fetch", () => {});\n' > "$PKG_ROOT/dist/sw.js"
+
+  git -C "$PKG_ROOT" init -q
+  git -C "$PKG_ROOT" -c user.name=fixture -c user.email=fixture@example.invalid add -A
+  git -C "$PKG_ROOT" -c user.name=fixture -c user.email=fixture@example.invalid commit -qm fixture
+}
+
+for f in "$REL/prepare-backend.sh" "$REL/prepare-frontend.sh" "$REL/staging-backend.sh" "$REL/package.sh" "$REL/tests/run-tests.sh"; do
   if [ -f "$f" ] && bash -n "$f"; then
     pass "bash -n $(basename "$f")"
   else
@@ -316,6 +350,28 @@ else
   pass "frontend rejects PACKAGE dist_files mismatch"
 fi
 check_log "frontend count mismatch is explicit" "dist_files 999" "$LOG_FE_COUNT"
+
+make_package_fixture 9.9.2 "$WORK/pkg992"
+LOG_PKG="$WORK/package.log"
+if bash "$REL/package.sh" --ts "$TS" --version 9.9.2 --root "$PKG_ROOT" --out "$PKG_OUT" >"$LOG_PKG" 2>&1; then
+  pass "package exits 0"
+else
+  fail "package exits 0"
+  sed -n '1,120p' "$LOG_PKG" >&2
+fi
+PKG_SEEDS_TAR="$PKG_OUT/data-seeds-9.9.2.tar.gz"
+PKG_SEEDS_LIST="$PKG_SEEDS_TAR.list"
+check "package wrote seeds archive" test -s "$PKG_SEEDS_TAR"
+check "package wrote seeds file list" test -s "$PKG_SEEDS_LIST"
+check "package fixture keeps audit source on disk" test -f "$PKG_ROOT/data/seeds/math/gaokao/questions_20261123.jsonl"
+check_absent "package excludes audit-only gaokao source from list" "seeds/math/gaokao/questions_20261123.jsonl" "$PKG_SEEDS_LIST"
+check "package excludes audit-only gaokao source from archive" bash -c "! tar -tzf '$PKG_SEEDS_TAR' | grep -Fxq 'seeds/math/gaokao/questions_20261123.jsonl'"
+check "package includes gaokao release dataset" grep -Fxq "seeds/math/gaokao/release/questions_20261123_release.jsonl" "$PKG_SEEDS_LIST"
+check "package keeps gaokao attribution" grep -Fxq "seeds/math/gaokao/ATTRIBUTION.md" "$PKG_SEEDS_LIST"
+check "package keeps gaokao manifest" grep -Fxq "seeds/math/gaokao/manifest.json" "$PKG_SEEDS_LIST"
+check "package keeps gaokao release manifest" grep -Fxq "seeds/math/gaokao/release/manifest.release.json" "$PKG_SEEDS_LIST"
+check "package keeps unrelated seeds" grep -Fxq "seeds/sample.json" "$PKG_SEEDS_LIST"
+check "package verifies its own archives" bash -c "cd '$PKG_OUT' && sha256sum -c SHA256SUMS --quiet"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 if [ "$FAIL" -eq 0 ]; then

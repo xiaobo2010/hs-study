@@ -39,7 +39,7 @@ WENSHU_COLLECTIONS = (
 )
 WENSHU_KINDS = {"questions": "writing_prompt", "materials": "material"}
 WENSHU_LANGUP_ARGUMENTATIVE_EDITION = "langup-argumentative.json"
-WENSHU_LANGUP_ARGUMENTATIVE_REVISION = "argumentative-langup-2026-11-26"
+WENSHU_LANGUP_ARGUMENTATIVE_REVISION = "argumentative-langup-2026-11-27"
 WENSHU_LANGUP_ARGUMENTATIVE_GENRE = "argumentative"
 WENSHU_LANGUP_ARGUMENTATIVE_COUNT = 22
 WENSHU_LANGUP_ARGUMENTATIVE_IDS = tuple(f"u{index:02d}" for index in range(1, 23))
@@ -62,6 +62,39 @@ WENSHU_LANGUP_FIELD_TYPES = {
     "editorialRevision": str,
 }
 WENSHU_LANGUP_FIELDS = frozenset(WENSHU_LANGUP_FIELD_TYPES)
+WENSHU_LANGUP_CLAIM_KIND = "discussion-claim"
+WENSHU_LANGUP_PLAIN_MIN = 25
+WENSHU_LANGUP_PLAIN_MAX = 80
+_LANGUP_SCENE_OPENERS = (
+    "现在",
+    "如今",
+    "最近",
+    "昨天",
+    "那天",
+    "有一次",
+    "小时候",
+    "我们班",
+    "班里",
+    "上周",
+    "今年",
+)
+_LANGUP_SCENE_MARKERS = ("越来越", "大家都", "了。", "着，", "过后", "那时", "这时")
+_LANGUP_CLAIM_RELATIONS = (
+    re.compile(r"把[^。]{1,24}(当作|当成|看成|视为|变成|等同于)"),
+    re.compile(r"不是[^。]{1,24}(而是|只是)"),
+    re.compile(r"不是[^。]{1,24}(问题|关键|全部|终点)"),
+    re.compile(r"未必[^。]{1,24}(更|而)"),
+    re.compile(r"越[^。]{1,20}越"),
+    re.compile(r"(只有|只要|除非)[^。]{1,28}"),
+    re.compile(r"(若|如果|一旦|当)[^。]{1,28}(就|便|才)"),
+    re.compile(r"要[^。]{1,26}(必须|就得|才)"),
+    re.compile(r"可以[^。]{1,28}(但|却)[^。]{1,28}不"),
+    re.compile(r"(是否|能不能)[^。]{0,20}(要看|取决于)"),
+    re.compile(r"不看[^。]{1,24}(而看|只看)"),
+    re.compile(r"[^。]{1,20}(取决于|意味着|源于|构成|来自)[^。]{1,28}"),
+    re.compile(r"[^。]{1,20}比[^。]{1,20}(更|重要|接近|值得)"),
+    re.compile(r"[^。]{1,24}(反而|反倒)"),
+)
 WENSHU_ARGUMENTATIVE_EDITION = "argumentative-passages.json"
 WENSHU_ARGUMENTATIVE_REVISION = "argumentative-2026-11-25"
 WENSHU_ARGUMENTATIVE_COLLECTIONS = {"passages": 32, "frames": 25, "lexicon": 55}
@@ -734,6 +767,21 @@ def _langup_argumentative_type_error(item: dict) -> str:
         elif not all(isinstance(entry, str) for entry in value):
             return f"{key} must be a list of strings"
     return ""
+
+
+def classify_langup_claim(plain: str) -> str:
+    text = (plain or "").strip()
+    if not text or not text.endswith("。") or text.count("。") != 1:
+        return "narrative-scene"
+    if not WENSHU_LANGUP_PLAIN_MIN <= len(text) <= WENSHU_LANGUP_PLAIN_MAX:
+        return "statement"
+    if text.startswith(_LANGUP_SCENE_OPENERS):
+        return "narrative-scene"
+    if sum(marker in text for marker in _LANGUP_SCENE_MARKERS) >= 2:
+        return "narrative-scene"
+    if not any(pattern.search(text) for pattern in _LANGUP_CLAIM_RELATIONS):
+        return "statement"
+    return WENSHU_LANGUP_CLAIM_KIND
 
 
 def _load_langup_argumentative_edition(data_dir: Path) -> dict:

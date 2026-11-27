@@ -1,12 +1,14 @@
 import { useCoachStore } from '@/stores/coach'
+import { AI_PROMPT_LIMIT, planCoachPrompt } from './wenshuAi'
 import { showToast } from './wenshuStore'
 
-export const COACH_INPUT_MAX = 2000
+export const COACH_INPUT_MAX = AI_PROMPT_LIMIT
 
 export interface CoachAskResult {
   sent: boolean
   truncated: boolean
   chars: number
+  referenceTruncated?: boolean
 }
 
 interface BoundedAsk {
@@ -16,6 +18,8 @@ interface BoundedAsk {
   instruction: string
   bodyLabel: string
   body: string
+  reference?: string
+  referenceLabel?: string
   overLimitAdvice: string
 }
 
@@ -29,55 +33,33 @@ function open(payload: { title: string; source: string; content: string; prompt:
 function sendBounded(ask: BoundedAsk): CoachAskResult {
   const body = ask.body.trim()
   const chars = body.length
-  const note = `\n\n（说明：${ask.bodyLabel}原文共 ${chars} 字，本条只发送前 %N% 字，后段未包含，请勿按全文点评。）`
-  const fixed = ask.instruction.length + ask.bodyLabel.length + 80
-  const budget = COACH_INPUT_MAX - fixed
-  let sentBody = body
-  let truncated = false
-  if (chars > budget) {
-    const keep = Math.max(200, budget - 40)
+  const plan = planCoachPrompt({
+    instruction: ask.instruction,
+    bodyLabel: ask.bodyLabel,
+    body,
+    reference: ask.reference,
+    referenceLabel: ask.referenceLabel,
+  })
+  if (plan.needsConfirm) {
     const ok = window.confirm(
       `${ask.bodyLabel}共 ${chars} 字，超过 AI 对话单条 ${COACH_INPUT_MAX} 字上限。\n\n`
       + `${ask.overLimitAdvice}\n\n`
-      + `若仍要在对话里发，只发送前 ${keep} 字（后段不含，AI 不会看到）。确认发送前 ${keep} 字？取消则先精简内容。`,
+      + `若仍要在对话里发，只发送前 ${plan.bodySent} 字（后段不含，AI 不会看到）。`
+      + `${plan.referenceTruncated ? '机器参考也会按上限截短，并在消息里注明省略部分。' : ''}\n\n`
+      + `确认发送前 ${plan.bodySent} 字？取消则先精简内容。`,
     )
     if (!ok) return { sent: false, truncated: false, chars }
-    sentBody = body.slice(0, keep)
-    truncated = true
   }
-  const suffix = truncated ? note.replace('%N%', String(sentBody.length)) : ''
+  const sentBody = body.slice(0, plan.bodySent)
   open({
     title: ask.title,
     source: ask.source,
     content: `${ask.bodyLabel}：\n${sentBody}`,
-    prompt: `${ask.instruction}\n\n${ask.bodyLabel}：\n${sentBody}${suffix}`,
+    prompt: plan.prompt,
   })
-  if (truncated) showToast(`已发送前 ${sentBody.length} 字（全文 ${chars} 字），后段未包含`)
-  return { sent: true, truncated, chars }
-}
-
-export function askCoachRewrite(text: string, source: string, notes: string[]): CoachAskResult {
-  return sendBounded({
-    title: '片段改写',
-    source,
-    context: text,
-    instruction: '请仅按高中议论文改写，围绕观点—论据—分析展开，不要写成记叙或抒情文字。直接给出这段话改写后的完整成品，不要分步引导、不要只给建议。要求：保留原意与原有材料，删掉口语和套话，长句拆短，只摆事例不分析处补上分析，判断清楚准确优先，不必刻意对举。改写后用 3 条以内的短句说明改动理由。',
-    bodyLabel: '原文片段',
-    body: text,
-    overLimitAdvice: '片段改写建议一次 200—800 字：可以先精简，或分两次改写。',
-  })
-}
-
-export function askCoachLangUp(plain: string, words: string[], draft: string, source: string): CoachAskResult {
-  return sendBounded({
-    title: '议论文语言升格',
-    source,
-    context: `${plain}\n${draft}`,
-    instruction: `请直接给出一段 120—240 字的议论文升格示范，不要分步引导。保留原句及学生稿的基本判断，围绕观点、概念、因果、条件、边界展开：先界定关键概念，再说明因果或条件关系，必要时补出适用边界或反例，最后落到可检验的判断。不要喊口号，也不要编造真实人物经历。可以自然使用「${words.join('」「')}」中的词，不必为用词牺牲论证。先输出完整示范，再用一两句说明改动怎样增强了论证。`,
-    bodyLabel: '原句与我的议论稿',
-    body: `原句：${plain}\n我的稿：\n${draft || '（还没写）'}`,
-    overLimitAdvice: '升格练习一次只看一句话加一稿短文：请先精简你的稿。',
-  })
+  if (plan.bodyTruncated) showToast(`已发送前 ${plan.bodySent} 字（全文 ${chars} 字），后段未包含`)
+  else if (plan.referenceTruncated) showToast(`机器参考已按上限截短（${plan.referenceSent}/${plan.referenceTotal} 字），原文完整`)
+  return { sent: true, truncated: plan.bodyTruncated, chars, referenceTruncated: plan.referenceTruncated }
 }
 
 export function askCoachCompose(claim: string, cardSummary: string, filled: string, gaps: string[], source: string): CoachAskResult {

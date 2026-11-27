@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { ArrowRight, CalendarDays, Camera, CheckCircle2, CircleX, Clock3, LoaderCircle, MessageCircle, NotebookPen, RefreshCw } from 'lucide-vue-next'
-import { ApiError } from '@/api/client'
+import { ArrowRight, CalendarDays, Camera, CheckCircle2, CircleX, Clock3, LoaderCircle, LogIn, MessageCircle, NotebookPen, RefreshCw } from 'lucide-vue-next'
+import { ApiError, isSessionExpired, loginAgain } from '@/api/client'
 import { attemptDailyMath, currentDailyDate, fetchDailyMath, type DailyMath, type DailyMathResult } from '@/api/math'
 import OcrInput from '@/components/OcrInput.vue'
 import { useCoachStore } from '@/stores/coach'
@@ -12,6 +12,8 @@ const maxAnswerLength = 200
 const daily = ref<DailyMath | null>(null)
 const loading = ref(true)
 const loadError = ref(false)
+const needLogin = ref(false)
+const staleNotice = ref('')
 const refreshMessage = ref('')
 const answer = ref('')
 const answerInput = ref<HTMLTextAreaElement | null>(null)
@@ -30,6 +32,8 @@ async function load() {
   loading.value = true
   daily.value = null
   loadError.value = false
+  needLogin.value = false
+  staleNotice.value = ''
   refreshMessage.value = ''
   answer.value = ''
   submittedAnswer.value = ''
@@ -39,10 +43,15 @@ async function load() {
   attemptError.value = ''
   try {
     const requestedOn = currentDailyDate()
-    daily.value = await fetchDailyMath()
+    daily.value = await fetchDailyMath({
+      onCacheFallback: ({ storedAt }) => {
+        staleNotice.value = `当前为离线缓存（${new Date(storedAt).toLocaleString()}），联网后请重新加载。`
+      },
+    })
     loadedOn = daily.value.date === currentDailyDate() ? daily.value.date : requestedOn
     checkDay()
-  } catch {
+  } catch (error) {
+    needLogin.value = isSessionExpired(error)
     loadError.value = true
   } finally {
     loading.value = false
@@ -169,9 +178,13 @@ onUnmounted(() => {
       <button type="button" class="btn-ghost mt-1 h-11" :disabled="submitting" @click="load">
         <RefreshCw class="h-4 w-4" aria-hidden="true" />{{ loadError ? '重试' : '重新加载' }}
       </button>
+      <button v-if="needLogin" type="button" class="btn-ghost h-11" @click="loginAgain">
+        <LogIn class="h-4 w-4" aria-hidden="true" />重新登录
+      </button>
     </section>
 
     <div v-else class="grid items-start gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+      <p v-if="staleNotice" class="col-span-full rounded-xl border border-warn/30 bg-warn/[0.06] px-4 py-2 text-sm text-ink-soft" role="status">{{ staleNotice }}</p>
       <article class="card min-w-0 overflow-hidden" aria-labelledby="daily-question-title">
         <div class="border-b border-line bg-math/[0.045] px-4 py-3 sm:px-7 sm:py-3.5">
           <p class="flex items-center gap-2 text-sm font-medium text-math"><NotebookPen class="h-4 w-4" aria-hidden="true" /> 今日题目</p>

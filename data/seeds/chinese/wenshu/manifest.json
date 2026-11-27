@@ -286,12 +286,12 @@
  },
  "editorial_overlays": {
   "langup-argumentative.json": {
-   "revision": "argumentative-langup-2026-11-26",
+   "revision": "argumentative-langup-2026-11-27",
    "status": "active platform-original argumentative exercises; not part of raw extraction",
    "collections": {
     "langup": 22
    },
-   "note": "The only active language-upgrade edition. langup.json and langup-narrative.json remain extraction and historical archives; neither is an alternate exercise mode. IDs u01-u22 are retained. Word slots reference the effective lexicon words of argumentative-lexicon.json."
+   "note": "The only active language-upgrade edition. Each of the 22 plains is a reviewed contestable claim about human dignity, freedom and order, technology and agency, educational equity, the value of labour, public memory, social trust, reason and responsibility, or the meaning of life. Regression tests classify plains as an auxiliary structural check and verify that every word appears in its demo and is explained in its why; claim quality is decided by item-by-item editorial review, not by the classifier. langup.json and langup-narrative.json remain extraction and historical archives; neither is an alternate exercise mode. IDs u01-u22 are retained. Word slots reference the effective lexicon words of argumentative-lexicon.json."
   },
   "argumentative-passages.json": {
    "revision": "argumentative-2026-11-25",

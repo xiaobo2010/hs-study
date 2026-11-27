@@ -1,4 +1,13 @@
-import { ApiError, delay, notWiredError, parseApiError, requestJson, requestJsonCached } from './client'
+import {
+  ApiError,
+  NETWORK_MESSAGE,
+  delay,
+  isAbortError,
+  notWiredError,
+  parseApiError,
+  requestJson,
+  requestJsonCached,
+} from './client'
 import { invalidateTodayBundle } from './today'
 import { fetchJob, pollJob, type JobAcceptedWire, type JobWire } from '@/lib/job'
 import { useMock } from '@/lib/mode'
@@ -50,7 +59,11 @@ export function currentDailyDate(): string {
   return dailyDateFormat.format(new Date())
 }
 
-export async function fetchDailyMath(): Promise<DailyMath> {
+export interface DailyMathFetchOptions {
+  onCacheFallback?: (info: { storedAt: number }) => void
+}
+
+export async function fetchDailyMath(options: DailyMathFetchOptions = {}): Promise<DailyMath> {
   if (useMock) {
     await delay()
     const date = currentDailyDate()
@@ -61,6 +74,7 @@ export async function fetchDailyMath(): Promise<DailyMath> {
     ttlMs: 5 * 60_000,
     fallbackToCache: true,
     key: `${DAILY_PATH}#${currentDailyDate()}`,
+    onCacheFallback: options.onCacheFallback,
   })
 }
 
@@ -128,12 +142,19 @@ export async function uploadMathImage(file: File, options: { signal?: AbortSigna
   }
   const form = new FormData()
   form.append('file', file)
-  const response = await fetch(ASSETS_PATH, {
-    method: 'POST',
-    credentials: 'include',
-    signal: options.signal,
-    body: form,
-  })
+  let response: Response
+  try {
+    response = await fetch(ASSETS_PATH, {
+      method: 'POST',
+      credentials: 'include',
+      redirect: 'manual',
+      signal: options.signal,
+      body: form,
+    })
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    throw new ApiError('network_error', NETWORK_MESSAGE, 0)
+  }
   if (!response.ok) throw await parseApiError(response)
   const asset = (await response.json()) as AssetWire
   return asset.id

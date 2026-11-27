@@ -13,6 +13,7 @@ import {
 } from '@/api/coach'
 import { useMock } from '@/lib/mode'
 import { isAbortError } from '@/lib/sse'
+import { pickConversationByContext } from './coachContextMatch'
 import { useAuthStore } from '@/stores/auth'
 import { subjectNames } from 'xiaobo-ui'
 import type {
@@ -554,20 +555,7 @@ export const useCoachStore = defineStore('coach', {
     },
 
     findConversationByContext(context: CoachContext): CoachConversation | null {
-      const byContext = this.conversations.find(
-        (c) =>
-          c.context !== null &&
-          c.context.subject === context.subject &&
-          c.context.title === context.title &&
-          (c.context.source ?? '') === (context.source ?? '') &&
-          c.context.ref?.kind === context.ref?.kind &&
-          c.context.ref?.id === context.ref?.id,
-      )
-      if (byContext !== undefined) return byContext
-      if (!useMock) {
-        return this.conversations.find((c) => c.context === null && c.title === context.title) ?? null
-      }
-      return null
+      return pickConversationByContext(this.conversations, context, !useMock)
     },
 
     selectConversation(id: string): void {
