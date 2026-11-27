@@ -15,6 +15,8 @@ import {
 } from '@/api/chinese'
 import OcrInput from '@/components/OcrInput.vue'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
+import WebSearchButton from '@/components/search/WebSearchButton.vue'
+import { safeWebUrl } from '@/api/web-search'
 import WenshuCardsBook from './WenshuCardsBook.vue'
 import WenshuDirectory from './WenshuDirectory.vue'
 import { useWenshuLibrary } from './wenshuApi'
@@ -141,6 +143,19 @@ function errorText(err: unknown): string {
 const originBadge: Record<string, { label: string; cls: string }> = {
   self: { label: '手写录入', cls: 'bg-ink/[0.06] text-ink-soft' },
   ai: { label: 'AI 生成', cls: 'bg-warn/10 text-warn' },
+  web: { label: '网页来源', cls: 'bg-chinese/10 text-chinese' },
+}
+
+function sourceLink(source: string): string | null {
+  return safeWebUrl(source)
+}
+
+function sourceHost(source: string): string {
+  try {
+    return new URL(source).hostname
+  } catch {
+    return source
+  }
 }
 
 const verificationBadge: Record<string, { label: string; cls: string }> = {
@@ -369,9 +384,7 @@ async function verifyMaterial(material: WritingMaterial) {
         <template v-else>
           <div class="card p-5 md:p-6">
             <h2 class="font-display text-xl font-medium text-ink">AI 生成素材</h2>
-            <p class="mt-1 text-xs leading-5 text-ink-faint">
-              按主题生成一条素材，自动存入「我的素材」并标记「AI 生成 · 未核实」。引用前请查证来源。
-            </p>
+            <p class="mt-1 text-xs leading-5 text-ink-faint">自动存入「我的素材」· 未核实，请查证</p>
             <div class="mt-4 grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
               <div>
                 <label class="label">主题</label>
@@ -422,12 +435,13 @@ async function verifyMaterial(material: WritingMaterial) {
           <div class="mt-5 card p-5 md:p-6">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <h2 class="font-display text-xl font-medium text-ink">我的素材</h2>
+              <WebSearchButton default-target="material" />
               <RouterLink to="/chinese/materials/new" class="btn-ink">
                 <Plus class="h-4 w-4" aria-hidden="true" /> 录入素材
               </RouterLink>
             </div>
             <p v-if="unverifiedCount" class="mt-1 text-xs text-warn">
-              {{ unverifiedCount }} 条素材未核实，引用前请先查证或使用「AI 核实」。
+              {{ unverifiedCount }} 条未核实，请查证
             </p>
 
             <div class="mt-4 flex flex-wrap items-end gap-3 border-t border-line pt-4">
@@ -496,7 +510,7 @@ async function verifyMaterial(material: WritingMaterial) {
                     </div>
                     <div class="mt-3">
                       <OcrInput :key="editingId ?? 'none'" :disabled="editSaving" @recognized="appendEditOcr" />
-                      <p class="mt-2 text-xs leading-5 text-ink-faint">识别文字会追加到正文末尾，保存前可以校对。</p>
+                      <p class="mt-2 text-xs leading-5 text-ink-faint">识别文字追加到末尾，可校对</p>
                     </div>
                     <div class="mt-3 grid gap-3 sm:grid-cols-2">
                       <div>
@@ -540,7 +554,15 @@ async function verifyMaterial(material: WritingMaterial) {
                   </div>
                   <p class="mt-2.5 font-display text-[17px] font-medium text-ink">{{ m.title }}</p>
                   <p class="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-soft">{{ m.content }}</p>
-                  <p v-if="m.source" class="mt-2 text-xs leading-6 text-ink-faint">来源：{{ m.source }}</p>
+                  <p v-if="m.source" class="mt-2 text-xs leading-6 text-ink-faint">
+                    来源：<a
+                      v-if="sourceLink(m.source)"
+                      class="underline-offset-4 hover:underline"
+                      :href="sourceLink(m.source)!"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >{{ sourceHost(m.source) }}</a><template v-else>{{ m.source }}</template>
+                  </p>
                   <p v-else-if="m.origin === 'ai'" class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前请查证。</p>
                   <p v-if="m.note" class="mt-1.5 text-xs leading-6 text-ink-faint">备注：{{ m.note }}</p>
                   <div class="mt-3 flex flex-wrap items-center gap-2">

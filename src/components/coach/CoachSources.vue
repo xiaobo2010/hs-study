@@ -197,7 +197,7 @@ function kindLabel(kind: string): string {
           <button type="button" class="btn-soft h-8 px-3 text-xs" @click="searchCoachMemories(memoryQuery)">重试</button>
         </div>
         <p v-else-if="coachControls.memoryResults.length === 0" class="py-5 text-center text-xs text-ink-faint">
-          还没有可引用的记忆，教练会自动把稳定的学习事实存进记忆库。
+          还没有可引用的记忆
         </p>
         <ul v-else class="mt-2 space-y-1">
           <li v-for="memory in coachControls.memoryResults" :key="memory.id">
@@ -230,7 +230,7 @@ function kindLabel(kind: string): string {
     </div>
 
     <footer class="shrink-0 border-t border-line px-4 py-2.5">
-      <p class="text-2xs leading-5 text-ink-soft">课件按摘要和节选给 AI 看；图片和记忆文件有大小上限，太大的引用不了，换小一点的再试。</p>
+      <p class="text-2xs leading-5 text-ink-soft">大文件引用不了，请换小的</p>
       <p v-if="store.memoryEnabled" class="text-2xs leading-5 text-ink-soft">开启记忆检索后，相关记忆会发送给 AI 服务。</p>
       <p v-if="micSupported" class="text-2xs leading-5 text-ink-soft">录音会上传到语音转写服务，结果先填入草稿。</p>
     </footer>

@@ -4,6 +4,7 @@ import { isNavigationFailure, useRouter } from 'vue-router'
 import { BookmarkPlus } from 'lucide-vue-next'
 import { createWritingMaterial } from '@/api/chinese'
 import OcrInput from '@/components/OcrInput.vue'
+import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import WritingMasthead from './WritingMasthead.vue'
 import { materialKinds, splitMaterialTags } from './materialForm'
 import { appendRecognizedText, useWritingLeaveGuard, writingErrorText } from './writingDraft'
@@ -65,6 +66,10 @@ async function saveMaterial() {
       description="记下正文和出处，下次写作直接用。"
       artwork="material"
     />
+
+    <div class="mb-3 flex justify-end">
+      <WebSearchButton default-target="material" />
+    </div>
 
     <form class="card min-w-0 p-4 sm:p-6" novalidate @submit.prevent="saveMaterial">
       <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(15rem,0.48fr)]">

@@ -54,7 +54,7 @@ export const useVoicePreferenceStore = defineStore('voicePreference', () => {
       window.localStorage.setItem(VOICE_PREFERENCE_STORAGE_KEY, JSON.stringify(preferences.value))
       saved.value = true
     } catch {
-      storageError.value = '浏览器未能保存音色，请允许此站点使用本地存储后重试。'
+      storageError.value = '音色保存失败，请允许本地存储'
     }
   }
 

@@ -239,15 +239,15 @@ watch(
               <section
                 v-if="m.status === 'streaming'"
                 class="my-3 min-w-0 overflow-hidden rounded-xl border border-line bg-paper/70"
-                :aria-label="artifact.title || (artifact.type === 'plot' ? '函数图像' : '学习导图')"
+                :aria-label="artifact.title || (artifact.type === 'plot' ? '函数图像' : artifact.type === 'mermaid' ? '学习导图' : '网页来源')"
               >
                 <header class="flex flex-wrap items-center justify-between gap-1 border-b border-line/70 px-3 py-2">
-                  <h4 class="min-w-0 break-words text-xs font-semibold text-ink">{{ artifact.title || (artifact.type === 'plot' ? '函数图像' : '学习导图') }}</h4>
-                  <span class="shrink-0 text-2xs text-ink-faint">{{ artifact.type === 'plot' ? '本地交互图' : '结构图' }}</span>
+                  <h4 class="min-w-0 break-words text-xs font-semibold text-ink">{{ artifact.title || (artifact.type === 'plot' ? '函数图像' : artifact.type === 'mermaid' ? '学习导图' : '网页来源') }}</h4>
+                  <span class="shrink-0 text-2xs text-ink-faint">{{ artifact.type === 'plot' ? '本地交互图' : artifact.type === 'mermaid' ? '结构图' : '待核实' }}</span>
                 </header>
                 <div class="flex items-center gap-2 px-3 py-3 text-2xs text-ink-faint">
                   <span class="inline-block h-3 w-3 animate-pulse rounded-full bg-ink/10" aria-hidden="true"></span>
-                  {{ artifact.type === 'plot' ? '图像生成中…' : '导图生成中…' }}
+                  {{ artifact.type === 'plot' ? '图像生成中…' : artifact.type === 'mermaid' ? '导图生成中…' : '来源生成中…' }}
                 </div>
               </section>
               <CoachArtifactView v-else :artifact="artifact" />

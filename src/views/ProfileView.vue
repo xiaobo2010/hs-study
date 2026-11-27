@@ -272,7 +272,7 @@ const statCards = computed(() => {
           </div>
           <input ref="avatarFile" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" @change="uploadAvatar" />
         </div>
-        <p id="profile-avatar-help" class="mt-2 text-[13px] text-ink-faint">点击头像更换，支持 PNG、JPEG、WebP，最大 2 MB。保存后生效。</p>
+        <p id="profile-avatar-help" class="mt-2 text-[13px] text-ink-faint">PNG/JPEG/WebP，≤2 MB</p>
         <span role="status" class="sr-only">{{ avatarBusy ? '头像上传中…' : '' }}</span>
         <div class="mt-3 flex flex-wrap items-center gap-2">
           <span class="text-[13px] text-ink-faint">内置头像</span>
@@ -307,7 +307,7 @@ const statCards = computed(() => {
         </div>
         <div class="mt-5 border-t border-line pt-4" aria-labelledby="voice-preferences-heading">
           <h3 id="voice-preferences-heading" class="font-body text-sm font-medium text-ink">朗读音色</h3>
-          <p id="voice-preferences-help" class="mt-1 text-[13px] leading-6 text-ink-faint">只保存在本机浏览器，用于朗读，不会同步到其他设备。</p>
+          <p id="voice-preferences-help" class="mt-1 text-[13px] leading-6 text-ink-faint">仅本机朗读，不同步</p>
           <div class="mt-4 grid gap-4 sm:grid-cols-2">
             <div v-for="language in voiceLanguages" :key="language.value" class="min-w-0">
               <label class="label" :for="`profile-voice-${language.value}`">{{ language.label }}音色</label>
@@ -334,7 +334,7 @@ const statCards = computed(() => {
               <p v-if="voicePreviewErrors[language.value]" class="mt-2 text-[13px] text-danger" role="alert">{{ voicePreviewErrors[language.value] }}</p>
             </div>
           </div>
-          <p v-if="useMock" id="voice-preview-demo-help" class="mt-3 text-[13px] leading-6 text-ink-faint">演示试听用浏览器语音，可能与所选音色不同。</p>
+          <p v-if="useMock" id="voice-preview-demo-help" class="mt-3 text-[13px] leading-6 text-ink-faint">试听用浏览器语音</p>
           <p class="mt-2 text-[13px]" :class="voicePreference.storageError ? 'text-danger' : 'text-success'" role="status">{{ voicePreference.storageError || (voicePreference.saved ? '音色已保存到此设备' : '') }}</p>
         </div>
       </section>

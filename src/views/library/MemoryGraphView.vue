@@ -921,7 +921,7 @@ onMounted(() => {
           </p>
 
           <p class="mt-4 border-t border-line pt-3 text-2xs leading-5 text-ink-faint">
-            记忆只属于当前账户，内容改动会重建向量索引。额度说明见
+            额度见
             <RouterLink to="/account/plans" class="underline underline-offset-4">账户与套餐</RouterLink>。
           </p>
         </section>

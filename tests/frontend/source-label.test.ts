@@ -12,11 +12,22 @@ test('flow 来源不露出原始标识', () => {
   assert.equal(custom.href, '/chinese/composition?w=practice')
 })
 
-test('langup 支持条目片段并给功能解释', () => {
+test('langup 支持条目片段：detail 精简、不重复去处，链接与按钮仍在', () => {
   const info = describeSource('langup:u01#2')
   assert.equal(info.label, '语文 · 语言升格 · 第 2 组')
   assert.equal(info.href, '/chinese/composition?w=langup')
-  assert.match(info.detail, /语言升格/)
+  assert.equal(info.actionLabel, '去语言升格')
+  assert.match(info.detail, /升格稿/)
+  assert.ok(info.detail.length <= 20)
+  assert.doesNotMatch(info.detail, /保存在|里，|回头能接着练/)
+})
+
+test('站内路由来源不重复解释去处，label 与按钮保留', () => {
+  const info = describeSource('/math/mistakes')
+  assert.equal(info.label, '数学 · 错题本')
+  assert.equal(info.detail, '')
+  assert.equal(info.actionLabel, '去错题本')
+  assert.equal(info.href, '/math/mistakes')
 })
 
 test('question 与 practice 来源跳对应步骤并保留白名单参数', () => {

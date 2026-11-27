@@ -152,20 +152,20 @@ function replaceDoc(next: MindmapDoc, message: string) {
 
 function confirmReplace(): boolean {
   const hasContent = Boolean(doc.value.root.text.trim() || doc.value.root.children.length)
-  return !hasContent || window.confirm('用新导图替换当前导图？当前节点会被替换，草稿不受影响。')
+  return !hasContent || window.confirm('替换导图？当前节点将换，草稿不动')
 }
 
 function buildFromDraft() {
   if (pending.value || !draft.value.trim()) return
   if (!confirmReplace()) return
-  replaceDoc(docFromLines(draft.value, doc.value.title), '已按草稿整理成图（本地整理，没调用 AI）。句子都能继续改。')
+  replaceDoc(docFromLines(draft.value, doc.value.title), '已按草稿成图，句子可改')
 }
 
 function applyOutline(outline: CompositionOutline): MindmapDoc | null {
   if (!confirmReplace()) return null
   const next = outlineToDoc(outline)
   if (!next.title) next.title = doc.value.title
-  replaceDoc(next, 'AI 初稿已转成导图（AI 出结构，转图是本地完成的）。句子都能继续改。')
+  replaceDoc(next, 'AI 初稿已成导图，句子可改')
   return next
 }
 
@@ -191,7 +191,7 @@ async function generateOutline() {
       if (next) await askFramework(next)
     } else {
       pendingOutline.value = { outline }
-      notice.value = 'AI 初稿已生成，但你中途改过导图；点「用 AI 初稿」才会替换。'
+      notice.value = '导图已改，仍用 AI 初稿替换？'
     }
   } catch (err) {
     if (!alive || current !== epoch) return
@@ -400,9 +400,9 @@ onMounted(() => {
           <button type="button" class="ml-1 rounded underline" :disabled="pending !== null" @click="savePractice(true)">以本地为准覆盖</button>
         </p>
         <p class="text-xs leading-5 text-ink-faint">
-          连同导图、草稿和 AI 点评一起存，下次从
+          下次从
           <RouterLink to="/library" class="underline">我的空间</RouterLink>
-          继续改。
+          打开继续改。
         </p>
       </section>
 
@@ -438,11 +438,10 @@ onMounted(() => {
             <span v-if="feedback" class="chip bg-success/10 text-success">已评审</span>
             <span v-else-if="doc.root.children.length" class="chip bg-warn/10 text-warn">待评审</span>
           </div>
-          <p class="text-xs leading-5 text-ink-faint">「按草稿整理」本地出图；「AI 生成大纲」重新搭结构，生成后自动进评审；也可随时单独「请 AI 评审」。</p>
 
           <div>
             <h2 class="font-display text-xl font-medium text-ink">思路草稿</h2>
-            <p id="outline-format" class="mt-1 text-xs leading-6 text-ink-faint">首行中心论点，之后每行一个分论点。识别后按此格式校对。</p>
+            <p id="outline-format" class="mt-1 text-xs leading-6 text-ink-faint">首行论点，每行一个分论点</p>
           </div>
           <div>
             <label class="sr-only" for="outline-draft">草稿正文</label>
@@ -467,11 +466,10 @@ onMounted(() => {
             <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS.ok">合格</span>
             <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS.warn">待调整</span>
             <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS.bad">需重写</span>
-            <span class="ml-auto text-2xs text-ink-faint">点评标在节点行和导图上，不改你的句子。</span>
           </div>
 
           <div v-if="pendingOutline" class="flex flex-wrap items-center gap-2 rounded-xl border-l-2 border-chinese bg-chinese/[0.03] p-3.5" role="status">
-            <p class="min-w-0 flex-1 text-sm leading-6 text-ink-soft">AI 初稿已生成，但你中途改过导图。要用它替换吗？</p>
+            <p class="min-w-0 flex-1 text-sm leading-6 text-ink-soft">导图已改，仍用 AI 初稿替换？</p>
             <button type="button" class="btn-ghost h-8 px-2.5 text-xs" :disabled="pending !== null" @click="applyOutline(pendingOutline.outline)">用 AI 初稿</button>
             <button type="button" class="btn-ghost h-8 px-2.5 text-xs" :disabled="pending !== null" @click="pendingOutline = null">放弃</button>
           </div>
@@ -489,7 +487,7 @@ onMounted(() => {
 
         <section class="card min-w-0 p-4 sm:p-6" aria-label="AI 框架点评">
           <h2 class="font-display text-xl font-medium text-ink">AI 框架点评</h2>
-          <p class="mt-1 text-xs leading-6 text-ink-faint">按当前导图的中心和分支逐条给意见。生成大纲后会自动评审一次，之后可随时单独评审。</p>
+          <p class="mt-1 text-xs leading-6 text-ink-faint">生成后自动评审一次</p>
 
           <div v-if="feedback" class="mt-4 space-y-3.5">
             <div class="rounded-xl bg-ink/[0.03] p-4">
@@ -510,7 +508,7 @@ onMounted(() => {
             </div>
           </div>
           <p v-else class="mt-4 rounded-xl border border-dashed border-line px-3 py-6 text-center text-xs leading-5 text-ink-faint">
-            写好导图后点上面的「请 AI 评审」：结论按节点给，直接高亮在图上。
+            写好导图后点「请 AI 评审」
           </p>
         </section>
 

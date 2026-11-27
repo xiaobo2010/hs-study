@@ -201,7 +201,7 @@ export async function gradeMathSolution(
         { title: '因式分解', status: 'correct', feedback: '演示反馈：两个因式展开后与原式一致。' },
         { title: '写出结论并检验', status: 'partial', feedback: '演示反馈：结论正确，可以补写代入原方程的检验。' },
       ],
-      feedback: '这是固定演示结果，不是对所上传答案的真实评分。真实批改会逐步读取你的解答并给出反馈。',
+      feedback: '固定演示结果，不是真实评分',
     }
   }
   const accepted = await requestJson<JobAcceptedWire>('/api/v1/math/solutions/grade', {

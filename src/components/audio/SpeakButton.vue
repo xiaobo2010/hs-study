@@ -62,7 +62,7 @@ const disabled = computed(() => {
 })
 
 const mainTitle = computed(() => {
-  if (overLimit.value) return '文本超过 1000 字，暂不支持整段朗读'
+  if (overLimit.value) return '超过 1000 字，请分段朗读'
   if (useMock && !browserTtsSupported) return '当前浏览器不支持语音朗读'
   if (player.status.value === 'playing') {
     return player.mode.value === 'audio' ? '暂停朗读' : '停止朗读'

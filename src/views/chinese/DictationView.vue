@@ -538,7 +538,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
         <div v-if="!currentDiff" class="mt-4">
           <label for="dictation-answer" class="label">我的作答</label>
           <textarea id="dictation-answer" v-model="input" rows="4" class="input min-h-32 text-base leading-8" :disabled="submitting" :placeholder="KIND_META[kindTab].placeholder" aria-describedby="dictation-ocr-hint" @keydown.ctrl.enter="submitOne" />
-          <p id="dictation-ocr-hint" class="mb-3 mt-2 text-xs leading-5 text-ink-soft">也可以拍下纸上的答案；识别后追加到上方，校对后再提交。</p>
+          <p id="dictation-ocr-hint" class="mb-3 mt-2 text-xs leading-5 text-ink-soft">识别后追加，校对再提交</p>
           <OcrInput :key="current?.id" :disabled="submitting" @recognized="appendOcr" />
           <button class="btn-ink mt-3" :disabled="!input.trim() || submitting" @click="submitOne">
             {{ submitting ? '判分中…' : '提交本题' }}
@@ -589,7 +589,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
         <p class="text-[15px] font-medium text-ink-soft">
           {{ reviewItems.length ? `本轮错题 ${reviewItems.length} 题` : '还没有本轮错题' }}
         </p>
-        <p class="mt-2 text-sm leading-6 text-ink-soft">刷新页面或开始新一轮会清空记录；要跨天重练，请到「到期复习」。</p>
+        <p class="mt-2 text-sm leading-6 text-ink-soft">本轮记录会清空；跨天去到期复习</p>
         <RouterLink v-if="!reviewItems.length" to="/chinese/dictation" class="btn-ink mt-4">去默写训练</RouterLink>
       </div>
       <div class="mt-3 space-y-3">

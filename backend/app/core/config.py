@@ -28,6 +28,12 @@ class Settings(BaseSettings):
     job_max_attempts: int = 3
     memory_search_rate_per_minute: int = 12
     memory_upstream_concurrency: int = 4
+    tavily_api_key: str = ""
+    tavily_api_key_file: str = ""
+    web_search_timeout_s: float = 10.0
+    web_search_extract_timeout_s: float = 8.0
+    web_search_upstream_concurrency: int = 4
+    web_search_rate_per_minute: int = 12
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 

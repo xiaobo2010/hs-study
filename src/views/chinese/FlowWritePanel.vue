@@ -76,7 +76,7 @@ function setSlot(para: WenshuFlowPara, slot: string, value: string): void {
       <h2 class="font-display text-xl font-medium text-ink">写作</h2>
       <span class="text-xs tabular-nums text-ink-faint">全文 {{ fullCount }} 字</span>
     </div>
-    <p class="text-xs leading-6 text-ink-faint">题目、标题 → 开头 → 主体段（可增删）→ 结尾。每段可选「整段输入」或「六格模板」，切换都保稿。</p>
+    <p class="text-xs leading-6 text-ink-faint">标题→开头→主体→结尾</p>
 
     <div class="flex flex-wrap items-center gap-2 border-t border-line pt-3">
       <button type="button" class="btn-ghost h-9" @click="togglePreview">
@@ -85,7 +85,6 @@ function setSlot(para: WenshuFlowPara, slot: string, value: string): void {
       <button type="button" class="btn-ghost h-9" :disabled="!fullText.trim()" @click="copyText(fullText, '全文已复制')">
         <Copy class="h-4 w-4" aria-hidden="true" />复制全文
       </button>
-      <span class="text-xs text-ink-faint">预览随输入实时拼接，随时点「全文预览」直接看。</span>
     </div>
 
     <div>
@@ -147,7 +146,7 @@ function setSlot(para: WenshuFlowPara, slot: string, value: string): void {
           </div>
         </div>
 
-        <p class="mt-1 text-2xs leading-5 text-ink-faint">两种写法随时切，切走的稿留着，回来还在。</p>
+        <p class="mt-1 text-2xs leading-5 text-ink-faint">切换不丢稿</p>
 
         <template v-if="para.mode === 'text'">
           <label :for="`flow-para-${para.id}`" class="sr-only">主体段 {{ index + 1 }} 整段</label>
@@ -207,10 +206,9 @@ function setSlot(para: WenshuFlowPara, slot: string, value: string): void {
         <b class="font-display text-lg font-medium text-ink">本地全文预览</b>
         <span class="text-xs tabular-nums text-ink-faint">{{ fullCount }} 字</span>
       </div>
-      <p class="mt-1 text-xs leading-6 text-ink-faint">这是本地拼装的全文，还没经过 AI。下一步可以 AI 点评或润色，也可以直接保存归档。</p>
       <p v-if="title.trim()" class="mt-3 break-words font-display text-lg font-medium text-ink">{{ title }}</p>
       <p v-if="fullText.trim()" class="mt-2 break-words whitespace-pre-wrap text-[15px] leading-8 text-ink-soft">{{ fullText }}</p>
-      <p v-else class="mt-2 rounded-xl border border-dashed border-line px-3 py-6 text-center text-xs leading-5 text-ink-faint">还没写正文。先写开头或一段主体段，这里会实时拼出全文。</p>
+      <p v-else class="mt-2 rounded-xl border border-dashed border-line px-3 py-6 text-center text-xs leading-5 text-ink-faint">先写开头或一段正文</p>
       <div class="mt-3 flex flex-wrap gap-2">
         <button type="button" class="btn-ghost h-9" :disabled="!fullText.trim()" @click="copyText(fullText, '全文已复制')">复制全文</button>
       </div>

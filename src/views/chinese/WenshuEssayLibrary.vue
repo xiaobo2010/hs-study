@@ -242,12 +242,12 @@ function sendToReview(e: WenshuEssay): void {
               <p class="mt-1.5 max-h-32 overflow-y-auto break-words text-xs leading-6 text-ink-soft">{{ linkedQuestion.material }}</p>
               <button type="button" class="btn-ghost mt-2 h-8" @click="goW(router, 'questions', { question: linkedQuestion.id })">去题库看这题</button>
             </template>
-            <p v-else class="mt-1.5 break-words text-xs leading-6 text-ink-faint">这篇还没有挂原题，可以在题库里补录后关联。</p>
+            <p v-else class="mt-1.5 break-words text-xs leading-6 text-ink-faint">未挂原题，可补录关联</p>
           </section>
 
           <section v-if="auto" class="card min-w-0 p-4" aria-label="形式体检">
             <h2 class="text-sm font-medium text-ink">形式体检</h2>
-            <p class="mt-1 text-xs leading-5 text-ink-faint">本地形式指标，非 AI 评分；只看篇幅、结构、句式，看不出立意是否准确。</p>
+            <p class="mt-1 text-xs leading-5 text-ink-faint">形式指标，非 AI 评分</p>
             <div class="mt-3 space-y-2">
               <div v-for="x in auto.parts" :key="x.k">
                 <div class="flex items-baseline justify-between text-xs">
@@ -281,7 +281,7 @@ function sendToReview(e: WenshuEssay): void {
 
           <section class="card min-w-0 p-4" aria-label="字面匹配的素材">
             <h2 class="text-sm font-medium text-ink">字面匹配的素材</h2>
-            <p v-if="!materialHits.length" class="mt-1.5 text-xs leading-6 text-ink-faint">未匹配到公开素材，可结合原文核对选材。</p>
+            <p v-if="!materialHits.length" class="mt-1.5 text-xs leading-6 text-ink-faint">未匹配素材，请核对选材</p>
             <div v-else class="mt-2 space-y-1.5">
               <div v-for="hit in materialHits.slice(0, 8)" :key="hit.id + hit.word" class="flex items-baseline gap-2">
                 <b class="min-w-0 break-words text-sm font-medium text-ink">{{ hit.name }}</b>

@@ -3,6 +3,7 @@ import { ApiError, parseApiError, requestJson } from './client'
 import { useMock } from '@/lib/mode'
 import { createAbortError, readSseStream } from '../lib/sse'
 import { compileMathExpression } from '@/lib/math-expression'
+import { safeWebUrl } from './web-search'
 import type {
   CoachArtifact,
   CoachModelsResponse,
@@ -12,6 +13,7 @@ import type {
   CoachSessionSummary,
   CoachStreamMeta,
   CoachStreamOptions,
+  CoachWebSource,
 } from '../types/coach'
 
 const CHAT_COMPLETIONS_PATH = '/api/v1/ai/chat/completions'
@@ -141,6 +143,46 @@ export function parseCoachArtifact(value: unknown): CoachArtifact | null {
     if (!hasOnlyKeys(value, ['type', 'title', 'source']) || typeof value.source !== 'string' || !isSafeMermaidSource(value.source)) return null
     return { type: 'mermaid', ...(title !== undefined ? { title } : {}), source: value.source }
   }
+  if (value.type === 'web_sources') {
+    if (!hasOnlyKeys(value, ['type', 'title', 'query', 'results', 'provider', 'searchedAt', 'fetchedAt', 'requestId', 'truncated'])) return null
+    if (typeof value.query !== 'string' || !value.query.trim() || value.query.length > 2048) return null
+    if (!Array.isArray(value.results) || value.results.length < 1 || value.results.length > 8) return null
+    if (value.truncated !== undefined && typeof value.truncated !== 'boolean') return null
+    if (value.provider !== undefined && (typeof value.provider !== 'string' || value.provider.length > 40)) return null
+    if (value.searchedAt !== undefined && (typeof value.searchedAt !== 'string' || value.searchedAt.length > 40)) return null
+    if (value.fetchedAt !== undefined && (typeof value.fetchedAt !== 'string' || value.fetchedAt.length > 40)) return null
+    if (value.requestId !== undefined && value.requestId !== null && (typeof value.requestId !== 'string' || value.requestId.length > 128)) return null
+    const results: CoachWebSource[] = []
+    for (const raw of value.results) {
+      if (!isObject(raw) || !hasOnlyKeys(raw, ['title', 'url', 'content', 'truncated', 'publishedDate', 'score'])) return null
+      const url = safeWebUrl(raw.url)
+      if (url === null) return null
+      if (typeof raw.title !== 'string' || !raw.title.trim() || raw.title.length > 300) return null
+      if (typeof raw.content !== 'string' || raw.content.length > 4000) return null
+      if (raw.truncated !== undefined && typeof raw.truncated !== 'boolean') return null
+      if (raw.publishedDate !== null && raw.publishedDate !== undefined && typeof raw.publishedDate !== 'string') return null
+      if (raw.score !== null && raw.score !== undefined && (typeof raw.score !== 'number' || !Number.isFinite(raw.score))) return null
+      results.push({
+        title: raw.title.trim(),
+        url,
+        content: raw.content,
+        truncated: raw.truncated === true,
+        publishedDate: typeof raw.publishedDate === 'string' ? raw.publishedDate.slice(0, 40) : null,
+        score: typeof raw.score === 'number' ? raw.score : null,
+      })
+    }
+    return {
+      type: 'web_sources',
+      ...(title !== undefined ? { title } : {}),
+      query: value.query.trim(),
+      results,
+      truncated: value.truncated === true,
+      ...(typeof value.provider === 'string' ? { provider: value.provider } : {}),
+      ...(typeof value.searchedAt === 'string' ? { searchedAt: value.searchedAt } : {}),
+      ...(typeof value.fetchedAt === 'string' ? { fetchedAt: value.fetchedAt } : {}),
+      ...(typeof value.requestId === 'string' && value.requestId !== '' ? { requestId: value.requestId } : {}),
+    }
+  }
   return null
 }
 
@@ -201,7 +243,7 @@ function extractMeta(frame: StreamFrame, headerRequestId: string | undefined): C
   }
 }
 
-async function streamLiveChat({ messages, model, reasoningEnabled, reasoningEffort, signal, onDelta, onArtifact }: CoachStreamOptions): Promise<void> {
+async function streamLiveChat({ messages, model, reasoningEnabled, reasoningEffort, useSearch, signal, onDelta, onArtifact }: CoachStreamOptions): Promise<void> {
   let response: Response
   try {
     response = await fetch(CHAT_COMPLETIONS_PATH, {
@@ -214,6 +256,7 @@ async function streamLiveChat({ messages, model, reasoningEnabled, reasoningEffo
         ...(model ? { model } : {}),
         ...(reasoningEnabled !== undefined ? { reasoningEnabled } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
+        ...(useSearch !== undefined ? { useSearch } : {}),
       }),
       signal,
     })
@@ -270,6 +313,7 @@ export async function streamCoachSessionChat(options: CoachSessionStreamOptions)
     model,
     reasoningEnabled,
     reasoningEffort,
+    useSearch,
     libraryItemIds,
     signal,
     onDelta,
@@ -290,6 +334,7 @@ export async function streamCoachSessionChat(options: CoachSessionStreamOptions)
         ...(model ? { model } : {}),
         ...(reasoningEnabled !== undefined ? { reasoningEnabled } : {}),
         ...(reasoningEffort ? { reasoningEffort } : {}),
+        ...(useSearch !== undefined ? { useSearch } : {}),
         ...(libraryItemIds && libraryItemIds.length > 0 ? { libraryItemIds } : {}),
       }),
       signal,

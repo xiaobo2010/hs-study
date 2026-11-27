@@ -6,6 +6,7 @@ import { composeFrame, typeName } from './wenshuEngine'
 import { useWenshuLibrary } from './wenshuApi'
 import { createWritingMaterial } from '@/api/chinese'
 import { useAuthStore } from '@/stores/auth'
+import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import { askCoachCompose } from './wenshuCoach'
 import { goW } from './wenshuNav'
 import { filterByMother, wenshuMothers } from './wenshuMothers'
@@ -246,6 +247,10 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
 
 <template>
   <div class="min-w-0">
+    <div class="mb-3 flex justify-end">
+      <WebSearchButton default-target="material" />
+    </div>
+
     <WenshuState
       :loading="lib.loading && !lib.loaded"
       :error="lib.error && !lib.loaded ? lib.error : ''"

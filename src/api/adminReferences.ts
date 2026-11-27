@@ -102,7 +102,7 @@ export async function fetchAdminReferenceFile(id: number, download = false): Pro
   const response = await fetch(`${BASE}/${id}/file?download=${download}`, { credentials: 'include' })
   if (!response.ok) throw await parseApiError(response)
   if (!response.headers.get('Content-Type')?.toLowerCase().includes('application/pdf')) {
-    throw new ApiError('reference_file_invalid_response', '服务未返回 PDF 文件，请确认登录状态后重试。', response.status)
+    throw new ApiError('reference_file_invalid_response', '未返回文件，请确认登录', response.status)
   }
   const blob = await response.blob()
   if (!blob.size) throw new ApiError('reference_file_empty', 'PDF 文件为空，请重新上传。', response.status)

@@ -17,13 +17,13 @@ test('文件大小格式化按 1024 进位', () => {
 test('存储空间不足与单文件过大分开提示', () => {
   assert.match(describeUploadError(new ApiError('storage_quota_exceeded', 'quota', 413)), /空间不足/)
   const tooLarge = describeUploadError(new ApiError('courseware_too_large', 'too large', 413), 10)
-  assert.match(tooLarge, /单个文件/)
+  assert.match(tooLarge, /单文件/)
   assert.match(tooLarge, /10 MB/)
 })
 
 test('压缩包、转码结果与页数超限分别提示', () => {
-  assert.match(describeUploadError(new ApiError('courseware_archive_too_large', 'archive', 413)), /压缩包/)
-  assert.match(describeUploadError(new ApiError('courseware_output_too_large', 'output', 413)), /转成 HTML/)
+  assert.match(describeUploadError(new ApiError('courseware_archive_too_large', 'archive', 413)), /PPTX/)
+  assert.match(describeUploadError(new ApiError('courseware_output_too_large', 'output', 413)), /转换后过大/)
   assert.match(describeUploadError(new ApiError('courseware_too_many_pages', 'pages', 413)), /页数/)
 })
 

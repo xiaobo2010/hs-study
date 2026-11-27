@@ -61,7 +61,7 @@ export async function exportAdminResources<K extends AdminResource>(resource: K,
   })
   if (!response.ok) throw await parseApiError(response)
   if (!response.headers.get('Content-Type')?.toLowerCase().includes('application/json')) {
-    throw new ApiError('resource_export_invalid_response', '服务未返回 JSON 附件，请确认登录状态后重试。', response.status)
+    throw new ApiError('resource_export_invalid_response', '未返回文件，请确认登录', response.status)
   }
   return response.blob()
 }
@@ -88,7 +88,7 @@ export async function importAdminResources(resource: AdminResource, items: unkno
   })
   if (response.ok) {
     const result = await parseImportResult(response)
-    if (!result) throw new ApiError('resource_import_invalid_response', '服务未返回导入结果，请检查登录状态或重新预演。', response.status)
+    if (!result) throw new ApiError('resource_import_invalid_response', '未返回结果，请检查登录', response.status)
     return result
   }
   const resultBody = response.status === 409 || response.status === 422 ? response.clone() : null

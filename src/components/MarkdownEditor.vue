@@ -362,7 +362,7 @@ defineExpose({ selection })
               <div v-if="source" class="rounded-xl border border-line bg-paper p-3.5">
                 <p class="text-2xs text-ink-faint">出处</p>
                 <p class="mt-1 text-sm font-medium text-ink">{{ source.label }}</p>
-                <p class="mt-1 text-xs leading-6 text-ink-soft">{{ source.detail }}</p>
+                <p v-if="source.detail" class="mt-1 text-xs leading-6 text-ink-soft">{{ source.detail }}</p>
                 <button
                   v-if="source.href && source.actionLabel"
                   type="button"

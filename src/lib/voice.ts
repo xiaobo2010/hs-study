@@ -116,7 +116,7 @@ export function useTtsPlayer() {
   }
 
   function rejectTooLong() {
-    fail(`文本超过 ${TTS_TEXT_LIMIT} 字，暂不支持整段朗读，请分段后重试`)
+    fail(`文本超过 ${TTS_TEXT_LIMIT} 字，请分段朗读`)
   }
 
   function speakBrowser(text: string, lang: 'zh' | 'en', key = `browser:${lang}:${text}`) {
@@ -161,7 +161,7 @@ export function useTtsPlayer() {
     }
     audio.onerror = () => {
       if (mySeq !== seq) return
-      fail('朗读音频播放失败，可改用浏览器朗读')
+      fail('播放失败，可改用浏览器朗读')
     }
     stopActivePlayback = externalStop
     mode.value = 'audio'
@@ -174,7 +174,7 @@ export function useTtsPlayer() {
       })
       .catch(() => {
         if (mySeq !== seq) return
-        fail('浏览器阻止了音频播放，可改用浏览器朗读')
+        fail('播放失败，可改用浏览器朗读')
       })
   }
 
@@ -205,7 +205,7 @@ export function useTtsPlayer() {
       if (err instanceof ApiError && err.status === 429) {
         fail('朗读请求太频繁，请稍后再试')
       } else {
-        fail(err instanceof ApiError ? err.message : '朗读服务暂时不可用，可改用浏览器朗读')
+        fail(err instanceof ApiError ? err.message : '播放失败，可改用浏览器朗读')
       }
       return
     }
@@ -261,7 +261,7 @@ export function useTtsPlayer() {
           })
           .catch(() => {
             if (mySeq !== seq) return
-            fail('浏览器阻止了音频播放，可改用浏览器朗读')
+            fail('播放失败，可改用浏览器朗读')
           })
         return
       }
@@ -369,7 +369,7 @@ export function useDictation(options: DictationOptions) {
   function permissionErrorMessage(err: unknown): string {
     const name = err instanceof DOMException ? err.name : ''
     if (name === 'NotAllowedError' || name === 'SecurityError') {
-      return '浏览器已拒绝麦克风权限，可在地址栏权限设置中重新允许后再录'
+      return '麦克风权限被拒，请在地址栏允许'
     }
     if (name === 'NotFoundError' || name === 'OverconstrainedError') {
       return '未检测到可用的麦克风设备'
@@ -466,7 +466,7 @@ export function useDictation(options: DictationOptions) {
       error.value = ''
       const text = result.text.trim()
       if (text === '') {
-        error.value = '没有识别到语音内容，请靠近麦克风重试'
+        error.value = '未识别到语音，请靠近麦克风'
         return
       }
       options.onTranscript(text)

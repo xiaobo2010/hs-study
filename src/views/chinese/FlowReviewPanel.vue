@@ -167,10 +167,6 @@ async function archive(): Promise<void> {
 <template>
   <section class="card min-w-0 p-4 sm:p-6" aria-label="AI 点评与润色、保存归档">
     <h2 class="font-display text-xl font-medium text-ink">AI 点评与润色 · 保存归档</h2>
-    <p class="mt-1 text-xs leading-6 text-ink-faint">
-      三个动作都能单独用：「AI 点评」给逐段批注和评分参考；「AI 润色」的成品全文出在教练对话里；「保存归档」不调用 AI，同稿不重复归档，改动后再存会记成新版本。
-    </p>
-
     <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
       <button type="button" class="btn-ink h-10" :disabled="!ready || reviewing || !auth.loaded" @click="runReview">
         <Send class="h-4 w-4" aria-hidden="true" />{{ reviewing ? '评析中…' : 'AI 点评' }}
@@ -200,17 +196,17 @@ async function archive(): Promise<void> {
       }}</span>
     </div>
 
-    <p v-if="reviewing" class="mt-3 text-sm text-ink-faint" role="status">正在生成批注和评分。草稿保稿，评完可以继续改。</p>
+    <p v-if="reviewing" class="mt-3 text-sm text-ink-faint" role="status">评析中，草稿已保留</p>
     <p v-if="saving" class="mt-3 text-sm text-ink-faint" role="status">正在保存到我的练习…</p>
-    <p v-if="!ready" class="mt-3 text-xs leading-6 text-ink-faint">全文至少写到 20 字再评析或归档；先回到上一步接着写。</p>
+    <p v-if="!ready" class="mt-3 text-xs leading-6 text-ink-faint">写到 20 字再评析</p>
     <p v-if="reviewError" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
-      AI 点评失败：{{ reviewError }}。全文草稿都还在，可以直接重试。
+      点评失败：{{ reviewError }}，草稿仍在
     </p>
     <p v-if="archiveError" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
-      归档失败：{{ archiveError }}。全文草稿都还在，可以直接重试。
+      归档失败：{{ archiveError }}，草稿仍在
     </p>
     <p v-if="session.review && session.stale" class="mt-3 rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="status">
-      下面这份评析基于旧稿，之后你改过正文。改定后可以再点「AI 点评」出新版本。
+      评析基于旧稿，改定后可再评一次
     </p>
 
     <EssayReview v-if="session.review" class="mt-5" :review="session.review" accent="chinese" />
@@ -218,7 +214,7 @@ async function archive(): Promise<void> {
     <div class="mt-5 border-t border-line pt-4" aria-label="查看现有范文">
       <div class="flex flex-wrap items-baseline gap-2">
         <b class="font-display text-lg font-medium text-ink">查看现有范文</b>
-        <span class="text-xs text-ink-faint">同题或同主题的范文，读完照着改</span>
+        <span class="text-xs text-ink-faint">同题范文，读完照着改</span>
       </div>
       <div v-if="essays.length" class="mt-3 space-y-1.5">
         <RouterLink

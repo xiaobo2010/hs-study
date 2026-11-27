@@ -46,11 +46,13 @@ from app.schemas.chinese import (
     WritingWorkOut,
 )
 from app.schemas.jobs import JobAccepted
+from app.services.library import lock_resource_write
 from app.services.memory_sync import (
     MATERIAL_SOURCE_TYPE,
     delete_source_memory,
     sync_material_memory,
 )
+from app.services.web_search import WebSearchError, validate_public_url
 
 router = APIRouter(prefix="/chinese", tags=["chinese"])
 
@@ -348,12 +350,65 @@ async def list_materials(
     return result
 
 
+def _validate_web_source(payload: MaterialIn) -> None:
+    if payload.origin != "web":
+        return
+    if not payload.title.strip() or not payload.content.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="material_content_required"
+        )
+    try:
+        payload.source = validate_public_url(payload.source or "")
+    except WebSearchError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="material_source_invalid"
+        ) from None
+
+
 @router.post("/materials", response_model=MaterialOut)
 async def create_material(
     payload: MaterialIn,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> MaterialOut:
+    _validate_web_source(payload)
+    await lock_resource_write(db, WritingMaterial, user.id)
+    scope = f"material.save:{user.id}"
+    fingerprint_payload = payload.model_dump(by_alias=True, mode="json")
+    if idempotency_key:
+        try:
+            cached = await idempotency.replay(scope, idempotency_key, fingerprint_payload)
+        except IdempotencyConflict:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="idempotency_key_conflict"
+            ) from None
+        if cached is not None:
+            return JSONResponse(content=cached, status_code=status.HTTP_200_OK)
+    if payload.origin == "web":
+        existing = (
+            await db.execute(
+                select(WritingMaterial)
+                .where(
+                    WritingMaterial.user_id == user.id,
+                    WritingMaterial.origin == "web",
+                    WritingMaterial.source == payload.source,
+                    WritingMaterial.content == payload.content,
+                    WritingMaterial.verification != "failed",
+                )
+                .order_by(WritingMaterial.id)
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            if idempotency_key:
+                await idempotency.store(
+                    scope,
+                    idempotency_key,
+                    fingerprint_payload,
+                    _material_out(existing).model_dump(mode="json", by_alias=True),
+                )
+            return _material_out(existing)
     write_bytes = len(payload.content.encode("utf-8"))
     used_bytes = await _used_bytes(db, user.id)
     limit_bytes = storage_quota.storage_limit_bytes(user.plan)
@@ -366,7 +421,7 @@ async def create_material(
         content=payload.content,
         themes=payload.themes,
         angles=payload.angles,
-        origin="self",
+        origin=payload.origin,
         source=payload.source,
         verification="unverified",
         note=payload.note,
@@ -376,6 +431,13 @@ async def create_material(
     await sync_material_memory(db, user, material)
     await db.commit()
     await db.refresh(material)
+    if idempotency_key:
+        await idempotency.store(
+            scope,
+            idempotency_key,
+            fingerprint_payload,
+            _material_out(material).model_dump(mode="json", by_alias=True),
+        )
     return _material_out(material)
 
 
