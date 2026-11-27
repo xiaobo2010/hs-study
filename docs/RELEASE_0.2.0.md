@@ -59,4 +59,24 @@ q16 生成与结构/几何检查通过；四张 390px / 高分辨率 PNG 独立�
 
 代码回滚使用本次备份中的 `rollback-backend.sh` 与 `rollback-frontend.sh`。新增配额列可由旧代码忽略，默认保留前向 schema，不自动 downgrade 丢失来源数据。若已写入 estimated 数学记录，回退旧应用前需先按受控数据快照恢复相关数学字段；不能只回滚应用后假定旧契约仍兼容。
 
-package上传/prepare中；实际commit、push、迁移、生产激活与只读验收记录将在执行后补记准确release标识。
+### 实际上线记录（2026-11-28）
+
+应用发布提交 `555e21e81f8322be02b77b3511e805e264dbe655` 已通过 SSH 推送到 GitHub main；HTTPS remote 无可用交互凭证，随后用 SSH fetch 确认 origin/main 与本地一致。版本为 `0.2.0`，发布标识沿用两机 verified backup 的 `0.2.0-20261127-234553`。
+
+提交前生成的 upload、prepared 和 staging 目录均先核对尚未激活，再改名保留为 `.precommit-555e21e`。从干净工作树重新打包，新 `SOURCE.txt` 为上述完整提交且 `dirty_files=0`；两机重新上传、校验并 prepare。后端隔离 staging health 正常、OpenAPI 0.2.0/159 路径，临时进程已停止；前端 staging/prepared 各 240 文件 manifest 全部通过。
+
+生产 Alembic 已从 `c4a7e1d9b260` 升至 `c9d1e5a7b3f2`。首次应用账号执行因非表 owner 被 PostgreSQL 拒绝并回滚，确认旧 head 和新增列数量0后，改用现有数据库管理员连接执行相同迁移成功；两新增列 nullable，旧额度所有既有字段指纹不变，历史 provenance 保持 NULL。
+
+后端 activate dry-run/apply 均 exit 0，服务 active/running，实际 cwd 为 `/opt/hs-study/releases/0.2.0-20261127-234553/backend`，返回版本 0.2.0。前端 activate dry-run/apply 均 exit 0，活动 root 为 `/www/study/prepared/0.2.0-20261127-234553/dist`；nginx 验证/reload 成功，SSO 与 PKI 配置保持一致，入口探针302。主 JS 和 q16 两张 SVG 经本机 HTTPS 实际请求均 HTTP 200 且 SHA256 与发布文件一致；未据此声称真实 SSO 业务登录或付费上游已验收。
+
+证据目录 `/tmp/opencode/hs020-final/`：`package-committed.log`、`committed-package/SOURCE.txt`、`committed-prepare-*.log`、`migration-production.log`、`activate-backend-{dry,apply}.log`、`activate-frontend-{dry,apply}.log`、`production-static-js.json`、`deployed_static_verified.json`。两机回滚 state 保留于 `/var/backups/hs-study/0.2.0-20261127-234553`。
+
+### 数学整合候选生产应用
+
+候选 SHA256 `40d6921f404f052ca3e925897927d72d0ab489aa9d2a1a0f08fbb48f2ed2b716` 已在上述 release 上应用。隔离 SQLite 顺序复现 base869 → legacy31 → 同 revision editorial869，dry-run、不变检查、应用及重放全部 exit 0。同 revision 的来源 commit/content_hash 一致，未绕过 `target_drift`。
+
+生产第一轮 dry-run 计划更新869、冲突0且已回滚；随后核验脚本发现 `prod-before.json` 被同名摘要覆盖，导致快照集合断言失败。该失败未触发生产数据写入。仅修复临时 check 脚本的摘要命名（`prod-before-summary.json`），更新 manifest SHA，保留失败脚本/基线证据后重新从 before 开始；所有逐行比较、版本增量和静态资源门禁保持原样。
+
+最终 `prod-before`、`prod-dry`、`prod-apply`、`prod-replay` 均 exit 0。dry-run 后869行哈希/版本未变；实际 updated869、created0、skipped0，每行 version 恰好加1；重放 skipped869、changed0。只读事务内调用 ASGI 题库 API，41套及869个详情逐一通过（隔离可信身份覆写，不代表真实 SSO 登录）。869题全部保留 pending，难度全部为附来源的 estimated，分值仍未知；图状态 ready2 / pending227 / missing4。缺答案8题、缺解析1题继续保留未知。
+
+最终证据 `/tmp/opencode/hs020-final/math-stage.log`、`math-prod-{before,dry,apply,replay}-final.log`、`math-control-manifest-verified.log`；远程控制脚本、哈希/版本快照及回执保留于 `/var/tmp/hs020-math-editorial-20261127-v1`。最终 check.py SHA256 `8d59b8feb2df6bbb38c9c108a75dd0942eab4db6755ec86d06221b9fc0768172`，importer 未改。应用发布包仍准确指向 `555e21e`；后续仅发布记录提交，无需重新部署应用。
