@@ -267,6 +267,12 @@ export function setReasoningEffort(effort: string | null): void {
   coachStore().setReasoningEffort(effort ?? '')
 }
 
+export const useSearchEnabled = computed(() => coachStore().useSearch)
+
+export function setUseSearch(enabled: boolean): void {
+  coachStore().setUseSearch(enabled)
+}
+
 export function setLibraryItemIds(ids: string[]): void {
   coachStore().setLibraryItemIds([...new Set(ids)].slice(0, COACH_MAX_REFS))
 }

@@ -439,7 +439,7 @@ export function useWenshuMe() {
   }
 
   async function useRemoteDiscardLocal(): Promise<void> {
-    if (meState.dirty && !window.confirm('放弃本地未保存的修改，改用远端版本？建议先导出备份。')) return
+    if (meState.dirty && !window.confirm('放弃本地修改，改用远端？可先导出备份')) return
     checkIdentity()
     resetMe(identityKey ?? currentIdentity().key)
     meState.error = ''

@@ -131,7 +131,7 @@ onBeforeUnmount(() => {
   <div class="math-solve mx-auto min-w-0 max-w-[76rem] space-y-4 sm:space-y-5">
     <StudyWorkspaceHeader title="手写解答评分" eyebrow="数学 · 写下你的解法" description="拍下作答或直接手写，提交后逐步看批改。" :back-to="'/math/diagnose'" back-label="返回解题" />
 
-    <p v-if="useMock" class="rounded-xl border border-line bg-sand/40 px-4 py-3 text-sm leading-7 text-ink-soft" role="note"><strong class="font-medium text-ink">演示模式</strong> · 可以体验拍照、手写与预览；批改展示固定示例，不会真实识别或评分。</p>
+    <p v-if="useMock" class="rounded-xl border border-line bg-sand/40 px-4 py-3 text-sm leading-7 text-ink-soft" role="note"><strong class="font-medium text-ink">演示模式</strong> · 不真实识别评分。</p>
 
     <ol class="flex min-w-0 gap-2 border-b border-line pb-3 sm:gap-5" aria-label="作答进度">
       <li v-for="(label, index) in steps" :key="label" class="flex min-w-0 flex-1 flex-col items-center gap-1 text-xs leading-6 sm:flex-none sm:flex-row sm:gap-2 sm:text-sm" :class="index === currentStep ? 'text-ink' : 'text-ink-soft'" :aria-current="index === currentStep ? 'step' : undefined">
@@ -146,12 +146,12 @@ onBeforeUnmount(() => {
         <label for="solve-problem" class="mb-2 mt-3 block text-sm leading-7 text-ink-soft">题面文字 <span class="text-xs">· 选填</span></label>
         <textarea id="solve-problem" v-model="problemText" class="input block min-h-28 w-full resize-y text-base leading-7" rows="4" maxlength="6000" placeholder="可粘贴完整题目；题面已在照片中时可以留空。" :disabled="locked" />
         <OcrInput :disabled="locked || stage !== 'write'" :current-text="problemText" :max-length="6000" @recognized="problemText = appendOcrText(problemText, $event)" />
-        <p class="mt-3 text-sm leading-7 text-ink-soft">答案写在右侧手写板，或上传含步骤的照片；只有题面无法批改。</p>
+        <p class="mt-3 text-sm leading-7 text-ink-soft">手写或上传步骤照片</p>
       </section>
 
       <section class="min-w-0 rounded-2xl border border-line bg-surface p-4 sm:p-6" aria-labelledby="solve-answer-title" data-od-id="solve-answer">
         <h2 id="solve-answer-title" tabindex="-1" class="mb-2 scroll-mt-20 font-display text-2xl font-medium leading-[1.4] text-ink focus:outline-none">把解题过程留下来</h2>
-        <p class="mb-4 text-sm leading-7 text-ink-soft">答案图片必填。拍照时请保留题目和完整步骤。</p>
+        <p class="mb-4 text-sm leading-7 text-ink-soft">答案图必填，保留完整步骤</p>
         <SolutionCanvas ref="solutionCanvas" :disabled="locked || stage !== 'write'" @change="hasAnswer = $event; error = ''" @error="error = $event" />
         <div class="mt-5 border-t border-line pt-4">
           <button type="button" class="btn-brand min-h-11 w-full sm:w-auto" :disabled="locked || !hasAnswer" @click="preparePreview">
@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
         <div class="min-w-0 rounded-xl bg-paper p-4 sm:p-5">
           <h3 class="font-display text-xl font-medium leading-[1.4] text-ink">本次提交</h3>
           <p class="mt-3 whitespace-pre-wrap break-words text-sm leading-7 text-ink-soft">{{ confirmedProblem || '题面文字未填写，将从答案图片中读取题目。' }}</p>
-          <p v-if="useMock" class="mt-4 text-sm leading-7 text-ink-soft">当前为演示模式，确认后显示固定示例。</p>
+          <p v-if="useMock" class="mt-4 text-sm leading-7 text-ink-soft">演示示例，非真实结果</p>
           <div class="mt-5 flex flex-col gap-2">
             <button type="button" class="btn-brand min-h-11" :disabled="busy !== null" @click="submit"><LoaderCircle v-if="busy" class="size-4 animate-spin" aria-hidden="true" /><Check v-else class="size-4" aria-hidden="true" />{{ busy === 'upload' ? '正在上传答案…' : busy === 'grade' ? '正在逐步批改…' : error ? '重试批改' : useMock ? '确认，查看演示批改' : '确认图片，开始批改' }}</button>
             <button type="button" class="btn-ghost min-h-11" :disabled="busy !== null" @click="editAnswer"><ArrowLeft class="size-4" aria-hidden="true" />返回修改</button>

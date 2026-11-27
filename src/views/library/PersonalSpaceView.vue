@@ -731,7 +731,7 @@ onMounted(() => {
           <input v-model="query" class="input pl-9" type="search" placeholder="搜索标题或内容" @input="onSearchInput" />
         </span>
       </label>
-      <p class="mt-2 text-xs text-ink-faint">在服务端筛选，不限于已加载内容{{ useMock ? ' · 演示资源与本机保存会明确标记' : ' · 资源按当前账户隔离' }}</p>
+      <p class="mt-2 text-xs text-ink-faint">{{ useMock ? '演示资源与本机保存会明确标记' : '资源按当前账户隔离' }}</p>
     </section>
 
     <p v-if="notice" class="mb-3 text-xs text-success" role="status">{{ notice }}</p>
@@ -824,7 +824,7 @@ onMounted(() => {
             <p v-else-if="!selected.renamable && detailReady" class="border-t border-line pt-4 text-xs leading-6 text-ink-faint">这类资源不支持改标题。</p>
             <p v-if="actionError" class="text-xs leading-6 text-danger" role="alert">{{ actionError }}</p>
             <button v-if="selected.deletable" type="button" class="btn-ghost min-h-11 w-full text-danger" :disabled="actionBusy" @click="removeSelected"><Trash2 class="size-4" />{{ deleteArmed ? '再次点击，确认删除' : '删除资源' }}</button>
-            <p class="text-xs leading-6 text-ink-faint">不可信 HTML 与 SVG 不在这里直接渲染；课件请进隔离阅读器查看。</p>
+            <p class="text-xs leading-6 text-ink-faint">不可信内容隔离查看</p>
           </div>
         </template>
       </div>

@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import Field
 
@@ -72,12 +73,13 @@ class DictationAttemptOut(APIModel):
 
 class MaterialIn(APIModel):
     kind: str
-    title: str
-    content: str
+    title: str = Field(max_length=255)
+    content: str = Field(max_length=100_000)
     themes: list[str] = []
     angles: list[str] = []
-    source: str | None = None
-    note: str | None = None
+    source: str | None = Field(default=None, max_length=1000)
+    note: str | None = Field(default=None, max_length=4000)
+    origin: Literal["self", "web"] = "self"
 
 
 class MaterialPatchIn(APIModel):

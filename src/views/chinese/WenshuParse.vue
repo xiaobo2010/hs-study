@@ -138,9 +138,8 @@ function sendToReview(): void {
 
     <section class="card paper-workspace min-w-0 p-4 sm:p-5" aria-label="原文">
       <div class="mb-3 grid gap-2 sm:grid-cols-4">
-        <div v-for="(s, i) in [['1', '贴入全文'], ['2', '自动拆解'], ['3', '核对主题与素材'], ['4', '存入我的范文库']]" :key="s[0]" class="rounded-xl bg-ink/[0.03] px-3.5 py-2.5">
+        <div v-for="s in [['1', '贴入全文'], ['2', '自动拆解'], ['3', '核对主题与素材'], ['4', '存入我的范文库']]" :key="s[0]" class="rounded-xl bg-ink/[0.03] px-3.5 py-2.5">
           <b class="block text-sm font-medium text-ink">{{ s[0] }} · {{ s[1] }}</b>
-          <span class="mt-0.5 block text-xs leading-5 text-ink-faint">{{ ['整篇粘贴，不必手动分段', '段落角色·主题·素材·金句', '可改标题、主题、题源', '入库后可被题库关联'][i] }}</span>
         </div>
       </div>
       <div class="flex items-baseline justify-between">
@@ -206,7 +205,7 @@ function sendToReview(): void {
                   <div class="h-full rounded-full bg-chinese" :style="{ width: `${x.v}%` }" />
                 </div>
               </div>
-              <p class="text-xs leading-6 text-ink-faint">只看形式，不判立意，也非阅卷分数；需要深入反馈可送作文批改。</p>
+              <p class="text-xs leading-6 text-ink-faint">只看形式，不是评分</p>
             </div>
             <div class="flex flex-wrap gap-2">
               <button type="button" class="btn-ink h-10" @click="saveToLibrary">存入我的范文库</button>
@@ -237,12 +236,11 @@ function sendToReview(): void {
               <span class="text-xs tabular-nums text-ink-faint">权重 {{ t.score }}</span>
             </div>
           </div>
-          <p class="mt-2 text-xs leading-6 text-ink-faint">按关键词粗判，命中少不代表写得差。</p>
         </section>
 
         <section class="card min-w-0 p-4 sm:p-5" aria-label="字面匹配的素材">
           <b class="font-display text-lg font-medium text-ink">字面匹配的素材 · {{ parsed.materials.length }}</b>
-          <p v-if="!parsed.materials.length" class="mt-2 text-sm text-ink-faint">未匹配到公开素材；关键词匹配不代表文章用过素材。</p>
+          <p v-if="!parsed.materials.length" class="mt-2 text-sm text-ink-faint">未匹配素材，请核对选材</p>
           <div v-else class="mt-2 space-y-1.5">
             <div v-for="h in parsed.materials" :key="h.id + h.word" class="flex items-baseline gap-2">
               <b class="min-w-0 break-words text-sm font-medium text-ink">{{ h.name }}</b>

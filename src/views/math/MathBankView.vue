@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { BookOpenText, LoaderCircle, LogIn, RefreshCw, SearchX, SlidersHorizontal } from 'lucide-vue-next'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
+import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import { fetchBankPapers, fetchBankQuestions, type BankPaper, type BankQuestionFormat, type BankQuestionSummary } from '@/api/mathBank'
 import { isSessionExpired, loginAgain } from '@/api/client'
 import { difficultyLabel, toggleFilter } from '@/components/math/MathGrading'
@@ -45,10 +46,10 @@ const totalQuestions = computed(() =>
 )
 const bankEmpty = computed(() => papers.value.length === 0)
 const summaryDescription = computed(() => {
-  if (bankEmpty.value) return '公共高考数学真题库尚未导入。导入完成后可按年份、卷种、题型挑题练习。'
+  if (bankEmpty.value) return '题库尚未导入，导入后可挑题'
   const years = availableYears.value
   const span = years.length > 1 ? `${years[years.length - 1]}–${years[0]}` : String(years[0] ?? '')
-  return `${span} 共 ${papers.value.length} 套、${totalQuestions.value} 题。按年份、卷种、题型挑题练，答案与解析提交后可见。题目初始未审核，缺图、缺解析、评分规则缺失都会标注。`
+  return `${span} 共 ${papers.value.length} 套、${totalQuestions.value} 题 · 答案解析提交后可见，未审核有标注`
 })
 
 const hasFilters = computed(
@@ -165,6 +166,10 @@ onMounted(async () => {
       :description="summaryDescription"
       artwork="/workspace-art/daily.webp"
     />
+
+    <div class="mt-3 flex justify-end">
+      <WebSearchButton default-target="library" />
+    </div>
 
     <section v-if="!bankEmpty" class="card p-4 sm:p-5" aria-label="筛选">
       <p class="flex items-center gap-2 text-sm font-medium text-math">

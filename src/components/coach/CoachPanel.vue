@@ -10,6 +10,7 @@ import CoachSources from './CoachSources.vue'
 import CoachThinking from './CoachThinking.vue'
 import { removeRef, selectedRefs } from './coachControls'
 import { coachDraft } from './drafts'
+import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import DictateButton from '@/components/audio/DictateButton.vue'
 import { appendTranscript, micSupported } from '@/lib/voice'
 import { demoMode, followUpsFor, startersFor } from './context'
@@ -247,7 +248,7 @@ function insertOcr(conversationId: string | null, version: number) {
   if (disposed || inputStatus.value !== 'idle' || store.activeId !== conversationId || sessionVersion.value !== version) return
   const combined = [draft.value.trimEnd(), currentDraft.value.review.trim()].filter(Boolean).join('\n\n')
   if (combined.length > 2000) {
-    sendError.value = '加入后超过 2000 字，精简草稿后再试；识别结果已保留。'
+    sendError.value = '加入后超 2000 字，先精简'
     return
   }
   draft.value = combined
@@ -256,6 +257,18 @@ function insertOcr(conversationId: string | null, version: number) {
   void nextTick(() => {
     if (!disposed && sessionVersion.value === version) inputRef.value?.focus()
   })
+}
+
+function insertSearch(text: string, accept: (ok: boolean) => void) {
+  const combined = [draft.value.trimEnd(), text.trim()].filter(Boolean).join('\n\n')
+  if (combined.length > 2000) {
+    sendError.value = '加入后超 2000 字，先精简'
+    accept(false)
+    return
+  }
+  draft.value = combined
+  inputRef.value?.focus()
+  accept(true)
 }
 
 function closeImages() {
@@ -444,6 +457,7 @@ defineExpose({ newConversation })
 
       <div class="flex items-center gap-1.5" role="toolbar" aria-label="输入工具">
         <DictateButton :key="sessionVersion" @transcript="onDictateTranscript" />
+        <WebSearchButton compact attachable @attach="insertSearch" />
         <button
           type="button"
           class="relative grid h-10 w-10 shrink-0 place-items-center rounded-lg border transition-colors"

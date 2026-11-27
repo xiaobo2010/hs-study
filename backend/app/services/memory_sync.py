@@ -161,11 +161,14 @@ async def delete_source_memory(
 
 
 def material_memory_metadata(material: WritingMaterial) -> dict:
-    return {
+    metadata = {
         "themes": material.themes or [],
         "angles": material.angles or [],
         "verification": material.verification,
     }
+    if material.origin == "web" and material.source:
+        metadata["source"] = material.source
+    return metadata
 
 
 async def sync_material_memory(

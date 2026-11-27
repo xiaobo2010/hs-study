@@ -117,7 +117,7 @@ function importBackup(event: Event): void {
       class="mb-5"
       eyebrow="语文 · 作文工作台"
       title="作文工作台"
-      description="先理清想法再动笔。范文、语段、素材、真题都能搜到，写作时随手取用。"
+      description="范文、语段、素材、真题，随手取用"
       subject="chinese"
     />
 
@@ -126,7 +126,7 @@ function importBackup(event: Event): void {
       :error="lib.error && !lib.loaded ? lib.error : ''"
       :empty="lib.loaded && !lib.data?.essays.length && !lib.data?.cards.length"
       empty-title="书库还没有内容"
-      empty-text="书库内容导入完成后，这里会出现范文、语段、素材卡与真题。"
+      empty-text="导入后显示范文与素材"
       @retry="reload"
     >
       <template #actions>

@@ -224,7 +224,7 @@ onBeforeUnmount(() => askController?.abort())
 
 <template>
   <div class="mx-auto max-w-[88rem]" data-od-id="math-lab-page">
-    <PageHeader eyebrow="数学 · 探究实验室" title="把问题画出来，也算清楚" desc="函数图像与科学计算共用一个工作台；AI 只提建议，改不改、存不存由你决定。" accent="math" compact />
+    <PageHeader eyebrow="数学 · 探究实验室" title="把问题画出来，也算清楚" desc="画图与计算同台，AI 只建议" accent="math" compact />
 
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <SegmentedTabs v-model="tab" :tabs="tabs" accent="math" aria-label="数学探究工具" />
@@ -243,7 +243,7 @@ onBeforeUnmount(() => askController?.abort())
         <button type="submit" class="btn-brand min-h-11 bg-math text-on-accent hover:bg-math/90" :disabled="saving || !saveTitle.trim()">{{ saving ? '保存中…' : '确认保存' }}</button>
         <button type="button" class="btn-ghost min-h-11" @click="saveOpen = false">取消</button>
       </div>
-      <p id="save-exploration-title" class="mt-2 text-xs leading-6 text-ink-soft">演示模式存到本机浏览器；正式模式存进个人账户。</p>
+      <p id="save-exploration-title" class="mt-2 text-xs leading-6 text-ink-soft">演示存本机，正式存账户</p>
       <p v-if="saveError" class="mt-2 text-xs text-danger" role="alert">{{ saveError }}</p>
     </form>
     <p v-if="saveMessage" class="mb-4 flex items-center gap-2 rounded-xl border border-success/30 bg-success/[0.05] px-4 py-3 text-sm text-success" role="status"><Check class="size-4" aria-hidden="true" />{{ saveMessage }}。<RouterLink to="/library" class="inline-flex items-center gap-1 font-medium underline underline-offset-4">去管理<ArrowUpRight class="size-3.5" /></RouterLink></p>
@@ -273,7 +273,7 @@ onBeforeUnmount(() => askController?.abort())
             <button type="button" class="btn-soft mt-3 min-h-10 w-full" :disabled="proposalApplied" @click="applyProposal"><Check class="size-4" aria-hidden="true" />{{ proposalApplied ? '已应用，可继续手动修改' : '检查并应用提议' }}</button>
           </div>
         </div>
-        <p class="mt-4 border-t border-line pt-3 text-xs leading-6 text-ink-faint">提议不会自动覆盖你的表达式、观察窗口或计算历史。</p>
+        <p class="mt-4 border-t border-line pt-3 text-xs leading-6 text-ink-faint">建议不自动覆盖</p>
       </aside>
     </div>
   </div>

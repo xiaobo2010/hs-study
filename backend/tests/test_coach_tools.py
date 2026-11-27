@@ -384,7 +384,7 @@ def test_round_billing_and_artifacts_persist_before_final_content(client, monkey
     detail = client.get(f"/api/v1/coach/sessions/{session['id']}", headers=auth_headers()).json()
     meta = detail["messages"][-1]["meta"]
     assert meta["artifacts"] == [f["artifact"] for f in frames[1:3]]
-    assert meta["contextCache"] == {"hit": False}
+    assert meta["contextCache"] == {"hit": False, "useSearch": True}
     async def logs():
         async with SessionLocal() as db:
             return [(r.request_id, r.status) for r in (await db.scalars(select(AiUsageLog))).all()]

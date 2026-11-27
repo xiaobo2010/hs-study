@@ -157,6 +157,7 @@ export interface MaterialDraft {
   angles: string[]
   source?: string | null
   note?: string | null
+  origin?: 'self' | 'web'
 }
 
 export interface MaterialPatch {
@@ -371,7 +372,7 @@ export async function fetchWritingMaterials(query: MaterialsQuery = {}): Promise
   return requestJson<WritingMaterial[]>(`${MATERIALS_PATH}?${params.toString()}`)
 }
 
-export async function createWritingMaterial(draft: MaterialDraft): Promise<WritingMaterial> {
+export async function createWritingMaterial(draft: MaterialDraft, options: { idempotencyKey?: string } = {}): Promise<WritingMaterial> {
   if (useMock) {
     await delay()
     return addMockMaterial({
@@ -380,7 +381,7 @@ export async function createWritingMaterial(draft: MaterialDraft): Promise<Writi
       content: draft.content,
       themes: draft.themes,
       angles: draft.angles,
-      origin: 'self',
+      origin: draft.origin ?? 'self',
       source: draft.source ?? null,
       verification: 'unverified',
       note: draft.note ?? null,
@@ -388,7 +389,7 @@ export async function createWritingMaterial(draft: MaterialDraft): Promise<Writi
   }
   return requestJson<WritingMaterial>(MATERIALS_PATH, {
     method: 'POST',
-    headers: JSON_HEADERS,
+    headers: { ...JSON_HEADERS, ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {}) },
     body: JSON.stringify(draft),
   })
 }

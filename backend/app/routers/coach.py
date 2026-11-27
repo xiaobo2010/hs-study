@@ -618,7 +618,10 @@ async def chat(
                     "requestId": meta["requestId"], "sessionId": session.id,
                     "userMessageId": meta.get("userMessageId"), "assistantMessageId": previous.id,
                     "memoryUsed": meta.get("memoryUsed", False), "memoryCount": meta.get("memoryCount", 0),
-                    "contextCache": meta.get("contextCache", {"hit": False}),
+                    "contextCache": meta.get("contextCache", {
+                        "hit": False, "useSearch": payload.use_search,
+                    }),
+                    "useSearch": payload.use_search,
                 })
                 for artifact in meta.get("artifacts", []):
                     yield sse_data_frame({"type": "coach_artifact", "artifact": artifact})
@@ -698,6 +701,7 @@ async def chat(
         "model": model,
         "reasoning": reasoning_options,
         "library": library_context.revision,
+        "useSearch": payload.use_search,
     })
     key = context_key(user.id, session.id, model, revision)
     cache = get_context_cache()
@@ -731,7 +735,8 @@ async def chat(
               "retryKey": retry_key, "payloadHash": payload_hash,
               "userMessageId": user_message.id if user_message is not None else None,
               "memoryUsed": memory_used, "memoryCount": memory_count,
-              "contextCache": {"hit": cache_hit}, "artifacts": []},
+              "contextCache": {"hit": cache_hit, "useSearch": payload.use_search},
+              "artifacts": []},
     )
     db.add(assistant)
     await db.commit()
@@ -743,7 +748,7 @@ async def chat(
         messages, tool_response = await run_tool_rounds(
             db, user, principal, messages, request_id, use_memory=payload.use_memory,
             model=model, gateway=handle_chat, state=tool_state, assistant_id=assistant_id,
-            options=reasoning_options,
+            options=reasoning_options, use_search=payload.use_search,
         )
     except asyncio.CancelledError:
         with anyio.CancelScope(shield=True):
@@ -757,7 +762,8 @@ async def chat(
         raise HTTPException(status_code=409, detail="coach_request_removed")
     assistant.meta = {"promptVersion": COACH_PROMPT_VERSION, "requestId": request_id, "status": "pending",
               "memoryUsed": memory_used, "memoryCount": memory_count,
-              "contextCache": {"hit": cache_hit}, "artifacts": copy.deepcopy(tool_state.artifacts),
+              "contextCache": {"hit": cache_hit, "useSearch": payload.use_search},
+              "artifacts": copy.deepcopy(tool_state.artifacts),
               "toolEvents": copy.deepcopy(tool_state.events), "retryKey": retry_key, "payloadHash": payload_hash,
               "userMessageId": user_message_id}
     session.updated_at = datetime.now(timezone.utc)
@@ -847,6 +853,7 @@ async def chat(
                             "model": model,
                             "reasoning": reasoning_options,
                             "library": library_context.revision,
+                            "useSearch": payload.use_search,
                         })
                         await cache.put(context_key(user.id, session.id, model, next_revision), cached)
                 except Exception:

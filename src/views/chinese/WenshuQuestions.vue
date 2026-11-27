@@ -7,6 +7,7 @@ import { useWenshuLibrary } from './wenshuApi'
 import { goW } from './wenshuNav'
 import { copyText, setHandoff, showToast, useWenshuMe } from './wenshuStore'
 import type { WenshuQuestion } from './wenshuTypes'
+import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import WenshuState from './WenshuState.vue'
 
 const route = useRoute()
@@ -209,6 +210,10 @@ function sendToPractice(q: WenshuQuestion): void {
 
 <template>
   <div class="min-w-0">
+    <div class="mb-3 flex justify-end">
+      <WebSearchButton default-target="library" />
+    </div>
+
     <WenshuState
       :loading="lib.loading && !lib.loaded"
       :error="lib.error && !lib.loaded ? lib.error : ''"
@@ -250,7 +255,7 @@ function sendToPractice(q: WenshuQuestion): void {
             <input id="qi-kw" v-model="quick.keywords" class="input h-10 min-w-36 flex-1" placeholder="关键词，逗号分隔（可空）" />
             <button type="button" class="btn-ink h-10" @click="quickSave">存入真题库</button>
           </div>
-          <p class="mt-2 text-xs leading-6 text-ink-faint">可写角度、审题要点入库后补；关键词留空则按材料取词。</p>
+          <p class="mt-2 text-xs leading-6 text-ink-faint">关键词留空按材料取词</p>
         </div>
       </section>
 
@@ -333,7 +338,7 @@ function sendToPractice(q: WenshuQuestion): void {
                     <span class="mt-0.5 block text-xs text-ink-faint">{{ e.score ? e.score + ' 分 · ' : '' }}{{ e.exam }}</span>
                   </button>
                 </div>
-                <p v-else class="mt-2 break-words text-xs leading-6 text-ink-faint">没有范文。可搜相近写法，或直接动笔，写完贴到下面诊断归档。</p>
+                <p v-else class="mt-2 break-words text-xs leading-6 text-ink-faint">没有范文，可直接动笔</p>
               </div>
             </div>
 

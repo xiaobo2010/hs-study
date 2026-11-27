@@ -27,6 +27,7 @@ class CoachChatIn(APIModel):
     context_ref: CoachContextRefIn | None = None
     page_context: CoachPageContextIn | None = None
     use_memory: bool = True
+    use_search: bool = True
     model: str | None = Field(default=None, max_length=128)
     reasoning_enabled: bool | None = None
     reasoning_effort: str | None = Field(default=None, max_length=32)

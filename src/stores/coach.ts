@@ -217,10 +217,11 @@ interface ControlsPreference {
   model: string
   reasoningEnabled: boolean
   reasoningEffort: string
+  useSearch: boolean
 }
 
 function loadControlsPreference(): ControlsPreference {
-  const fallback: ControlsPreference = { model: '', reasoningEnabled: false, reasoningEffort: '' }
+  const fallback: ControlsPreference = { model: '', reasoningEnabled: false, reasoningEffort: '', useSearch: true }
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(CONTROLS_PREF_KEY)
     if (raw === null) return fallback
@@ -230,6 +231,7 @@ function loadControlsPreference(): ControlsPreference {
       model: typeof parsed.model === 'string' ? parsed.model : '',
       reasoningEnabled: parsed.reasoningEnabled === true,
       reasoningEffort: typeof parsed.reasoningEffort === 'string' ? parsed.reasoningEffort : '',
+      useSearch: parsed.useSearch !== false,
     }
   } catch {
     return fallback
@@ -344,6 +346,7 @@ export const useCoachStore = defineStore('coach', {
         model: controls.model,
         reasoningEnabled: controls.reasoningEnabled,
         reasoningEffort: controls.reasoningEffort,
+        useSearch: controls.useSearch,
         libraryItemIds: [] as string[],
         prepareSeq: 0,
       }
@@ -360,6 +363,7 @@ export const useCoachStore = defineStore('coach', {
       model: controls.model,
       reasoningEnabled: controls.reasoningEnabled,
       reasoningEffort: controls.reasoningEffort,
+      useSearch: controls.useSearch,
       libraryItemIds: [] as string[],
       prepareSeq: 0,
     }
@@ -433,6 +437,7 @@ export const useCoachStore = defineStore('coach', {
           model: this.model,
           reasoningEnabled: this.reasoningEnabled,
           reasoningEffort: this.reasoningEffort,
+          useSearch: this.useSearch,
         }))
       } catch {
       }
@@ -450,6 +455,11 @@ export const useCoachStore = defineStore('coach', {
 
     setReasoningEffort(value: string): void {
       this.reasoningEffort = value
+      this.persistControls()
+    },
+
+    setUseSearch(value: boolean): void {
+      this.useSearch = value
       this.persistControls()
     },
 
@@ -872,6 +882,7 @@ export const useCoachStore = defineStore('coach', {
           model: this.model === '' ? undefined : this.model,
           reasoningEnabled: this.reasoningEnabled,
           reasoningEffort: this.reasoningEffort === '' ? undefined : this.reasoningEffort,
+          useSearch: this.useSearch,
           signal: handle.controller.signal,
           onArtifact: (artifact) => this.collectArtifact(conversationId, handle, artifact),
           onDelta: (delta) => {
@@ -938,6 +949,7 @@ export const useCoachStore = defineStore('coach', {
           model: this.model === '' ? undefined : this.model,
           reasoningEnabled: this.reasoningEnabled,
           reasoningEffort: this.reasoningEffort === '' ? undefined : this.reasoningEffort,
+          useSearch: this.useSearch,
           libraryItemIds: this.libraryItemIds.length > 0 ? [...this.libraryItemIds] : undefined,
           signal: handle.controller.signal,
           onArtifact: (artifact) => this.collectArtifact(conversationId, handle, artifact),

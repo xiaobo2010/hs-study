@@ -27,7 +27,7 @@ export async function requestTts(input: TtsRequestInput): Promise<Blob> {
   if (text.length > TTS_TEXT_LIMIT) {
     throw new ApiError(
       'tts_text_too_long',
-      `文本超过 ${TTS_TEXT_LIMIT} 字，暂不支持整段朗读，请分段后重试`,
+      `文本超过 ${TTS_TEXT_LIMIT} 字，请分段朗读`,
       0,
     )
   }
@@ -45,7 +45,7 @@ export async function requestTts(input: TtsRequestInput): Promise<Blob> {
   if (!response.ok) throw await parseApiError(response)
   const blob = await response.blob()
   if (!blob.type.startsWith('audio/')) {
-    throw new ApiError('bad_tts_audio', '语音服务返回了异常内容，请稍后重试', 0)
+    throw new ApiError('bad_tts_audio', '语音返回异常，请重试', 0)
   }
   return blob
 }

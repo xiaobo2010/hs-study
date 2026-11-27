@@ -24,7 +24,7 @@ export const UNAUTHORIZED_MESSAGE = '登录状态已失效，请重新登录后�
 export const FORBIDDEN_MESSAGE = '当前账号无权访问该内容'
 export const NETWORK_MESSAGE = '网络连接失败，请检查网络后重试'
 export const GATEWAY_MESSAGE = '服务暂时不可用，请稍后重试'
-export const INVALID_RESPONSE_MESSAGE = '服务返回了非预期内容，请重新登录或稍后重试'
+export const INVALID_RESPONSE_MESSAGE = '返回异常，请重新登录或重试'
 
 export function notWiredError(feature: string): ApiError {
   return new ApiError('not_wired', `${feature}尚未接入真实后端`, 0)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { PenLine, Sparkles } from 'lucide-vue-next'
 import {
@@ -35,12 +35,6 @@ const reviewOpen = ref(false)
 const reviewKey = ref('')
 const reviewBody = ref('')
 const adoptedPrev = ref('')
-const isWide = ref(false)
-let wideQuery: MediaQueryList | null = null
-
-function syncWide(): void {
-  isWide.value = wideQuery?.matches ?? false
-}
 
 onMounted(() => {
   void ensure()
@@ -49,15 +43,6 @@ onMounted(() => {
   if (handoff) mutate((m) => { m.drafts.rewrite = handoff.text })
   const f = route.query.from
   if (typeof f === 'string') from.value = f
-  if (typeof window.matchMedia === 'function') {
-    wideQuery = window.matchMedia('(min-width: 1280px)')
-    wideQuery.addEventListener('change', syncWide)
-    syncWide()
-  }
-})
-
-onBeforeUnmount(() => {
-  wideQuery?.removeEventListener('change', syncWide)
 })
 
 const text = computed({
@@ -119,30 +104,15 @@ function openReview(): void {
     showToast('先写几句再请 AI 评审')
     return
   }
-  const key = stableReviewKey(`rewrite:${from.value}`, text.value)
-  reviewBody.value = text.value
-  reviewKey.value = key
-  if (isWide.value) {
-    reviewOpen.value = true
-    const plan = composeReviewPrompt('rewrite', '请先评价，再给一版完整修改稿。', text.value, referenceFor(text.value))
-    if (plan.needsConfirm) showToast('评审面板已打开；当前原文超长，发送时会要求先缩短片段')
-    else if (plan.referenceTruncated) showToast('机器参考已按 2000 字预算截短，消息内会注明')
-    return
-  }
   const plan = composeReviewPrompt('rewrite', '请先评价，再给一版完整修改稿。', text.value, referenceFor(text.value))
   if (plan.needsConfirm) {
-    showToast(`原文 ${plan.bodyTotal} 字，无法完整放进单条 2000 字消息；请先精简片段再请 AI 评审`)
+    showToast('原文超长，请先精简')
     return
   }
+  if (plan.referenceTruncated) showToast('机器参考已截短')
+  reviewBody.value = text.value
+  reviewKey.value = stableReviewKey(`rewrite:${from.value}`, text.value)
   reviewOpen.value = true
-  void coach.openDrawerConversation({
-    subject: 'chinese',
-    title: '片段评审与修改',
-    source: `wenshu:rewrite:${key}`,
-  }, plan.prompt)
-  showToast(plan.referenceTruncated
-    ? '已在右下角预填评审消息（机器参考已截短并注明），确认后才会发送'
-    : '已在右下角预填评审消息，确认后才会发送')
 }
 
 function clearAll(): void {
@@ -152,18 +122,13 @@ function clearAll(): void {
   reviewKey.value = ''
   reviewBody.value = ''
   adoptedPrev.value = ''
-  closeOwnDrawer()
   showToast('已清空')
 }
 
 function useLite(): void {
   if (!lite.value) return
   text.value = lite.value.text
-  showToast('已用机器整理稿替换原文；这是规则稿，不是 AI 定稿')
-}
-
-function closeOwnDrawer(): void {
-  if (coach.drawerOpen && (coach.activeConversation?.context?.source ?? '').startsWith('wenshu:rewrite:')) coach.closeDrawer()
+  showToast('已用机器整理稿替换')
 }
 
 function adoptAi(draft: string): void {
@@ -172,23 +137,21 @@ function adoptAi(draft: string): void {
   adoptedPrev.value = text.value
   text.value = next
   reviewOpen.value = false
-  closeOwnDrawer()
-  showToast('已采纳到编辑框；可点「恢复采纳前」撤回')
+  showToast('已采纳，可「恢复采纳前」')
 }
 
 function undoAdopt(): void {
   if (!adoptedPrev.value) return
   text.value = adoptedPrev.value
   adoptedPrev.value = ''
-  closeOwnDrawer()
-  showToast('已恢复到采纳前的编辑框内容')
+  showToast('已恢复采纳前内容')
 }
 
 function savePassageRevision(content: string, kind: string, notes: string[]): void {
   if (!from.value.startsWith('pass:')) return
   const txt = content.trim()
   if (!txt) {
-    showToast('这一稿是空的，先写或粘贴内容')
+    showToast('这一稿是空的')
     return
   }
   const id = from.value.slice(5)
@@ -226,8 +189,7 @@ watch(text, (next) => {
       return
     }
     reviewOpen.value = false
-    closeOwnDrawer()
-    showToast('原文在评审开始后改过，AI 评审已关闭；重新打开会开新会话，避免旧片段混入')
+    showToast('原文已改动，评审已关闭')
   }
 })
 
@@ -236,16 +198,6 @@ watch(from, () => {
   reviewKey.value = ''
   reviewBody.value = ''
   adoptedPrev.value = ''
-  if (coach.drawerOpen && (coach.activeConversation?.context?.source ?? '').startsWith('wenshu:rewrite:')) coach.closeDrawer()
-})
-
-watch(isWide, (wide) => {
-  if (!reviewOpen.value) return
-  reviewOpen.value = false
-  closeOwnDrawer()
-  showToast(wide
-    ? '已切到宽屏；请重新打开评审面板'
-    : '已切到窄屏；请用右下角助手继续')
 })
 
 watch(() => auth.user?.id, () => {
@@ -295,11 +247,6 @@ watch(() => auth.user?.id, () => {
             <button type="button" class="btn-ghost h-10" :disabled="!text.trim()" @click="copyText(text, '已复制')">复制</button>
             <span class="self-center text-xs text-ink-faint">Ctrl / ⌘ + Enter 也可请 AI 评审</span>
           </div>
-          <p class="mt-2 text-xs leading-6 text-ink-faint">
-            点「请 AI 评审并修改」只会打开评审面板或预填消息，不会自动发送；你按发送后，原文、机器参考和你的要求会传到服务端并进入会话历史。
-            模型与思考强度用评审面板/右下角助手的现有设置栏调整；记忆检索沿用「资料与记忆」里的现有开关，本页不修改该偏好。
-            机器参考由本地规则生成，可能误报，只作核对材料，不会自动改你的原文。
-          </p>
         </section>
 
         <section v-if="report" class="card min-w-0 p-4 sm:p-5" aria-label="标注视图">
@@ -312,19 +259,19 @@ watch(() => auth.user?.id, () => {
             </span>
           </div>
           <p class="mt-2.5 break-words whitespace-pre-wrap text-[15px] leading-8 text-ink-soft" v-html="marked" />
-          <p class="mt-2 text-xs leading-6 text-ink-faint">高亮由关键词和句长规则命中，可能误报；以 AI 评审和你的判断为准。</p>
+          <p class="mt-2 text-xs leading-6 text-ink-faint">规则命中，可能误报</p>
         </section>
       </div>
 
       <div class="min-w-0 space-y-4">
         <WenshuAiReview
-          v-if="reviewOpen"
+          v-if="reviewKey"
+          :open="reviewOpen"
           :context="reviewContext"
           :body="text"
           :reference="reviewReference"
           mode="rewrite"
           :context-key="reviewKey"
-          :drawer="!isWide"
           adopt-label="采纳到编辑框"
           :can-save="from.startsWith('pass:')"
           :can-undo="!!adoptedPrev"
@@ -332,15 +279,12 @@ watch(() => auth.user?.id, () => {
           @undo="undoAdopt"
           @save="saveAiBack"
           @reset="adoptedPrev = ''"
+          @close="reviewOpen = false"
         />
 
         <section v-if="!report && !reviewOpen" class="card min-w-0 p-5" aria-label="等待评审">
           <h2 class="font-display text-lg font-medium text-ink">先让 AI 读，再决定怎么改</h2>
-          <p class="mt-2 break-words text-sm leading-7 text-ink-faint">
-            点「请 AI 评审并修改」，右侧助手会先评价这段的论点、论据、分析与语言，再给一版完整修改稿和理由。
-            规则引擎只提供句长、口语、套话等机器参考，AI 可以推翻它。<br />
-            模型与思考强度在右下角助手内调整；AI 建议不会自动覆盖原文。
-          </p>
+          <p class="mt-2 break-words text-sm leading-7 text-ink-faint">点「请 AI 评审并修改」开始</p>
         </section>
 
         <template v-if="report">
@@ -349,10 +293,7 @@ watch(() => auth.user?.id, () => {
               <b class="font-display text-lg font-medium text-ink">机器参考</b>
               <span class="chip border border-warn/30 bg-warn/[0.06] text-warn">规则引擎 · 可能误报</span>
             </div>
-            <p class="mt-2 break-words text-sm leading-7 text-ink-soft">
-              以下数据由本地规则自动生成，只用于核对和给 AI 当背景，不是评分或权威结论；
-              AI 可以推翻它，也不会据此自动改你的原文。
-            </p>
+            <p class="mt-2 text-sm leading-7 text-ink-soft">不是评分，不会自动改原文</p>
           </section>
 
           <section class="card min-w-0 p-4 sm:p-5" aria-label="句长分布参考">
@@ -378,7 +319,7 @@ watch(() => auth.user?.id, () => {
 
           <section class="card min-w-0 p-4 sm:p-5" aria-label="形式问题参考">
             <b class="font-display text-lg font-medium text-ink">参考 · 形式命中 · {{ report.issues.length }} 项</b>
-            <p v-if="!report.issues.length" class="mt-2 text-sm leading-6 text-ink-soft">规则形式上没挑出毛病；这不等于论证合格，仍需 AI 与你自己判断。</p>
+            <p v-if="!report.issues.length" class="mt-2 text-sm leading-6 text-ink-soft">形式没命中，不等于论证合格</p>
             <div v-else class="mt-3 space-y-3">
               <div v-for="issue in report.issues" :key="issue.title" class="rounded-xl border-l-2 py-1 pl-3.5 pr-2" :class="issue.lv === 'h' ? 'border-danger' : issue.lv === 'm' ? 'border-warn' : 'border-line'">
                 <div class="flex flex-wrap items-baseline gap-2">
@@ -401,7 +342,7 @@ watch(() => auth.user?.id, () => {
 
           <section class="card min-w-0 p-4 sm:p-5" aria-label="句式参考">
             <b class="font-display text-lg font-medium text-ink">参考 · 素材库句式 · {{ suggestionFrames.length }} 条</b>
-            <p class="mt-1 text-xs leading-6 text-ink-faint">这是表达素材，不是诊断结论，也不代表必须套用。</p>
+            <p class="mt-1 text-xs leading-6 text-ink-faint">表达素材，可选用</p>
             <div class="mt-3 space-y-3">
               <div v-for="f in suggestionFrames" :key="f.id" class="rounded-xl bg-ink/[0.03] p-3.5">
                 <div class="flex flex-wrap items-center gap-2">
@@ -429,9 +370,7 @@ watch(() => auth.user?.id, () => {
         <span class="ml-auto text-xs tabular-nums text-ink-faint">{{ tab === 'lite' ? count(lite.text) : count(skel.rows.filter((r) => r.filled).map((r) => r.t).join('')) }} 字</span>
       </div>
       <p class="mt-2 break-words text-xs leading-6 text-ink-faint">
-        {{ tab === 'lite'
-          ? '整理稿：规则只动句读、虚词和口语词，不保证语义更好，也不代表定稿。'
-          : '六槽骨架：规则按功能归位你的句子，空槽不编造，归类可能错位。' }}
+        {{ tab === 'lite' ? '规则只动句读与口语词' : '按功能归位，可能错位' }}
       </p>
 
       <div v-if="tab === 'lite'" class="mt-3 space-y-2">
@@ -459,14 +398,14 @@ watch(() => auth.user?.id, () => {
           <li v-for="(n, i) in lite.notes" :key="i" class="break-words text-sm leading-7 text-ink-soft">· {{ n }}</li>
         </ul>
       </div>
-      <p v-if="lite.gaps.length" class="mt-2 break-words text-sm leading-6 text-ink-faint">规则认为还缺：{{ lite.gaps.join('、') }}（可能误报）。可以自己补，也可以请 AI 判断。</p>
+      <p v-if="lite.gaps.length" class="mt-2 break-words text-sm leading-6 text-ink-faint">规则认为还缺：{{ lite.gaps.join('、') }}（可能误报）</p>
 
       <div class="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
         <button type="button" class="btn-ghost h-10" @click="copyText(tab === 'lite' ? lite.text : skel.rows.filter((r) => r.filled).map((r) => r.t).join(''), '这一稿已复制')">复制这一稿</button>
         <button type="button" class="btn-ghost h-10" @click="useLite">用机器整理稿替换原文</button>
         <button type="button" class="btn-ghost h-10" @click="run">再生成一次机器参考</button>
         <button v-if="from.startsWith('pass:')" type="button" class="btn-ghost h-10" @click="saveBack">存回我的语段</button>
-        <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />这只是规则稿；需要评价和真正改写，用上面的「请 AI 评审并修改」。</span>
+        <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />规则稿仅供参考</span>
       </div>
     </section>
 
@@ -474,11 +413,9 @@ watch(() => auth.user?.id, () => {
       <div class="flex flex-wrap items-baseline gap-2">
         <b class="font-display text-lg font-medium text-ink">已采纳 AI 修改稿</b>
         <span class="chip border border-chinese/30 bg-chinese/[0.06] text-chinese">人工确认</span>
-        <span class="ml-auto text-xs text-ink-faint">采纳前的原文还保留着，可随时撤销</span>
+        <span class="ml-auto text-xs text-ink-faint">原稿保留可撤销</span>
       </div>
-      <p class="mt-2 break-words text-sm leading-7 text-ink-soft">
-        编辑框现在显示 AI 修改稿；原稿没有丢失。保存回语段只写入关联语段的「改后稿」，不改原稿。
-      </p>
+      <p class="mt-2 text-sm leading-7 text-ink-soft">只写「改后稿」，不改原稿</p>
       <div class="mt-2.5 flex flex-wrap gap-2">
         <button type="button" class="btn-ghost h-9" @click="undoAdopt">恢复采纳前</button>
         <button v-if="from.startsWith('pass:')" type="button" class="btn-ghost h-9" @click="saveAiBack(text)">保存回语段</button>

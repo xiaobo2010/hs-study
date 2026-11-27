@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Sparkles, UserRound } from 'lucide-vue-next'
 import { brief, count, splitSent, typeName } from './wenshuEngine'
@@ -34,25 +34,10 @@ const reviewOpen = ref(false)
 const reviewKey = ref('')
 const reviewBody = ref('')
 const adoptedPrev = ref('')
-const isWide = ref(false)
-let wideQuery: MediaQueryList | null = null
-
-function syncWide(): void {
-  isWide.value = wideQuery?.matches ?? false
-}
 
 onMounted(() => {
   void ensure()
   void ensureMe()
-  if (typeof window.matchMedia === 'function') {
-    wideQuery = window.matchMedia('(min-width: 1280px)')
-    wideQuery.addEventListener('change', syncWide)
-    syncWide()
-  }
-})
-
-onBeforeUnmount(() => {
-  wideQuery?.removeEventListener('change', syncWide)
 })
 
 const tab = computed({
@@ -230,7 +215,7 @@ async function toggleStar(): Promise<void> {
       const result = await practice.removeCollection(entry.practiceId!)
       if (result.status === 'stale') return
       if (result.status === 'failed') {
-        showToast(`取消收藏失败：${result.error}`)
+        showToast(`取消失败：${result.error}`)
         return
       }
       mutate((m) => {
@@ -359,34 +344,15 @@ const reviewContext = computed<CoachContext>(() => ({
 function openReview(): void {
   const d = current.value
   if (!d) return
-  const key = stableReviewKey(`langup:${d.id}`, draft.value)
-  reviewBody.value = draft.value
-  reviewKey.value = key
-  if (isWide.value) {
-    reviewOpen.value = true
-    const plan = composeReviewPrompt('langup', '请先评价，再给一版升格稿。', reviewBodyText.value, reviewReference.value)
-    if (plan.needsConfirm) showToast('评审面板已打开；当前原句与我的稿超长，发送时会要求先精简')
-    else if (plan.referenceTruncated) showToast('词库参考已按 2000 字预算截短，消息内会注明')
-    return
-  }
   const plan = composeReviewPrompt('langup', '请先评价，再给一版升格稿。', reviewBodyText.value, reviewReference.value)
   if (plan.needsConfirm) {
-    showToast(`原句与我的稿共 ${plan.bodyTotal} 字，无法完整放进单条 2000 字消息；请先精简`)
+    showToast('原句与稿超长，请先精简')
     return
   }
+  if (plan.referenceTruncated) showToast('词库参考已截短')
+  reviewBody.value = draft.value
+  reviewKey.value = stableReviewKey(`langup:${d.id}`, draft.value)
   reviewOpen.value = true
-  void coach.openDrawerConversation({
-    subject: 'chinese',
-    title: '议论文语言升格评审',
-    source: `wenshu:langup:${key}`,
-  }, plan.prompt)
-  showToast(plan.referenceTruncated
-    ? '已在右下角预填升格消息（词库参考已截短并注明），确认后才会发送'
-    : '已在右下角预填升格消息，确认后才会发送')
-}
-
-function closeOwnDrawer(): void {
-  if (coach.drawerOpen && (coach.activeConversation?.context?.source ?? '').startsWith('wenshu:langup:')) coach.closeDrawer()
 }
 
 function adoptAi(text: string): void {
@@ -395,16 +361,14 @@ function adoptAi(text: string): void {
   adoptedPrev.value = draft.value
   draft.value = next
   reviewOpen.value = false
-  closeOwnDrawer()
-  showToast('已采纳到我的稿；可点「恢复采纳前」撤回')
+  showToast('已采纳，可「恢复采纳前」')
 }
 
 function undoAdopt(): void {
   if (!adoptedPrev.value) return
   draft.value = adoptedPrev.value
   adoptedPrev.value = ''
-  closeOwnDrawer()
-  showToast('已恢复到采纳前的我的稿')
+  showToast('已恢复采纳前内容')
 }
 
 const seenCount = computed(() => me.langup.seen.length)
@@ -421,7 +385,6 @@ watch(current, () => {
   reviewKey.value = ''
   reviewBody.value = ''
   adoptedPrev.value = ''
-  if (coach.drawerOpen && (coach.activeConversation?.context?.source ?? '').startsWith('wenshu:langup:')) coach.closeDrawer()
 })
 
 watch(draft, (next) => {
@@ -433,18 +396,8 @@ watch(draft, (next) => {
       return
     }
     reviewOpen.value = false
-    closeOwnDrawer()
-    showToast('我的稿在评审开始后改过，AI 评审已关闭；重新打开会开新会话，避免旧片段混入')
+    showToast('稿子已改动，评审已关闭')
   }
-})
-
-watch(isWide, (wide) => {
-  if (!reviewOpen.value) return
-  reviewOpen.value = false
-  closeOwnDrawer()
-  showToast(wide
-    ? '已切到宽屏；请重新打开评审面板'
-    : '已切到窄屏；请用右下角助手继续')
 })
 
 watch(() => auth.user?.id, () => {
@@ -462,7 +415,7 @@ watch(() => auth.user?.id, () => {
       :error="lib.error && !lib.loaded ? lib.error : ''"
       :empty="lib.loaded && !drills.length && !lexicon.length"
       empty-title="练习还没装进来"
-      empty-text="书库导入完成后，这里会出现议论升格练习与词库。"
+      empty-text="书库导入后显示练习与词库。"
       @retry="reload"
     />
 
@@ -471,7 +424,7 @@ watch(() => auth.user?.id, () => {
         <button type="button" class="chip border" :class="tab === 'drill' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'drill'">论证表达 <span class="opacity-60">{{ drills.length }}</span></button>
         <button type="button" class="chip border" :class="tab === 'lex' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'lex'">词库 <span class="opacity-60">{{ lexicon.length }}</span></button>
         <RouterLink to="/library?tab=practice" class="chip border border-line text-ink-soft"><UserRound class="h-3.5 w-3.5" aria-hidden="true" />我的练习</RouterLink>
-        <span class="ml-auto self-center text-xs text-ink-faint">议论文 · 论证表达：把观点、概念、因果与边界说清楚，稿子存进「我的练习」</span>
+        <span class="ml-auto self-center text-xs text-ink-faint">议论文 · 论证表达：把观点、概念、因果与边界说清楚</span>
       </div>
 
       <template v-if="tab === 'drill'">
@@ -537,26 +490,23 @@ watch(() => auth.user?.id, () => {
                 <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05] disabled:opacity-40" :disabled="!draft.trim()" @click="copyText(draft, '仿写已复制')">复制</button>
                 <button type="button" class="h-11 whitespace-nowrap px-2 text-sm font-medium text-chinese transition-colors hover:bg-chinese/[0.06]" @click="openReview">AI 评审升格</button>
               </div>
-              <p class="border-t border-line px-4 py-2 text-xs leading-5 text-ink-faint">
-                点「AI 评审升格」不会自动发送：桌面端在右栏打开评审，窄屏会在右下角预填消息，确认后才会发出。
-                发送后原句、我的稿和词库参考会传到服务端并进入会话历史；模型与思考强度用现有设置栏，记忆检索沿用「资料与记忆」的现有开关。词库释义只作参考，可能不适用于本句。
-              </p>
             </div>
           </section>
 
           <WenshuAiReview
-            v-if="reviewOpen"
+            v-if="reviewKey"
+            :open="reviewOpen"
             :context="reviewContext"
             :body="reviewBodyText"
             :reference="reviewReference"
             mode="langup"
             :context-key="reviewKey"
-            :drawer="!isWide"
             adopt-label="采纳到我的稿"
             :can-undo="!!adoptedPrev"
             @adopt="adoptAi"
             @undo="undoAdopt"
             @reset="adoptedPrev = ''"
+            @close="reviewOpen = false"
           />
 
           <section v-if="adoptedPrev" class="card min-w-0 p-4 sm:p-5" aria-label="已采纳 AI 升格稿">
@@ -564,7 +514,7 @@ watch(() => auth.user?.id, () => {
               <b class="font-display text-lg font-medium text-ink">已采纳 AI 升格稿</b>
               <span class="chip border border-chinese/30 bg-chinese/[0.06] text-chinese">人工确认</span>
             </div>
-            <p class="mt-2 break-words text-sm leading-7 text-ink-soft">「我的议论升格」现在显示 AI 升格稿；上一稿还保留着，可随时撤销。保存到「我的练习」仍由你点按钮完成。</p>
+            <p class="mt-2 break-words text-sm leading-7 text-ink-soft">AI 升格稿已显示，上一稿保留</p>
             <div class="mt-2.5 flex flex-wrap gap-2">
               <button type="button" class="btn-ghost h-9" @click="undoAdopt">恢复采纳前</button>
               <button type="button" class="btn-ghost h-9" @click="openReview">用当前稿再评审</button>
@@ -576,7 +526,7 @@ watch(() => auth.user?.id, () => {
         <section v-if="showDemo && current" class="card mt-4 min-w-0 p-4 sm:p-5" aria-label="原句与议论升格">
           <div class="flex flex-wrap items-baseline gap-2">
             <b class="font-display text-lg font-medium text-ink">原句与议论升格</b>
-            <span class="text-xs text-ink-faint">点任意一句 → 划线 / 标重点 / 批注 / 收藏</span>
+            <span class="text-xs text-ink-faint">点任意一句可标注、收藏</span>
             <button type="button" class="btn-ghost ml-auto h-8" @click="showDemo = false; sel = -1">收起</button>
           </div>
 
@@ -622,7 +572,7 @@ watch(() => auth.user?.id, () => {
               </div>
             </div>
           </div>
-          <p v-else class="mt-3 text-xs leading-6 text-ink-faint">点句子就能标注。划线、标重点只给自己看；<b>收藏</b>进「我的练习」，以后能找回。</p>
+          <p v-else class="mt-3 text-xs leading-6 text-ink-faint">点句子可标注；收藏进「我的练习」</p>
 
           <div v-if="notesList.length" class="mt-3 rounded-xl bg-ink/[0.03] p-3.5">
             <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">我 的 批 注</p>
@@ -662,7 +612,7 @@ watch(() => auth.user?.id, () => {
             <button type="button" class="btn-ghost h-9" @click="sendToDiagnose">把我的升格稿送去修改</button>
             <button type="button" class="btn-ghost h-9" @click="copyText(current.demo, '示例已复制')">复制示例</button>
             <button type="button" class="btn-ghost h-9" @click="tab = 'lex'">去词库</button>
-            <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />示例来自书库；按你的话重写，用「AI 评审升格」。</span>
+            <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />示例来自书库</span>
           </div>
         </section>
       </template>
@@ -682,7 +632,7 @@ watch(() => auth.user?.id, () => {
           <input id="lu-q" v-model="lexKw" class="input ml-auto h-9 min-w-40 flex-1 sm:max-w-56" placeholder="搜词、释义、例句" />
         </div>
 
-        <p v-if="!lexList.length" class="card p-8 text-center text-[15px] text-ink-faint">没有匹配的词。换个说法，或者回到练习里看示例。</p>
+        <p v-if="!lexList.length" class="card p-8 text-center text-[15px] text-ink-faint">没有匹配的词，换个说法</p>
         <div v-else class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <article v-for="w in lexList" :key="w.w" class="card min-w-0 p-4">
             <div class="flex flex-wrap items-center gap-1.5">

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Brain, ChevronDown, Cpu, Sparkles } from 'lucide-vue-next'
+import { Brain, ChevronDown, Cpu, Globe, Sparkles } from 'lucide-vue-next'
 import {
   coachControls,
   currentModel,
@@ -21,7 +21,9 @@ import {
   setModel,
   setReasoningEnabled,
   setReasoningEffort,
+  setUseSearch,
   thinkingToggleAvailable,
+  useSearchEnabled,
   type CoachModelOption,
 } from './coachControls'
 
@@ -106,7 +108,7 @@ onBeforeUnmount(() => {
       >
         <div class="border-b border-line px-4 py-3">
           <p class="font-display text-base font-medium text-ink">选择模型</p>
-          <p class="mt-0.5 text-2xs leading-5 text-ink-faint">档位不足的模型不可选用；切换只影响之后的提问。</p>
+          <p class="mt-0.5 text-2xs leading-5 text-ink-faint">只影响之后的提问</p>
         </div>
         <p
           v-if="modelSelectionState !== 'ready' && modelSelectionState !== 'loading'"
@@ -119,7 +121,7 @@ onBeforeUnmount(() => {
           <button type="button" class="btn-soft h-8 px-3 text-xs" @click="resetModels">重试</button>
         </div>
         <p v-else-if="coachControls.models.length === 0" class="px-4 py-5 text-center text-xs text-ink-faint">
-          暂无可用模型，等管理员在运营台配置后再来。
+          暂无可用模型，请等管理员配置
         </p>
         <ul v-else class="max-h-[50vh] overflow-y-auto p-1.5">
           <li v-for="model in coachControls.models" :key="model.name">
@@ -218,6 +220,31 @@ onBeforeUnmount(() => {
           >{{ thinkingToggleAvailable ? '强度不可调' : '模型未声明思考控制' }}</span>
         </template>
       </template>
+    </div>
+
+    <div class="flex h-10 min-w-0 items-center gap-2 rounded-lg border border-line bg-surface px-2.5">
+      <button
+        type="button"
+        role="switch"
+        class="flex min-w-0 items-center gap-2 text-xs font-medium"
+        :class="useSearchEnabled ? 'text-brand' : 'text-ink-soft'"
+        :aria-checked="useSearchEnabled"
+        title="开启后，模型可自动联网查资料"
+        @click="setUseSearch(!useSearchEnabled)"
+      >
+        <span
+          class="grid h-5 w-9 shrink-0 items-center rounded-full px-0.5 transition-colors"
+          :class="useSearchEnabled ? 'bg-brand' : 'bg-ink/[0.12]'"
+          aria-hidden="true"
+        >
+          <span
+            class="h-4 w-4 rounded-full bg-surface shadow-sm transition-transform"
+            :class="useSearchEnabled ? 'translate-x-4' : 'translate-x-0'"
+          />
+        </span>
+        <Globe class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span class="min-w-0 truncate">联网搜索</span>
+      </button>
     </div>
   </div>
 </template>

@@ -58,8 +58,8 @@ export async function askMathLab(
     return {
       answer:
         input.mode === 'plot'
-          ? '演示模式：这是根据当前画板状态生成的示例建议，应用后只会修改本地画板。'
-          : '演示模式：这是根据当前算式生成的示例解释，应用后只会修改本地计算器。',
+          ? '演示建议，仅改本地画板'
+          : '演示解释，仅改本地计算器',
       proposal: input.state,
     }
   }

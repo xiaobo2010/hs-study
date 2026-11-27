@@ -273,7 +273,7 @@ async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
 <template>
   <div class="min-w-0">
     <div v-if="meState.dirty && meState.error" class="card mb-3 flex flex-wrap items-center gap-2 border border-danger/30 bg-danger/[0.03] p-3 text-sm leading-6 text-danger" role="alert">
-      <p class="min-w-0 flex-1">有语段改动还没保存成功，内容仍保留在本地。可以先重试保存；若遇到冲突，请用页面顶部的「以本地为准覆盖远端」或「放弃本地改用远端」，操作前先复制正文。</p>
+      <p class="min-w-0 flex-1">保存失败，本地还在；先重试</p>
       <button type="button" class="btn-ink h-8 shrink-0" :disabled="retrying || formSaving" @click="retrySave">{{ retrying || formSaving ? '保存中…' : '重试保存' }}</button>
     </div>
     <WenshuState
@@ -281,7 +281,7 @@ async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
       :error="lib.error && !lib.loaded ? lib.error : ''"
       :empty="lib.loaded && !list.length"
       :empty-title="tab === 'mine' ? '还没有自己的语段' : '没有匹配的语段'"
-      :empty-text="tab === 'mine' ? '放自己写、摘或改过的段落；能看骨架、送去改写，改完存回来对照。' : '换个主题看看。'"
+      :empty-text="tab === 'mine' ? '放自己写或改过的段落' : '换个主题看看'"
       @retry="reload"
     >
       <template #actions>
@@ -458,7 +458,7 @@ async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
             <textarea id="pf-hint" v-model="form.hint" rows="2" class="input block resize-y !text-base" :disabled="formSaving" />
           </div>
         </div>
-        <p v-if="meState.conflict" class="mt-4 rounded-xl border border-warn/30 bg-warn/[0.05] px-3 py-2 text-xs leading-6 text-warn" role="alert">我的数据已在其他页面更新，内容仍保留在表单里。请先用当前作文页顶部的「以本地为准覆盖远端」或「放弃本地改用远端」处理冲突；操作前先复制正文，不建议直接刷新页面。</p>
+        <p v-if="meState.conflict" class="mt-4 rounded-xl border border-warn/30 bg-warn/[0.05] px-3 py-2 text-xs leading-6 text-warn" role="alert">先在上方选保留哪边</p>
         <p v-else-if="meState.error" class="mt-4 rounded-xl border border-danger/30 bg-danger/[0.04] px-3 py-2 text-xs leading-6 text-danger" role="alert">保存失败：{{ meState.error }}。内容还在表单里，可直接重试。</p>
         <div class="mt-4 flex flex-wrap justify-end gap-2">
           <button type="button" class="btn-ghost" :disabled="formSaving" @click="closeForm">取消</button>

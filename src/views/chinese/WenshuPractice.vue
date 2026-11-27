@@ -330,7 +330,7 @@ function applyHandoff(handoff: WenshuHandoff): void {
   setStep(handoff.target === 'essay' ? 'review' : 'write')
   reviewed.value = false
   archived.value = false
-  showToast(`${built.merged ? '送评正文超过 12 段，尾部已并入最后一段；' : ''}已带入${handoff.target === 'essay' ? '待评析' : '练习'}正文，草稿已保稿`)
+  showToast(`${built.merged ? '送评正文超过 12 段，尾部已并入最后一段；' : ''}已带入${handoff.target === 'essay' ? '待评析' : '练习'}正文，草稿已保留`)
 }
 
 async function restorePractice(id: string): Promise<void> {
@@ -469,7 +469,7 @@ onMounted(() => {
 
     <main class="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
       <p v-if="meStatus.conflict" class="rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="alert">
-        流程草稿在别处更新过，云端保存被拦下，本地编辑都还在、也没丢。先定以哪边为准：
+        本地编辑未丢；先选保留哪边：
         <span class="mt-2 flex flex-wrap gap-2">
           <button type="button" class="btn-ink h-8" @click="overwriteWithLocal">以本地为准覆盖远端</button>
           <button type="button" class="btn-ghost h-8" @click="useRemoteDiscardLocal">放弃本地改用远端</button>
@@ -477,7 +477,7 @@ onMounted(() => {
         </span>
       </p>
       <p v-else-if="meStatus.error && meStatus.loaded" class="rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
-        流程草稿云端保存失败：{{ meStatus.error }}。本地编辑都还在，同步成功前不会算作已存。
+        云端保存失败，本地仍在：{{ meStatus.error }}。
         <button type="button" class="ml-1 rounded underline" :disabled="meStatus.saving" @click="flushWenshuMe">重试同步</button>
       </p>
 
@@ -547,7 +547,7 @@ onMounted(() => {
               <span v-if="currentQ" class="chip border border-line text-ink-soft">{{ currentQ.type }}</span>
               <span v-if="currentQ" class="ml-auto text-xs text-ink-faint">{{ (currentQ.keywords || []).join(' / ') }}</span>
             </div>
-            <p class="text-xs leading-6 text-ink-faint">先读题再动笔：题面可以微调补要求；「立意」写一句你要证明的判断，提纲会围着它搭。</p>
+            <p class="text-xs leading-6 text-ink-faint">题面可改；立意写一句判断</p>
 
             <div>
               <label for="flow-topic" class="label">题面（可改，AI 会按它出提纲和评析）</label>
@@ -556,7 +556,7 @@ onMounted(() => {
                 v-model="topicText"
                 rows="6"
                 class="input block resize-y !text-base"
-                placeholder="粘贴或拍照识别完整作文题：引语 + 写作要求。"
+                placeholder="粘贴或拍照识别完整题目"
                 :disabled="!restored"
               />
             </div>
@@ -592,7 +592,6 @@ onMounted(() => {
       <section v-show="step === 'outline'" class="min-w-0 space-y-4" aria-label="二、列提纲">
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="font-display text-xl font-medium text-ink">二、列提纲</h2>
-          <span class="text-xs leading-5 text-ink-faint">AI 生成后自动评审，也可单独评审；操作都在这页顶部。</span>
         </div>
         <OutlineWorkspace
           embedded

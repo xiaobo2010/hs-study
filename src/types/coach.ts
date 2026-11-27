@@ -29,7 +29,28 @@ export interface CoachMermaidArtifact {
   source: string
 }
 
-export type CoachArtifact = CoachPlotArtifact | CoachMermaidArtifact
+export interface CoachWebSource {
+  title: string
+  url: string
+  content: string
+  truncated: boolean
+  publishedDate: string | null
+  score: number | null
+}
+
+export interface CoachWebSourcesArtifact {
+  type: 'web_sources'
+  title?: string
+  query: string
+  results: CoachWebSource[]
+  truncated: boolean
+  provider?: string
+  searchedAt?: string
+  fetchedAt?: string
+  requestId?: string
+}
+
+export type CoachArtifact = CoachPlotArtifact | CoachMermaidArtifact | CoachWebSourcesArtifact
 
 export interface CoachContextRef {
   kind: CoachContextRefKind
@@ -80,6 +101,7 @@ export interface CoachStreamOptions {
   model?: string
   reasoningEnabled?: boolean
   reasoningEffort?: string
+  useSearch?: boolean
   signal?: AbortSignal
   onDelta: (delta: string) => void
   onArtifact?: (artifact: CoachArtifact) => void
@@ -129,6 +151,7 @@ export interface CoachSessionStreamOptions {
   model?: string
   reasoningEnabled?: boolean
   reasoningEffort?: string
+  useSearch?: boolean
   libraryItemIds?: string[]
   signal?: AbortSignal
   onDelta: (delta: string) => void

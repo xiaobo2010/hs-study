@@ -233,7 +233,7 @@ function matchKey(m: WenshuMaterialMatch): string {
         placeholder="挑一段最能代表这篇的文字来查……"
       />
       <p class="mt-1.5 text-xs leading-6 text-ink-faint">
-        全文 {{ count(text) }} 字，只查下面这段 {{ snippet.length }} 字，不会逐段发送。
+        只查这段，不发送全文
       </p>
       <div v-if="segments.length > 1" class="mt-2 flex flex-wrap gap-1.5">
         <button
@@ -290,7 +290,6 @@ function matchKey(m: WenshuMaterialMatch): string {
         </div>
       </div>
       <p v-if="!result.matches.length" class="mt-3 text-sm text-ink-faint">没找到相关素材，换个片段或去素材库看看。</p>
-      <p v-else class="mt-2 text-xs leading-6 text-ink-faint">参考分只用于排序。</p>
     </template>
   </section>
 </template>

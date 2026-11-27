@@ -91,10 +91,10 @@ const dirty = computed(() =>
 const warnText = computed(() => {
   if (loadError.value) return ''
   if (!known.value) {
-    return '这条练习的正文格式没法识别，暂时不能改，避免写坏数据。可以删掉它，或回出处页面重新保存一份。'
+    return '格式无法识别，暂不能编辑'
   }
   if (purpose.value === 'outline') {
-    return '这里修改正文；导图结构需进入提纲步骤调整。'
+    return '导图结构去提纲步骤改'
   }
   return ''
 })
@@ -108,7 +108,7 @@ function buildSourceInfo(): SourceInfo {
     return {
       ...base,
       label: note || '还没写出处说明',
-      detail: '这条是「我的语段」本体，出处说明只是文字备注，没有可跳的原文链接。想在语段页查看或管理这条本体，点右边按钮。',
+      detail: '源备注，去语段页管理',
       href: passageId.value ? passageJumpHref(passageId.value) : null,
       actionLabel: '去语段页打开',
     }
