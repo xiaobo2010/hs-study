@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "dataset_revision": "20261123",
+  "record_count": 869,
+  "formats": {
+    "single_choice": 346,
+    "multiple_choice": 35,
+    "fill_blank": 254,
+    "solution": 234
+  },
+  "needs_review": 190,
+  "scoring_unknown": 869,
+  "difficulty_unmapped": 869,
+  "unknown_answer": 9,
+  "duplicate_refs": 1,
+  "source": {
+    "repo": "https://github.com/DxAThing/Gaokao-Math-Problems-Compilation",
+    "commit": "eb6a0f156948155093f0cc2e5344e03bbb764856",
+    "release": "20261123",
+    "release_url": "https://github.com/DxAThing/Gaokao-Math-Problems-Compilation/releases/tag/20261123",
+    "upstream": "https://github.com/deekur/gaokaomath",
+    "license": "CC BY-SA 4.0",
+    "upstream_license": "CC BY 4.0"
+  },
+  "files": {
+    "questions_20261123.jsonl": {
+      "sha256": "400e1ddf46e7b661e81236e6e5e79c11dc9eb63d8ab790fd7d214783c23844c9",
+      "bytes": 3940884
+    }
+  },
+  "notes": [
+    "Synthetic test fixtures are not included in this data file.",
+    "Scores and difficulty are null because the source LaTeX has no per-question evidence.",
+    "The 2023 national-b-sci q05 duplicate option text is preserved as pending with a warning.",
+    "The duplicate source key gaokao-math:2022:national-a-sci:q17 is preserved with source.duplicate_of.",
+    "final_answer_mention is evidence only; answer remains null when no standard answer block exists.",
+    "2024 new-1 q07/q11/q12/q17 figures are ready from 600dpi golden PNGs; other figure statuses are unchanged.",
+    "needs_review is recomputed from remaining real warnings; five ready golden figures do not mean all 869 questions are ready.",
+    "questions_20261123.jsonl is audit-only; it is not a release or production import input.",
+    "release/questions_20261123_release.jsonl is the only release/authorized-apply dataset; its five PDF-derived figures are pending and the images are not packaged."
+  ],
+  "figures": {
+    "definition": "Figure counts are recursive per JSONL record and include every reference in stem.figures, stem.options[].figure, explanation.figures and nested subquestion figures. Revision 20261123: 128 stem + 28 option + 77 explanation = 233 references; the 28 option figures are aliases of existing stem figure paths.",
+    "counting_unit": "figure_references",
+    "ready": 5,
+    "pending": 224,
+    "missing": 4,
+    "unique_path_counts": {
+      "ready": 5,
+      "pending": 196,
+      "missing": 4
+    },
+    "golden_sample": "2024 new-1 q07/q11/q12/q17",
+    "evidence": "golden-figures.json"
+  }
+}

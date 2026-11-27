@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ArrowUpRight, BookOpen, FileText, Library, MessageCircle, Send } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, FileText, Library, LogIn, MessageCircle, Send } from 'lucide-vue-next'
 import {
   fetchWritingTask,
   fetchWritingWorks,
@@ -17,7 +17,7 @@ import SpeakButton from '@/components/audio/SpeakButton.vue'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import { browserTtsSupported, micSupported } from '@/lib/voice'
 import { useMock } from '@/lib/mode'
-import { ApiError } from '@/api/client'
+import { ApiError, isSessionExpired, loginAgain } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useCoachStore } from '@/stores/coach'
 import WritingEditor from './WritingEditor.vue'
@@ -59,6 +59,7 @@ function newWorkspace() {
     customVersion: 0,
     loading: false,
     loadError: '',
+    needLogin: false,
     inputs: [] as string[],
     feedback: null as WritingFrameworkFeedback | null,
     reviewedPlans: null as string[] | null,
@@ -80,6 +81,7 @@ const exercise = computed(() => exercises[mode.value])
 const works = ref<WritingWorkData[]>([])
 const worksLoading = ref(false)
 const worksError = ref('')
+const worksNeedLogin = ref(false)
 let worksRequest = 0
 let active = true
 
@@ -143,11 +145,15 @@ async function loadWorks() {
   const request = ++worksRequest
   worksLoading.value = true
   worksError.value = ''
+  worksNeedLogin.value = false
   try {
     const result = await fetchWritingWorks()
     if (active && request === worksRequest) works.value = result
   } catch (err) {
-    if (active && request === worksRequest) worksError.value = errMessage(err)
+    if (active && request === worksRequest) {
+      worksNeedLogin.value = isSessionExpired(err)
+      worksError.value = errMessage(err)
+    }
   } finally {
     if (request === worksRequest) worksLoading.value = false
   }
@@ -158,13 +164,17 @@ async function loadTask(kind: WritingMode) {
   if (state.loading || state.task) return
   state.loading = true
   state.loadError = ''
+  state.needLogin = false
   try {
     const task = await fetchWritingTask(kind)
     if (!active || state.custom) return
     state.inputs = task.framework.map(() => '')
     state.task = task
   } catch (err) {
-    if (active) state.loadError = errMessage(err)
+    if (active) {
+      state.needLogin = isSessionExpired(err)
+      state.loadError = errMessage(err)
+    }
   } finally {
     state.loading = false
   }
@@ -251,6 +261,7 @@ function toggleCustom() {
     }
     state.inputs = state.task.framework.map(() => '')
     state.loadError = ''
+    state.needLogin = false
   }
   state.custom = !state.custom
   state.customVersion++
@@ -310,6 +321,9 @@ function askCoach() {
       <div v-else-if="worksError" class="card space-y-3 p-8 text-center text-sm text-danger">
         <p role="alert">{{ worksError }}</p>
         <button type="button" class="btn-ghost" @click="loadWorks">重新载入</button>
+        <button v-if="worksNeedLogin" type="button" class="btn-ghost" @click="loginAgain">
+          <LogIn class="h-4 w-4" aria-hidden="true" />重新登录
+        </button>
       </div>
       <p v-else-if="works.length === 0" class="card p-8 text-center text-sm text-ink-faint">
         还没有英语习作记录，提交第一篇习作后会在这里留档。
@@ -333,6 +347,9 @@ function askCoach() {
     <div v-else-if="workspace.loadError" class="card space-y-3 p-8 text-center text-sm text-danger">
       <p role="alert">{{ workspace.loadError }}</p>
       <button type="button" class="btn-ghost" @click="loadTask(mode)">重新载入</button>
+      <button v-if="workspace.needLogin" type="button" class="btn-ghost" @click="loginAgain">
+        <LogIn class="h-4 w-4" aria-hidden="true" />重新登录
+      </button>
       <button type="button" class="btn-ghost" @click="toggleCustom">录入自己的题目</button>
     </div>
 

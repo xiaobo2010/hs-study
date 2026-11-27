@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, ListChecks, PenLine, Sparkles, SpellCheck, TextCursorInput } from 'lucide-vue-next'
+import { BookOpen, ListChecks, LogIn, PenLine, Sparkles, SpellCheck, TextCursorInput } from 'lucide-vue-next'
 import type { ChoiceQuestion, GrammarBlank, GrammarClozeBlank, PracticeSet } from '@/mock/types'
 import {
   fetchPracticeSet,
@@ -15,7 +15,7 @@ import OcrInput from '@/components/OcrInput.vue'
 import { useCoachStore } from '@/stores/coach'
 import { questionCoachDraft } from '@/views/questionCoachDraft'
 import { useMock } from '@/lib/mode'
-import { ApiError } from '@/api/client'
+import { ApiError, isSessionExpired, loginAgain } from '@/api/client'
 
 const tabs = [
   { key: 'vocab', title: '词汇单选', icon: ListChecks },
@@ -33,6 +33,7 @@ const active = computed<TabKey>(() => tabs.find((tab) => tab.key === route.query
 const inWorkspace = computed(() => tabs.some((tab) => tab.key === route.query.exercise))
 const questionIndex = ref(0)
 const loadError = ref('')
+const needLogin = ref(false)
 let alive = true
 let setSequence = 0
 onBeforeUnmount(() => { alive = false; setSequence++ })
@@ -79,13 +80,17 @@ async function loadSet() {
   const sequence = ++setSequence
   loading.value = true
   loadError.value = ''
+  needLogin.value = false
   try {
     const fresh = await fetchPracticeSet()
     if (!alive || sequence !== setSequence) return
     set.value = fresh
     clozePick.value = new Array(fresh.cloze.questions.length).fill(-1)
   } catch (error) {
-    if (alive && sequence === setSequence) loadError.value = error instanceof ApiError ? error.message : '练习加载失败，请重试'
+    if (alive && sequence === setSequence) {
+      needLogin.value = isSessionExpired(error)
+      loadError.value = error instanceof ApiError ? error.message : '练习加载失败，请重试'
+    }
   } finally {
     if (alive && sequence === setSequence) loading.value = false
   }
@@ -463,7 +468,7 @@ async function reloadGenerated(type: PracticeGenerateType, origin: string) {
     <p v-if="genError" class="text-sm leading-6 text-danger" role="alert">{{ genError }}</p>
 
     <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint" role="status">正在加载题目…</div>
-    <div v-else-if="loadError" class="card p-6" role="alert"><p class="text-sm text-danger">{{ loadError }}</p><button class="btn-ghost mt-3" @click="loadSet">重新加载</button></div>
+    <div v-else-if="loadError" class="card p-6" role="alert"><p class="text-sm text-danger">{{ loadError }}</p><button class="btn-ghost mt-3" @click="loadSet">重新加载</button><button v-if="needLogin" class="btn-ghost mt-2" type="button" @click="loginAgain"><LogIn class="h-4 w-4" aria-hidden="true" />重新登录</button></div>
     <p v-else-if="!questionCount" class="card p-6 text-sm text-ink-soft" role="status">{{ canGenerate ? '暂无可用练习，可在上方生成一组。' : '这个题型暂时还没有练习。' }}</p>
 
     <div v-else-if="set && active === 'vocab'" class="space-y-4">

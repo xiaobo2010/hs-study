@@ -1,0 +1,1051 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "FillBlankAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "raw_latex": {
+          "anyOf": [
+            {
+              "maxLength": 40000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Latex"
+        },
+        "final_answer_mention": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final Answer Mention"
+        },
+        "kind": {
+          "const": "fill",
+          "title": "Kind",
+          "type": "string"
+        },
+        "blanks": {
+          "anyOf": [
+            {
+              "items": {
+                "items": {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blanks"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "FillBlankAnswer",
+      "type": "object"
+    },
+    "MultipleChoiceAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "raw_latex": {
+          "anyOf": [
+            {
+              "maxLength": 40000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Latex"
+        },
+        "final_answer_mention": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final Answer Mention"
+        },
+        "kind": {
+          "const": "multiple",
+          "title": "Kind",
+          "type": "string"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "items": {
+                "pattern": "^[A-D]$",
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "MultipleChoiceAnswer",
+      "type": "object"
+    },
+    "QuestionAppearance": {
+      "additionalProperties": false,
+      "properties": {
+        "year": {
+          "maximum": 2030,
+          "minimum": 2022,
+          "title": "Year",
+          "type": "integer"
+        },
+        "paper": {
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "title": "Paper",
+          "type": "string"
+        },
+        "number": {
+          "maximum": 99,
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "paper_name": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paper Name"
+        }
+      },
+      "required": [
+        "year",
+        "paper",
+        "number"
+      ],
+      "title": "QuestionAppearance",
+      "type": "object"
+    },
+    "QuestionExplanation": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 40000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "solution_latex": {
+          "anyOf": [
+            {
+              "maxLength": 40000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Solution Latex"
+        },
+        "raw_solution_latex": {
+          "anyOf": [
+            {
+              "maxLength": 40000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Solution Latex"
+        },
+        "final_answer_mention": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final Answer Mention"
+        },
+        "figures": {
+          "items": {
+            "$ref": "#/$defs/QuestionFigure"
+          },
+          "maxItems": 20,
+          "title": "Figures",
+          "type": "array"
+        }
+      },
+      "title": "QuestionExplanation",
+      "type": "object"
+    },
+    "QuestionFigure": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "pattern": "^/math/figures/[A-Za-z0-9][A-Za-z0-9/_.-]*\\.(?:svg|png|jpg|jpeg)$",
+          "title": "Path",
+          "type": "string"
+        },
+        "alt": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Alt"
+        },
+        "status": {
+          "default": "pending",
+          "enum": [
+            "ready",
+            "pending",
+            "missing"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "source_ref": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Ref"
+        },
+        "kind": {
+          "default": "unknown",
+          "enum": [
+            "tikz",
+            "bitmap",
+            "composite",
+            "unknown"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sha256"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "QuestionFigure",
+      "type": "object"
+    },
+    "QuestionOption": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "pattern": "^[A-D]$",
+          "title": "Key",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 40000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "raw_text": {
+          "anyOf": [
+            {
+              "maxLength": 40000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Text"
+        },
+        "figure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuestionFigure"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "QuestionOption",
+      "type": "object"
+    },
+    "QuestionSource": {
+      "additionalProperties": false,
+      "properties": {
+        "year": {
+          "maximum": 2030,
+          "minimum": 2022,
+          "title": "Year",
+          "type": "integer"
+        },
+        "paper": {
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+          "title": "Paper",
+          "type": "string"
+        },
+        "number": {
+          "maximum": 99,
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "section": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z_]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section"
+        },
+        "revision": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+          "title": "Revision",
+          "type": "string"
+        },
+        "repo_commit": {
+          "pattern": "^[0-9a-f]{40}$",
+          "title": "Repo Commit",
+          "type": "string"
+        },
+        "license": {
+          "enum": [
+            "CC BY-SA 4.0",
+            "CC BY 4.0"
+          ],
+          "title": "License",
+          "type": "string"
+        },
+        "content_hash": {
+          "anyOf": [
+            {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Hash"
+        },
+        "source_content_hash": {
+          "anyOf": [
+            {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Content Hash"
+        },
+        "paper_name": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paper Name"
+        },
+        "section_label": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Section Label"
+        },
+        "elective": {
+          "default": false,
+          "title": "Elective",
+          "type": "boolean"
+        },
+        "repo": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repo"
+        },
+        "upstream": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upstream"
+        },
+        "upstream_license": {
+          "anyOf": [
+            {
+              "const": "CC BY 4.0",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Upstream License"
+        },
+        "file": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File"
+        },
+        "file_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File Sha256"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        },
+        "scope_note": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope Note"
+        },
+        "duplicate_of": {
+          "anyOf": [
+            {
+              "maxLength": 255,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duplicate Of"
+        },
+        "appearances": {
+          "items": {
+            "$ref": "#/$defs/QuestionAppearance"
+          },
+          "maxItems": 20,
+          "title": "Appearances",
+          "type": "array"
+        }
+      },
+      "required": [
+        "year",
+        "paper",
+        "number",
+        "revision",
+        "repo_commit",
+        "license"
+      ],
+      "title": "QuestionSource",
+      "type": "object"
+    },
+    "QuestionStem": {
+      "additionalProperties": false,
+      "properties": {
+        "question_format": {
+          "enum": [
+            "single_choice",
+            "multiple_choice",
+            "fill_blank",
+            "solution"
+          ],
+          "title": "Question Format",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 40000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "raw_text": {
+          "anyOf": [
+            {
+              "maxLength": 40000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Text"
+        },
+        "answer_mention": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Answer Mention"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/QuestionOption"
+          },
+          "maxItems": 4,
+          "title": "Options",
+          "type": "array"
+        },
+        "blank_count": {
+          "default": 0,
+          "maximum": 10,
+          "minimum": 0,
+          "title": "Blank Count",
+          "type": "integer"
+        },
+        "subquestion_count": {
+          "default": 0,
+          "maximum": 20,
+          "minimum": 0,
+          "title": "Subquestion Count",
+          "type": "integer"
+        },
+        "figures": {
+          "items": {
+            "$ref": "#/$defs/QuestionFigure"
+          },
+          "maxItems": 20,
+          "title": "Figures",
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/QuestionSource"
+        },
+        "scoring": {
+          "$ref": "#/$defs/ScoringRule"
+        },
+        "difficulty_status": {
+          "default": "provided",
+          "enum": [
+            "provided",
+            "unmapped"
+          ],
+          "title": "Difficulty Status",
+          "type": "string"
+        },
+        "needs_review": {
+          "title": "Needs Review",
+          "type": "boolean"
+        },
+        "warnings": {
+          "items": {
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 50,
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "question_format",
+        "title",
+        "text",
+        "source",
+        "scoring",
+        "needs_review"
+      ],
+      "title": "QuestionStem",
+      "type": "object"
+    },
+    "ScoringRule": {
+      "additionalProperties": false,
+      "properties": {
+        "max_score": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Score"
+        },
+        "rule_known": {
+          "default": true,
+          "title": "Rule Known",
+          "type": "boolean"
+        },
+        "strategy": {
+          "enum": [
+            "all_or_nothing",
+            "partial_credit",
+            "per_blank",
+            "rubric",
+            "manual"
+          ],
+          "title": "Strategy",
+          "type": "string"
+        },
+        "partial_rule": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Partial Rule"
+        }
+      },
+      "required": [
+        "strategy"
+      ],
+      "title": "ScoringRule",
+      "type": "object"
+    },
+    "SingleChoiceAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "raw_latex": {
+          "anyOf": [
+            {
+              "maxLength": 40000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Latex"
+        },
+        "final_answer_mention": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final Answer Mention"
+        },
+        "kind": {
+          "const": "single",
+          "title": "Kind",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "pattern": "^[A-D]$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "SingleChoiceAnswer",
+      "type": "object"
+    },
+    "SolutionAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "raw_latex": {
+          "anyOf": [
+            {
+              "maxLength": 40000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Latex"
+        },
+        "final_answer_mention": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final Answer Mention"
+        },
+        "kind": {
+          "const": "solution",
+          "title": "Kind",
+          "type": "string"
+        },
+        "final": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Final"
+        },
+        "subanswers": {
+          "items": {
+            "$ref": "#/$defs/SubAnswer"
+          },
+          "maxItems": 10,
+          "title": "Subanswers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "SolutionAnswer",
+      "type": "object"
+    },
+    "SubAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 16,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 40000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "text"
+      ],
+      "title": "SubAnswer",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One cleaned gaokao math question ready for controlled import.",
+  "properties": {
+    "source_key": {
+      "maxLength": 255,
+      "minLength": 1,
+      "pattern": "^gaokao-math:(?P<year>20\\d{2}):(?P<paper>[a-z0-9]+(?:-[a-z0-9]+)*):q(?P<number>\\d{2})(?P<suffix>[ab])?$",
+      "title": "Source Key",
+      "type": "string"
+    },
+    "subject": {
+      "const": "math",
+      "default": "math",
+      "title": "Subject",
+      "type": "string"
+    },
+    "kind": {
+      "const": "exercise",
+      "default": "exercise",
+      "title": "Kind",
+      "type": "string"
+    },
+    "source_type": {
+      "const": "bank",
+      "default": "bank",
+      "title": "Source Type",
+      "type": "string"
+    },
+    "created_by": {
+      "default": null,
+      "title": "Created By",
+      "type": "null"
+    },
+    "difficulty": {
+      "anyOf": [
+        {
+          "maximum": 3,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Difficulty"
+    },
+    "verification_status": {
+      "default": "pending",
+      "enum": [
+        "pending",
+        "verified"
+      ],
+      "title": "Verification Status",
+      "type": "string"
+    },
+    "verification_approved": {
+      "default": false,
+      "title": "Verification Approved",
+      "type": "boolean"
+    },
+    "stem": {
+      "$ref": "#/$defs/QuestionStem"
+    },
+    "answer": {
+      "anyOf": [
+        {
+          "discriminator": {
+            "mapping": {
+              "fill": "#/$defs/FillBlankAnswer",
+              "multiple": "#/$defs/MultipleChoiceAnswer",
+              "single": "#/$defs/SingleChoiceAnswer",
+              "solution": "#/$defs/SolutionAnswer"
+            },
+            "propertyName": "kind"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/SingleChoiceAnswer"
+            },
+            {
+              "$ref": "#/$defs/MultipleChoiceAnswer"
+            },
+            {
+              "$ref": "#/$defs/FillBlankAnswer"
+            },
+            {
+              "$ref": "#/$defs/SolutionAnswer"
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Answer"
+    },
+    "explanation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/QuestionExplanation"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "knowledge_point_ids": {
+      "items": {
+        "exclusiveMinimum": 0,
+        "maximum": 2147483647,
+        "type": "integer"
+      },
+      "maxItems": 20,
+      "title": "Knowledge Point Ids",
+      "type": "array"
+    }
+  },
+  "required": [
+    "source_key",
+    "stem"
+  ],
+  "title": "GaokaoQuestionRecord",
+  "type": "object"
+}

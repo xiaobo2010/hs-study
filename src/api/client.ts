@@ -20,25 +20,122 @@ interface ApiErrorBody {
   error?: { code?: unknown; message?: unknown; request_id?: unknown }
 }
 
+export const UNAUTHORIZED_MESSAGE = '登录状态已失效，请重新登录后再试'
+export const FORBIDDEN_MESSAGE = '当前账号无权访问该内容'
+export const NETWORK_MESSAGE = '网络连接失败，请检查网络后重试'
+export const GATEWAY_MESSAGE = '服务暂时不可用，请稍后重试'
+export const INVALID_RESPONSE_MESSAGE = '服务返回了非预期内容，请重新登录或稍后重试'
+
 export function notWiredError(feature: string): ApiError {
   return new ApiError('not_wired', `${feature}尚未接入真实后端`, 0)
 }
 
-export async function parseApiError(response: Response): Promise<ApiError> {
+function responseContentType(response: Response): string {
+  return (response.headers.get('content-type') ?? '').toLowerCase()
+}
+
+export function isJsonResponse(response: Response): boolean {
+  const type = responseContentType(response)
+  return type.includes('application/json') || type.includes('+json')
+}
+
+export function isAbortError(error: unknown): boolean {
+  return typeof DOMException !== 'undefined' && error instanceof DOMException && error.name === 'AbortError'
+}
+
+export function isAuthError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.status === 401 ||
+      error.status === 403 ||
+      error.code === 'auth_redirect' ||
+      error.code === 'unauthorized' ||
+      error.code === 'forbidden')
+  )
+}
+
+/** Only a missing/expired session deserves the "重新登录" action. */
+export function isSessionExpired(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.status === 401 || error.code === 'auth_redirect' || error.code === 'unauthorized')
+  )
+}
+
+export function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false
+}
+
+/** Full-page navigation lets the ingress redirect an expired session to SSO. */
+export function loginAgain(): void {
+  if (typeof window === 'undefined') return
+  const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`
+  window.location.assign(returnTo)
+}
+
+export function cacheFallbackReason(error: unknown): 'offline' | null {
+  if (isAbortError(error)) return null
+  if (!(error instanceof ApiError)) return null
+  // Never serve cached private data past an auth failure or an unexpected
+  // HTML shell that may be the SSO login page. Only a confirmed offline
+  // browser may reuse its own local copy.
+  if (isAuthError(error) || error.code === 'invalid_response' || error.code === 'network_error') {
+    return error.code === 'network_error' && isOffline() ? 'offline' : null
+  }
+  return null
+}
+
+export async function parseApiError(response: Response, rawText?: string): Promise<ApiError> {
+  // fetch(..., { redirect: 'manual' }) surfaces a cross-origin SSO redirect as
+  // an opaque response: status 0, type "opaqueredirect", no readable headers.
+  if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+    return new ApiError('auth_redirect', UNAUTHORIZED_MESSAGE, 401)
+  }
+  let text = rawText
+  if (text === undefined) {
+    try {
+      text = await response.text()
+    } catch {
+      text = undefined
+    }
+  }
+  let parsed: ApiErrorBody | null = null
+  try {
+    parsed = text && text.trim() !== '' ? (JSON.parse(text) as ApiErrorBody) : null
+  } catch {
+    parsed = null
+  }
+  const err = parsed?.error
   let code = `http_${response.status}`
   let message = `请求失败（HTTP ${response.status}）`
   let requestId: string | undefined
-  try {
-    const body = (await response.json()) as ApiErrorBody | null
-    const err = body?.error
-    if (err && typeof err === 'object') {
-      if (typeof err.code === 'string' && err.code !== '') code = err.code
-      if (typeof err.message === 'string' && err.message !== '') message = err.message
-      if (typeof err.request_id === 'string' && err.request_id !== '') requestId = err.request_id
-    }
-  } catch {
+  if (err && typeof err === 'object') {
+    if (typeof err.code === 'string' && err.code !== '') code = err.code
+    if (typeof err.message === 'string' && err.message !== '') message = err.message
+    if (typeof err.request_id === 'string' && err.request_id !== '') requestId = err.request_id
   }
-  return new ApiError(code, message, response.status, requestId)
+
+  // 认证被代理层拦截时常见的是 302 到 SSO 或 HTML 登录页，而不是后端 JSON。
+  // 这里统一给出明确的登录失效提示，避免把浏览器原生 "Failed to fetch" 直接展示给用户。
+  if (response.status === 401) {
+    return new ApiError(code === 'http_401' ? 'unauthorized' : code, UNAUTHORIZED_MESSAGE, 401, requestId)
+  }
+  if (response.status === 403) {
+    return new ApiError(code === 'http_403' ? 'forbidden' : code, FORBIDDEN_MESSAGE, 403, requestId)
+  }
+  if (!response.ok) {
+    if (response.status === 0) {
+      return new ApiError('network_error', NETWORK_MESSAGE, 0, requestId)
+    }
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      return new ApiError('gateway_unavailable', GATEWAY_MESSAGE, response.status, requestId)
+    }
+    return new ApiError(code, message, response.status, requestId)
+  }
+  if (response.redirected) {
+    return new ApiError('auth_redirect', UNAUTHORIZED_MESSAGE, 401)
+  }
+  return new ApiError('invalid_response', INVALID_RESPONSE_MESSAGE, 502)
 }
 
 import { readLocalCache, writeLocalCache } from '../lib/local-cache'
@@ -47,21 +144,29 @@ export interface LocalCachePolicy {
   ttlMs: number
   fallbackToCache?: boolean
   key?: string
+  /** Called only when a confirmed-offline browser reuses its local copy. */
+  onCacheFallback?: (info: { storedAt: number; reason: 'offline' }) => void
 }
 
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { credentials: 'include', ...init })
+  let response: Response
+  try {
+    response = await fetch(path, { credentials: 'include', redirect: 'manual', ...init })
+  } catch (error) {
+    if (isAbortError(error)) throw error
+    // fetch 抛 TypeError 通常来自断网、CORS 或跨域 SSO 跳转；统一给出可读提示。
+    throw new ApiError('network_error', NETWORK_MESSAGE, 0)
+  }
   if (!response.ok) throw await parseApiError(response)
   if (response.status === 204) return undefined as T
   const text = await response.text()
   if (text.trim() === '') return undefined as T
-  return JSON.parse(text) as T
-}
-
-function canFallback(error: unknown): boolean {
-  if (error instanceof DOMException && error.name === 'AbortError') return false
-  if (error instanceof ApiError) return error.status >= 500
-  return true
+  if (!isJsonResponse(response)) throw await parseApiError(response, text)
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    throw new ApiError('invalid_response', INVALID_RESPONSE_MESSAGE, 502)
+  }
 }
 
 export async function requestJsonCached<T>(
@@ -79,7 +184,11 @@ export async function requestJsonCached<T>(
     if (cacheable) await writeLocalCache(cacheKey, value)
     return value
   } catch (error) {
-    if (cacheable && policy.fallbackToCache && entry && canFallback(error)) return entry.value
+    const reason = cacheFallbackReason(error)
+    if (cacheable && policy.fallbackToCache && entry && reason !== null) {
+      policy.onCacheFallback?.({ storedAt: entry.storedAt, reason })
+      return entry.value
+    }
     throw error
   }
 }

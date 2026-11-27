@@ -1,0 +1,395 @@
+import type {
+  WenshuDiagnoseResult,
+  WenshuFrame,
+  WenshuLexiconItem,
+  WenshuLiteResult,
+  WenshuSkeletonResult,
+} from './wenshuTypes'
+
+export const AI_PROMPT_LIMIT = 2000
+export const REFERENCE_MAX = 1200
+
+const REFERENCE_WARNING = '机器参考数据（规则引擎自动生成，可能误报；不是评分，也不是结论。请自行核对，与原文冲突时以原文为准。）'
+
+function clean(text: string): string {
+  return String(text || '').replace(/\r/g, '').replace(/[ \t]+/g, ' ').trim()
+}
+
+function clip(text: string, max: number): string {
+  const t = clean(text)
+  return t.length <= max ? t : `${t.slice(0, Math.max(0, max - 1))}…`
+}
+
+export function sliceAtBoundary(text: string, max: number): string {
+  if (max <= 0) return ''
+  if (text.length <= max) return text
+  const window = text.slice(0, max)
+  const marks = ['\n', '。', '！', '？', '；', '，']
+  let cut = -1
+  for (const mark of marks) {
+    const at = window.lastIndexOf(mark)
+    if (at > cut) cut = at
+  }
+  if (cut < Math.floor(max * 0.5)) return window
+  return window.slice(0, cut + 1)
+}
+
+interface CapResult {
+  text: string
+  omitted: number
+  truncated: boolean
+}
+
+function capWithNote(lines: string[], max: number, label: string): CapResult {
+  const full = lines.join('\n')
+  if (full.length <= max) return { text: full, omitted: 0, truncated: false }
+  const kept: string[] = []
+  let used = 0
+  for (const line of lines) {
+    const next = used === 0 ? line.length : used + 1 + line.length
+    if (next > max - 60) break
+    kept.push(line)
+    used = next
+  }
+  const omitted = lines.length - kept.length
+  const note = `（${label}超过 ${max} 字，已省略 ${omitted} 项；原文未删。）`
+  return { text: `${kept.join('\n')}\n${note}`, omitted, truncated: true }
+}
+
+export interface RewriteReferenceInput {
+  report: WenshuDiagnoseResult | null
+  lite: WenshuLiteResult | null
+  skel: WenshuSkeletonResult | null
+  frames?: WenshuFrame[]
+  maxChars?: number
+}
+
+export function buildRewriteReference(input: RewriteReferenceInput): string {
+  const max = input.maxChars ?? REFERENCE_MAX
+  const lines = [REFERENCE_WARNING]
+  const report = input.report
+  const lite = input.lite
+  const skel = input.skel
+
+  if (report) {
+    lines.push(`- 统计：${report.words} 字 / ${report.sents} 句 / 均长 ${report.avgLen} 字 / 起伏 ${report.sd}。规则判断：${report.rhythm}。`)
+    if (report.issues.length) {
+      lines.push('- 规则命中（只列事实，不代表教授建议）：')
+      for (const issue of report.issues) {
+        lines.push(`  · [${issue.lv === 'h' ? '重' : issue.lv === 'm' ? '中' : '轻'}] ${clip(issue.title, 24)}｜${clip(issue.detail, 64)}`)
+      }
+    } else {
+      lines.push('- 规则命中：形式上未挑出问题（规则未命中不等于论证合格）。')
+    }
+    if (report.patterns.length) lines.push(`- 规则匹配的句式编号：${report.patterns.join('、')}。`)
+    if (report.theme.length) lines.push(`- 规则粗判的话题词：${report.theme.map((t) => t.key).join('、')}（可能误判）。`)
+  }
+
+  if (lite) {
+    lines.push(`- 机器整理稿（规则只拆长句、删口语/套话，句子可能被改坏，不代表定稿）：${clip(lite.text, 420)}`)
+    if (lite.notes.length) lines.push(`- 规则自述的改动：${clip(lite.notes.join('；'), 180)}`)
+    if (lite.gaps.length) lines.push(`- 规则认为缺的功能句：${lite.gaps.join('、')}（可能误报）。`)
+  }
+
+  if (skel) {
+    const filled = skel.rows.filter((r) => r.filled).map((r) => r.slot)
+    const empty = skel.rows.filter((r) => !r.filled).map((r) => r.slot)
+    lines.push(`- 规则六槽归位：已填 ${filled.join('、') || '无'}；空缺 ${empty.join('、') || '无'}（自动归类，可能错位）。`)
+    if (skel.rest.length) lines.push(`- 规则无法归位的句子：${clip(skel.rest.join('｜'), 160)}`)
+  }
+
+  const frames = (input.frames ?? []).slice(0, 3)
+  if (frames.length) {
+    lines.push(`- 素材库里的句式（只作表达参考，不是诊断结论）：${frames.map((f) => `${f.cat}·${f.name}`).join('；')}`)
+  }
+
+  return capWithNote(lines, max, '规则参考').text
+}
+
+export interface LangUpReferenceInput {
+  plain: string
+  words: string[]
+  draft: string
+  lexicon: WenshuLexiconItem[]
+  minWords?: number
+  maxWords?: number
+  maxChars?: number
+}
+
+export function buildLangUpReference(input: LangUpReferenceInput): string {
+  const max = input.maxChars ?? REFERENCE_MAX
+  const draft = clean(input.draft)
+  const minWords = input.minWords ?? 120
+  const maxWords = input.maxWords ?? 240
+  const lines = [REFERENCE_WARNING]
+  lines.push(`- 本轮原句：${clip(input.plain, 100)}`)
+  lines.push(`- 用户稿：${draft.length} 字（本轮建议 ${minWords}—${maxWords} 字；字数只作参考）。`)
+  lines.push(`- 本轮目标词：${input.words.join('、') || '未给'}。`)
+
+  const used = input.words.filter((w) => draft.includes(w))
+  lines.push(`- 规则检测到已使用：${used.join('、') || '未检出'}（同义改写可能漏检）。`)
+
+  if (input.lexicon.length) {
+    lines.push('- 词库静态释义（可能不适用于本句语境）：')
+    for (const item of input.lexicon.slice(0, 6)) {
+      lines.push(`  · ${item.w}：${clip(item.gloss, 48)}｜别写：${clip(item.bad, 36)}｜写成：${clip(item.good, 36)}`)
+    }
+  }
+  return capWithNote(lines, max, '词库参考').text
+}
+
+export type ReviewMode = 'rewrite' | 'langup'
+
+export interface ExtractedRevision {
+  full: string
+  draft: string
+  confidence: 'marker' | 'fence' | 'none'
+}
+
+export function stableReviewKey(target: string, body: string): string {
+  const input = `${target}\u0000${body.trim()}`
+  let hash = 2166136261
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+export interface ReviewPrefillCheck {
+  loaded: boolean | undefined
+  title: string
+  source?: string
+  expectedTitle: string
+  expectedSource?: string
+  contextKey: string
+  prefilledKey: string
+  draft: string
+}
+
+export function shouldPrefillReviewDraft(check: ReviewPrefillCheck): boolean {
+  if (check.loaded === false) return false
+  if (check.title !== check.expectedTitle) return false
+  if ((check.source ?? '') !== (check.expectedSource ?? '')) return false
+  if (check.prefilledKey === check.contextKey) return false
+  return check.draft.trim() === ''
+}
+
+const REWRITE_MARKERS = ['修改稿', '修改后', '改后稿', '改写稿', '成品']
+const LANGUP_MARKERS = ['升格稿', '升格示范', '示范稿', '示范']
+
+function markerPattern(markers: string[]): RegExp {
+  const body = markers.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+  return new RegExp(`(?:【\\s*(?:${body})\\s*】|(?:${body})\\s*[:：])`)
+}
+
+function reasonPattern(): RegExp {
+  return /(?:【\s*(?:改动理由|修改理由|理由|说明)\s*】|(?:^|\n)\s*(?:改动理由|修改理由|理由|说明)\s*[:：])/
+}
+
+export function buildReviewInstruction(mode: ReviewMode): string {
+  const common = [
+    '这是一次明确的评审与修改请求，请直接交付，不要分步引导，也不要把问题抛回给我。',
+    '请严格按下面的格式输出，方便我暂存修改稿：',
+    '【评价】',
+    '用 3—5 条指出具体得失，每条给出理由，并说明你最不确定的一点。',
+  ]
+  if (mode === 'langup') {
+    return [
+      '你是高中议论文写作教练。',
+      ...common,
+      '【升格稿】',
+      '给一段 120—240 字的议论文升格示范。保留原句和我的基本判断，围绕观点、概念、因果、条件、边界展开，落到可检验的判断；不喊口号，不编造真实人物经历，不为用词牺牲论证。这一段只放可直接采用的连续正文。',
+      '【理由】',
+      '用一两句说明改动怎样增强了论证。',
+      '下面的「机器参考数据」来自本地词库与规则匹配，可能不适用于本句语境，只能当参考，可以推翻；不要为用词硬塞目标词。若消息里带截断说明，只评审你实际看到的片段。',
+    ].join('\n')
+  }
+  return [
+    '你是高中议论文写作教练。',
+    ...common,
+    '【修改稿】',
+    '给出一版完整修改稿，保留原意和原有材料，不编造事实、不替我更换中心论点；删口语套话、拆长句、补上缺失的分析，判断准确优先，不必刻意对举。这一段只放可直接采用的连续正文，不要放评价、编号说明或代码围栏。',
+    '【改动理由】',
+    '用不超过 3 条短句说明为什么这样改。',
+    '下面的「机器参考数据」由本地规则引擎自动生成，可能误报，只能当参考：与原文冲突时以你的判断为准，不要把它当成评分或权威结论。若消息里带截断说明，只评审你实际看到的片段，不要声称看过全文。',
+  ].join('\n')
+}
+
+function stripWrapping(text: string): string {
+  let t = text.trim()
+  t = t.replace(/^```[a-zA-Z]*\s*\n?/, '').replace(/\n?```$/, '').trim()
+  t = t.replace(/^[“"「『]+/, '').replace(/[”"」』]+$/, '').trim()
+  return t
+}
+
+export function extractRevision(full: string, mode: ReviewMode): ExtractedRevision {
+  const text = String(full || '').replace(/\r/g, '').trim()
+  if (!text) return { full: '', draft: '', confidence: 'none' }
+
+  const fences = [...text.matchAll(/```[a-zA-Z]*\s*\n([\s\S]*?)```/g)]
+  const fenceDraft = fences
+    .map((m) => stripWrapping(m[1] ?? ''))
+    .filter((t) => t.length >= 20)
+    .pop()
+  if (fenceDraft) return { full: text, draft: fenceDraft, confidence: 'fence' }
+
+  const markers = mode === 'langup' ? LANGUP_MARKERS : REWRITE_MARKERS
+  const markerRe = markerPattern(markers)
+  const matches = [...text.matchAll(new RegExp(markerRe.source, 'g'))]
+  const marker = matches[matches.length - 1]
+  if (!marker) return { full: text, draft: '', confidence: 'none' }
+
+  const rest = text.slice(marker.index! + marker[0].length)
+  const reasonAt = reasonPattern().exec(rest)
+  const end = reasonAt ? reasonAt.index : rest.length
+  let draft = stripWrapping(rest.slice(0, end))
+  draft = draft.replace(/^[-*·\d.、\s]+/, '').trim()
+  draft = stripWrapping(draft)
+  if (draft.length < 20) return { full: text, draft: '', confidence: 'none' }
+  return { full: text, draft, confidence: 'marker' }
+}
+
+export interface CoachPromptInput {
+  instruction: string
+  bodyLabel: string
+  body: string
+  reference?: string
+  referenceLabel?: string
+  limit?: number
+}
+
+export interface CoachPromptPlan {
+  prompt: string
+  limit: number
+  bodyTotal: number
+  bodySent: number
+  bodyTruncated: boolean
+  referenceTotal: number
+  referenceSent: number
+  referenceTruncated: boolean
+  needsConfirm: boolean
+}
+
+function bodyNote(total: number, sent: number, limit: number): string {
+  return `\n（原文共 ${total} 字，超过单条 ${limit} 字上限，本条只发送前 ${sent} 字；后 ${total - sent} 字未包含，请勿按全文评审。）`
+}
+
+function referenceNote(total: number, sent: number): string {
+  return `\n（机器参考共 ${total} 字，本条只发送前 ${sent} 字；后 ${total - sent} 字未发送，不是原文缺失。）`
+}
+
+export function planCoachPrompt(input: CoachPromptInput): CoachPromptPlan {
+  const limit = input.limit ?? AI_PROMPT_LIMIT
+  const instruction = clean(input.instruction)
+  const body = clean(input.body)
+  const bodyTotal = body.length
+  const reference = clean(input.reference ?? '')
+  const referenceTotal = reference.length
+  const bodyHeader = `【${input.bodyLabel}】\n`
+  const referenceLabel = input.referenceLabel ?? '机器参考数据'
+  const referenceHeader = `【${referenceLabel}】\n`
+
+  const build = (sentBody: string, sentRef: string): string => {
+    let prompt = `${instruction}\n\n${bodyHeader}${sentBody}`
+    if (referenceTotal > 0) {
+      prompt += `\n\n${referenceHeader}${sentRef}`
+      if (sentRef.length < referenceTotal) prompt += referenceNote(referenceTotal, sentRef.length)
+    }
+    if (sentBody.length < bodyTotal) prompt += bodyNote(bodyTotal, sentBody.length, limit)
+    return prompt
+  }
+
+  const full = build(body, reference)
+  if (full.length <= limit) {
+    return {
+      prompt: full,
+      limit,
+      bodyTotal,
+      bodySent: bodyTotal,
+      bodyTruncated: false,
+      referenceTotal,
+      referenceSent: referenceTotal,
+      referenceTruncated: false,
+      needsConfirm: false,
+    }
+  }
+
+  const fixedWithoutRef = `${instruction}\n\n${bodyHeader}${body}`.length
+  const refOverhead = referenceTotal > 0 ? 2 + referenceHeader.length + 90 : 0
+  const roomForReference = limit - fixedWithoutRef - refOverhead
+
+  if (referenceTotal > 0 && roomForReference >= 80) {
+    const sentRef = sliceAtBoundary(reference, roomForReference)
+    const prompt = build(body, sentRef)
+    if (prompt.length <= limit) {
+      return {
+        prompt,
+        limit,
+        bodyTotal,
+        bodySent: bodyTotal,
+        bodyTruncated: false,
+        referenceTotal,
+        referenceSent: sentRef.length,
+        referenceTruncated: true,
+        needsConfirm: false,
+      }
+    }
+  }
+
+  const reservedRef = referenceTotal > 0 ? Math.min(referenceTotal + 2 + referenceHeader.length + 90, 280) : 0
+  const bodyRoom = Math.max(
+    120,
+    limit - instruction.length - bodyHeader.length - bodyNote(bodyTotal, 0, limit).length - reservedRef - 4,
+  )
+  let sentBody = sliceAtBoundary(body, bodyRoom)
+  const remaining = Math.max(
+    0,
+    limit - `${instruction}\n\n${bodyHeader}${sentBody}`.length
+      - (referenceTotal > 0 ? 2 + referenceHeader.length : 0) - 100,
+  )
+  let sentRef = referenceTotal > 0 && remaining >= 60 ? sliceAtBoundary(reference, remaining) : ''
+  let prompt = build(sentBody, sentRef)
+
+  for (let i = 0; i < 6 && prompt.length > limit; i++) {
+    const excess = prompt.length - limit
+    if (sentRef.length > 0) {
+      sentRef = sliceAtBoundary(reference, Math.max(0, sentRef.length - excess - 4))
+    } else if (sentBody.length > 120) {
+      sentBody = sliceAtBoundary(body, Math.max(120, sentBody.length - excess - 4))
+    } else {
+      break
+    }
+    prompt = build(sentBody, sentRef)
+  }
+
+  return {
+    prompt,
+    limit,
+    bodyTotal,
+    bodySent: sentBody.length,
+    bodyTruncated: sentBody.length < bodyTotal,
+    referenceTotal,
+    referenceSent: sentRef.length,
+    referenceTruncated: referenceTotal > 0 && sentRef.length < referenceTotal,
+    needsConfirm: sentBody.length < bodyTotal,
+  }
+}
+
+export function composeReviewPrompt(
+  mode: ReviewMode,
+  question: string,
+  body: string,
+  reference: string,
+  limit = AI_PROMPT_LIMIT,
+): CoachPromptPlan {
+  const instruction = `${buildReviewInstruction(mode)}\n\n我的补充要求：${question.trim()}`
+  return planCoachPrompt({
+    instruction,
+    bodyLabel: mode === 'rewrite' ? '待评审片段' : '原句与我的稿',
+    body,
+    reference,
+    referenceLabel: '机器参考数据',
+    limit,
+  })
+}

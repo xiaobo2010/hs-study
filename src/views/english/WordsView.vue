@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { Check, CheckCircle2, Eye, EyeOff, RefreshCw, Sparkles, X } from 'lucide-vue-next'
+import { Check, CheckCircle2, Eye, EyeOff, LogIn, RefreshCw, Sparkles, X } from 'lucide-vue-next'
 import { Skeleton } from 'xiaobo-ui'
 import type { WordItem } from '@/mock/types'
 import { fetchWordSession, submitWordAttempt, type WordAttemptResult, type WordAttemptStage } from '@/api/english'
+import { isSessionExpired, loginAgain } from '@/api/client'
 import SpeakButton from '@/components/audio/SpeakButton.vue'
 import { browserTtsSupported } from '@/lib/voice'
 import { useMock } from '@/lib/mode'
@@ -14,6 +15,7 @@ const coach = useCoachStore()
 const words = ref<WordItem[]>([])
 const loading = ref(true)
 const loadError = ref('')
+const needLogin = ref(false)
 const idx = ref(0)
 const stage = ref<'recog' | 'choose' | 'spell' | 'done'>('recog')
 const revealed = ref(false)
@@ -42,6 +44,9 @@ const wordHeading = ref<HTMLElement | null>(null)
 // 真实模式作答同步：按 wordId 记录服务端返回的调度状态
 const attemptResults = reactive(new Map<string, WordAttemptResult>())
 const attemptError = ref('')
+const attemptNeedLogin = ref(false)
+const attemptStats = reactive({ success: 0, failed: 0, pending: 0 })
+let attemptRound = 0
 const stageStartedAt = ref(Date.now())
 let attemptQueue = Promise.resolve()
 
@@ -53,10 +58,12 @@ const exampleSpeakError = ref('')
 async function load() {
   loading.value = true
   loadError.value = ''
+  needLogin.value = false
   try {
     words.value = await fetchWordSession()
     resetAll()
   } catch (error) {
+    needLogin.value = isSessionExpired(error)
     loadError.value = error instanceof Error ? error.message : '词单加载失败，请稍后重试'
   } finally {
     loading.value = false
@@ -118,13 +125,22 @@ function checkSpell() {
 async function submitStage(stageName: WordAttemptStage, correct: boolean) {
   if (useMock || !current.value) return
   const wordId = current.value.id
+  const round = attemptRound
   const durationS = Math.max(0, Math.round((Date.now() - stageStartedAt.value) / 1000))
+  attemptStats.pending += 1
   attemptQueue = attemptQueue.then(async () => {
     try {
       const result = await submitWordAttempt({ wordId, correct, stage: stageName, durationS })
+      if (round !== attemptRound) return
       attemptResults.set(wordId, result)
+      attemptStats.success += 1
     } catch (err) {
+      if (round !== attemptRound) return
+      attemptStats.failed += 1
+      attemptNeedLogin.value = isSessionExpired(err)
       attemptError.value = err instanceof Error ? err.message : '复习状态同步失败'
+    } finally {
+      if (round === attemptRound) attemptStats.pending = Math.max(0, attemptStats.pending - 1)
     }
   })
 }
@@ -136,7 +152,7 @@ const currentAttempt = computed(() => {
 
 function attemptHint(r: WordAttemptResult): string {
   const stateLabel = r.state === 'new' ? '新词' : r.state === 'learning' ? '巩固中' : '复习巩固'
-  if (!r.dueAt) return `已记录 · ${stateLabel}，复习时间以服务端为准`
+  if (!r.dueAt) return `已同步 · ${stateLabel}，复习时间以服务端为准`
   const days = Math.max(1, Math.ceil((new Date(r.dueAt).getTime() - Date.now()) / 86400000))
   return `${stateLabel} · ${days} 天后复习`
 }
@@ -155,6 +171,13 @@ async function nextWord() {
 }
 
 function resetAll() {
+  attemptRound += 1
+  attemptResults.clear()
+  attemptStats.success = 0
+  attemptStats.failed = 0
+  attemptStats.pending = 0
+  attemptError.value = ''
+  attemptNeedLogin.value = false
   idx.value = 0
   stage.value = 'recog'
   previousWord.value = ''
@@ -192,15 +215,24 @@ const maskedExample = computed(() => {
   return current.value.example.replace(new RegExp(escaped, 'ig'), '______')
 })
 
-// 完成页复习文案：mock 保留原演示文案；真实模式由服务端 dueAt 计算
+// 完成页复习文案：mock 保留原演示文案；真实模式按服务端成功同步结果计算
 const doneSummary = computed(() => {
   if (useMock) return '这批词将在 2 天后进入下一轮复习。'
+  const { success, failed, pending } = attemptStats
+  if (pending > 0) return `还有 ${pending} 次作答正在同步，完成后显示复习安排。`
+  if (failed > 0 && success === 0) {
+    return `本次 ${failed} 次作答均未同步，未记录复习安排；可稍后重试。`
+  }
+  if (failed > 0) {
+    return `已同步 ${success} 次作答，${failed} 次失败未记录；复习时间仅按成功同步的作答计算。`
+  }
+  if (success === 0) return '本次没有可同步的作答，未记录复习安排。'
   const dueList = [...attemptResults.values()]
     .map((r) => (r.dueAt ? new Date(r.dueAt).getTime() : null))
     .filter((t): t is number => t !== null)
-  if (!dueList.length) return '已记录，复习安排以服务端为准。'
+  if (!dueList.length) return `已同步 ${success} 次作答，复习时间以服务端为准。`
   const days = Math.max(1, Math.ceil((Math.min(...dueList) - Date.now()) / 86400000))
-  return `最近的词 ${days} 天后复习。`
+  return `已同步 ${success} 次作答；最近的词 ${days} 天后复习。`
 })
 </script>
 
@@ -228,6 +260,9 @@ const doneSummary = computed(() => {
       <h2 class="font-display text-xl font-medium text-ink">词单暂时没有加载成功</h2>
       <p class="mt-2 text-sm leading-6 text-danger" role="alert">{{ loadError }}</p>
       <button class="btn-ink mt-4" @click="load"><RefreshCw class="h-4 w-4" aria-hidden="true" />重新加载</button>
+      <button v-if="needLogin" class="btn-ghost mt-2" type="button" @click="loginAgain">
+        <LogIn class="h-4 w-4" aria-hidden="true" />重新登录
+      </button>
     </div>
 
     <div v-else-if="!words.length" class="card p-8 text-center">
@@ -260,7 +295,17 @@ const doneSummary = computed(() => {
         v-if="attemptError"
         class="mx-auto max-w-3xl rounded-xl border border-danger/25 bg-surface p-3 text-[13px] text-danger"
         aria-live="polite"
-      >复习状态同步失败：{{ attemptError }}</p>
+      >
+        复习状态同步失败（{{ attemptStats.failed }} 次）：{{ attemptError }}
+        <button
+          v-if="attemptNeedLogin"
+          type="button"
+          class="ml-2 inline-flex min-h-8 items-center gap-1 underline underline-offset-2"
+          @click="loginAgain"
+        >
+          <LogIn class="h-3.5 w-3.5" aria-hidden="true" />重新登录
+        </button>
+      </p>
 
       <div v-if="stage === 'done'" class="card mx-auto max-w-3xl p-8 text-center">
         <CheckCircle2 class="mx-auto h-10 w-10 text-success" />

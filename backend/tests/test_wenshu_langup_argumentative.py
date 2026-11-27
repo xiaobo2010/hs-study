@@ -21,6 +21,10 @@ from app.seeds import (
     WENSHU_LANGUP_ARGUMENTATIVE_EDITION,
     WENSHU_LANGUP_ARGUMENTATIVE_IDS,
     WENSHU_LANGUP_ARGUMENTATIVE_REVISION,
+    WENSHU_LANGUP_CLAIM_KIND,
+    WENSHU_LANGUP_PLAIN_MAX,
+    WENSHU_LANGUP_PLAIN_MIN,
+    classify_langup_claim,
     import_wenshu_records_with_stats,
     load_wenshu,
     run_import,
@@ -120,6 +124,84 @@ def test_argumentative_langup_edition_matches_contract():
 
     demos = [item["demo"] for item in edition]
     assert len(set(demos)) == 22
+
+
+def test_argumentative_langup_plains_are_discussion_claims():
+    edition = _json(EDITION_PATH)
+
+    for item in edition:
+        assert classify_langup_claim(item["plain"]) == WENSHU_LANGUP_CLAIM_KIND, item["id"]
+        assert WENSHU_LANGUP_PLAIN_MIN <= len(item["plain"]) <= WENSHU_LANGUP_PLAIN_MAX, item["id"]
+        assert item["plain"].endswith("。") and item["plain"].count("。") == 1, item["id"]
+
+
+def test_historical_langup_scene_plains_are_not_classified_as_claims():
+    historical = _json(LANGUP_PATH)
+
+    assert len(historical) == 22
+    for item in historical:
+        assert classify_langup_claim(item["plain"]) != WENSHU_LANGUP_CLAIM_KIND, item["id"]
+
+
+@pytest.mark.parametrize(
+    "plain",
+    (
+        "现在大家都在讨论 AI 会不会取代人，心里很没底。",
+        "昨天班会讨论了很久，最后也没讨论出什么结果。",
+        "我们要守住人的尊严，不能让技术替我们做判断。",
+        "AI 已经进入课堂，很多学校开始试点使用。",
+    ),
+)
+def test_langup_claim_classifier_does_not_call_scenes_slogans_or_flat_sentences_claims(plain):
+    assert classify_langup_claim(plain) != WENSHU_LANGUP_CLAIM_KIND
+
+
+def test_argumentative_langup_words_are_used_in_demo_and_explained_in_why():
+    edition = _json(EDITION_PATH)
+
+    for item in edition:
+        assert len(item["why"]) >= 60, item["id"]
+        for word in item["words"]:
+            assert word in item["demo"], item["id"]
+            assert f"「{word}」" in item["why"], item["id"]
+
+
+def test_argumentative_langup_demos_carry_argumentative_connectives():
+    edition = _json(EDITION_PATH)
+    connectives = (
+        "因为",
+        "所以",
+        "但",
+        "若",
+        "如果",
+        "当",
+        "只有",
+        "除非",
+        "取决于",
+        "反而",
+        "不是",
+        "而是",
+        "只是",
+        "不再",
+        "越",
+        "不看",
+        "不在",
+        "未必",
+        "要看",
+        "意味着",
+        "一旦",
+    )
+
+    for item in edition:
+        assert sum(marker in item["demo"] for marker in connectives) >= 2, item["id"]
+
+
+def test_argumentative_langup_misses_are_short_counterexamples():
+    edition = _json(EDITION_PATH)
+
+    for item in edition:
+        assert item["miss"] != item["plain"], item["id"]
+        assert item["miss"].count("。") <= 2, item["id"]
 
 
 def test_narrative_archive_is_preserved_but_inactive():

@@ -118,6 +118,31 @@ def test_attempt_reuses_equivalence_and_supports_repeated_self_checks(client, cl
         assert client.post(ATTEMPT, headers=headers, json=payload | invalid).status_code == 422
 
 
+def test_daily_interval_answer_does_not_error(client, clock):
+    item_id, _ = _seed(_item(answer={"text": "[1,+∞)"}))
+    headers = auth_headers()
+    payload = {"date": "2026-11-21", "problemId": item_id}
+    response = client.post(ATTEMPT, headers=headers, json=payload | {"answer": "x>=1"})
+    assert response.status_code == 200
+    assert response.json() == {
+        "correct": True,
+        "expectedAnswer": "[1,+∞)",
+        "explanation": "1 除以 2 等于 0.5。",
+    }
+
+
+def test_daily_short_answer_does_not_apply_multiple_choice_ordering(client, clock):
+    item_id, _ = _seed(_item(answer={"text": "BC"}))
+    headers = auth_headers()
+    payload = {"date": "2026-11-21", "problemId": item_id}
+    exact = client.post(ATTEMPT, headers=headers, json=payload | {"answer": "BC"})
+    reordered = client.post(ATTEMPT, headers=headers, json=payload | {"answer": "CB"})
+    assert exact.status_code == 200
+    assert exact.json()["correct"] is True
+    assert reordered.status_code == 200
+    assert reordered.json()["correct"] is False
+
+
 def test_math_seed_entry_populates_daily_and_is_idempotent(client, clock):
     assert asyncio.run(run_import(DEFAULT_DATA_DIR, {"math"}))["math_daily_created"] == 7
     assert asyncio.run(run_import(DEFAULT_DATA_DIR, {"math"}))["math_daily_created"] == 0

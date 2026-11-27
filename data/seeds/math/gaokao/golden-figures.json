@@ -1,0 +1,284 @@
+{
+  "schema_version": 1,
+  "paper": "2024 new-gaokao-1",
+  "dataset_revision": "20261123",
+  "observer_conclusion": "pass",
+  "approved_by": "main_agent",
+  "approved_note": "5 张 golden 图经独立 observer 全部 PASS，主代理批准标 ready。",
+  "source": {
+    "repo": "https://github.com/DxAThing/Gaokao-Math-Problems-Compilation",
+    "commit": "eb6a0f156948155093f0cc2e5344e03bbb764856",
+    "release": "20261123",
+    "release_url": "https://github.com/DxAThing/Gaokao-Math-Problems-Compilation/releases/tag/20261123",
+    "upstream": "https://github.com/deekur/gaokaomath",
+    "license": "CC BY-SA 4.0",
+    "upstream_license": "CC BY 4.0"
+  },
+  "items": [
+    {
+      "key": "q07_solution",
+      "question_source_key": "gaokao-math:2024:new-1:q07",
+      "number": 7,
+      "role": "solution",
+      "source_ref": "img_repaint/2024/new_gaokao_paper_1/q7_fig1.tex",
+      "pdf": "Compilation-answer.pdf",
+      "pdf_sha256": "3575910b52a3b59fac636d12c48b1fc5cbf6fffe922f25f7dbc97387776d8438",
+      "page": 139,
+      "printed": 125,
+      "page_image_ref": "pages/a-0139.png",
+      "page_image_sha256": "1f05110e3547ec7fb91f86f2792d84f183d54658b6dbe4f7ad8ee6f601e8babe",
+      "page_image_size": [
+        2481,
+        3508
+      ],
+      "crop_px": [
+        1000,
+        500,
+        3100,
+        1525
+      ],
+      "crop_px_box": {
+        "x": 1000,
+        "y": 500,
+        "w": 3100,
+        "h": 1525,
+        "border": 20
+      },
+      "crop_pt": [
+        120.0,
+        60.0,
+        372.0,
+        183.0
+      ],
+      "dpi": 600,
+      "method": "pdftocairo -png -r 600 + ImageMagick crop",
+      "width": 3140,
+      "height": 1565,
+      "png_bytes": 94833,
+      "png_sha256": "65e7264518045f5852a41fa92388abba59fc92eb2033272e61cd27cf7b8b488f",
+      "existing_png_ref": null,
+      "existing_png_sha256": null,
+      "repo_path": "public/math/figures/2024/new-1/q07_solution.png",
+      "url_path": "/math/figures/2024/new-1/q07_solution.png",
+      "status": "ready",
+      "visual_check": {
+        "owner": "pass",
+        "observer": "pass"
+      },
+      "observer_conclusion": "pass",
+      "approved_by": "main_agent"
+    },
+    {
+      "key": "q11_stem",
+      "question_source_key": "gaokao-math:2024:new-1:q11",
+      "number": 11,
+      "role": "stem",
+      "source_ref": "img_repaint/2024/new_gaokao_paper_1/q11_fig1.tex",
+      "pdf": "Compilation.pdf",
+      "pdf_sha256": "c9709f44bfdccc2def4bd12466a40c6334ce42b8730f2ef0f2a6c460f5fd52e8",
+      "page": 56,
+      "printed": 42,
+      "page_image_ref": "pages/q-0056.png",
+      "page_image_sha256": "0e16b9d8d46668a3dc43cc06d991963280b1cc87449435447f168f32eb82736f",
+      "page_image_size": [
+        2481,
+        3508
+      ],
+      "crop_px": [
+        900,
+        850,
+        3100,
+        1650
+      ],
+      "crop_px_box": {
+        "x": 900,
+        "y": 850,
+        "w": 3100,
+        "h": 1650,
+        "border": 20
+      },
+      "crop_pt": [
+        108.0,
+        102.0,
+        372.0,
+        198.0
+      ],
+      "dpi": 600,
+      "method": "pdftocairo -png -r 600 + ImageMagick crop",
+      "width": 3140,
+      "height": 1690,
+      "png_bytes": 39697,
+      "png_sha256": "d8ea42e963e96756e435a974023b03f634c0ff77b15320c0cfc20c6f0eaede72",
+      "existing_png_ref": "figures/img/2024/new_gaokao_paper_1/q11_fig1.png",
+      "existing_png_sha256": "13e5c76774f769169f53a4e53fa673ca51430f914c549916f0ad3ac7a262a6b7",
+      "repo_path": "public/math/figures/2024/new-1/q11_stem.png",
+      "url_path": "/math/figures/2024/new-1/q11_stem.png",
+      "status": "ready",
+      "visual_check": {
+        "owner": "pass",
+        "observer": "pass"
+      },
+      "observer_conclusion": "pass",
+      "approved_by": "main_agent"
+    },
+    {
+      "key": "q12_stem",
+      "question_source_key": "gaokao-math:2024:new-1:q12",
+      "number": 12,
+      "role": "stem",
+      "source_ref": "img_repaint/2024/new_gaokao_paper_1/q12_fig1.tex",
+      "pdf": "Compilation.pdf",
+      "pdf_sha256": "c9709f44bfdccc2def4bd12466a40c6334ce42b8730f2ef0f2a6c460f5fd52e8",
+      "page": 56,
+      "printed": 42,
+      "page_image_ref": "pages/q-0056.png",
+      "page_image_sha256": "0e16b9d8d46668a3dc43cc06d991963280b1cc87449435447f168f32eb82736f",
+      "page_image_size": [
+        2481,
+        3508
+      ],
+      "crop_px": [
+        900,
+        4150,
+        3100,
+        1750
+      ],
+      "crop_px_box": {
+        "x": 900,
+        "y": 4150,
+        "w": 3100,
+        "h": 1750,
+        "border": 20
+      },
+      "crop_pt": [
+        108.0,
+        498.0,
+        372.0,
+        210.0
+      ],
+      "dpi": 600,
+      "method": "pdftocairo -png -r 600 + ImageMagick crop",
+      "width": 3140,
+      "height": 1790,
+      "png_bytes": 54217,
+      "png_sha256": "92053ebb63436e2f21ab5b742f1a3029068eb717ab167e61b89a75081fb1a7eb",
+      "existing_png_ref": "figures/img/2024/new_gaokao_paper_1/q12_fig1.png",
+      "existing_png_sha256": "622a5bb47c068dd43ad930285171168449fb67a7ce8b5ba13a4b2ea401d7869e",
+      "repo_path": "public/math/figures/2024/new-1/q12_stem.png",
+      "url_path": "/math/figures/2024/new-1/q12_stem.png",
+      "status": "ready",
+      "visual_check": {
+        "owner": "pass",
+        "observer": "pass"
+      },
+      "observer_conclusion": "pass",
+      "approved_by": "main_agent"
+    },
+    {
+      "key": "q17_stem",
+      "question_source_key": "gaokao-math:2024:new-1:q17",
+      "number": 17,
+      "role": "stem",
+      "source_ref": "img_repaint/2024/new_gaokao_paper_1/q17_fig1.tex",
+      "pdf": "Compilation-answer.pdf",
+      "pdf_sha256": "3575910b52a3b59fac636d12c48b1fc5cbf6fffe922f25f7dbc97387776d8438",
+      "page": 143,
+      "printed": 129,
+      "page_image_ref": "pages/a-0143.png",
+      "page_image_sha256": "5b28d49b0a63dff641a737f0142931cec43987bc3181759358940592fc0c738d",
+      "page_image_size": [
+        2481,
+        3508
+      ],
+      "crop_px": [
+        1100,
+        2880,
+        2700,
+        1470
+      ],
+      "crop_px_box": {
+        "x": 1100,
+        "y": 2880,
+        "w": 2700,
+        "h": 1470,
+        "border": 20
+      },
+      "crop_pt": [
+        132.0,
+        345.6,
+        324.0,
+        176.4
+      ],
+      "dpi": 600,
+      "method": "pdftocairo -png -r 600 + ImageMagick crop",
+      "width": 2740,
+      "height": 1510,
+      "png_bytes": 47655,
+      "png_sha256": "e0e51d7d0af036f400c5439fec1eaba8062dbbd30cd77d5b848388a2dcc4b475",
+      "existing_png_ref": null,
+      "existing_png_sha256": null,
+      "repo_path": "public/math/figures/2024/new-1/q17_stem.png",
+      "url_path": "/math/figures/2024/new-1/q17_stem.png",
+      "status": "ready",
+      "visual_check": {
+        "owner": "pass",
+        "observer": "pass"
+      },
+      "observer_conclusion": "pass",
+      "approved_by": "main_agent"
+    },
+    {
+      "key": "q17_solution",
+      "question_source_key": "gaokao-math:2024:new-1:q17",
+      "number": 17,
+      "role": "solution",
+      "source_ref": "img_repaint/2024/new_gaokao_paper_1/q17_solution_fig1.tex",
+      "pdf": "Compilation-answer.pdf",
+      "pdf_sha256": "3575910b52a3b59fac636d12c48b1fc5cbf6fffe922f25f7dbc97387776d8438",
+      "page": 144,
+      "printed": 130,
+      "page_image_ref": "pages/a-0144.png",
+      "page_image_sha256": "9e25543da8725cd65d94d34fe18e850ed9102facda7261f63c6308c7c1d0b2ae",
+      "page_image_size": [
+        2481,
+        3508
+      ],
+      "crop_px": [
+        1100,
+        500,
+        2700,
+        1600
+      ],
+      "crop_px_box": {
+        "x": 1100,
+        "y": 500,
+        "w": 2700,
+        "h": 1600,
+        "border": 20
+      },
+      "crop_pt": [
+        132.0,
+        60.0,
+        324.0,
+        192.0
+      ],
+      "dpi": 600,
+      "method": "pdftocairo -png -r 600 + ImageMagick crop",
+      "width": 2740,
+      "height": 1640,
+      "png_bytes": 52300,
+      "png_sha256": "9802a499b0a89733ec20372c954c841fc4157a12dab172519b64d5630c517d7d",
+      "existing_png_ref": "figures/img/2024/new_gaokao_paper_1/q17_solution_fig1.png",
+      "existing_png_sha256": "355ccd971c046499a01a8761b9c33894832082d45351f1100341e0703dca1452",
+      "repo_path": "public/math/figures/2024/new-1/q17_solution.png",
+      "url_path": "/math/figures/2024/new-1/q17_solution.png",
+      "status": "ready",
+      "visual_check": {
+        "owner": "pass",
+        "observer": "pass"
+      },
+      "observer_conclusion": "pass",
+      "approved_by": "main_agent"
+    }
+  ]
+}
