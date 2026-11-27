@@ -8,7 +8,9 @@ import { redeemCode, fetchSponsorStatus, type RedeemGranted, type SponsorStatus 
 import { useAuthStore } from '@/stores/auth'
 import { useMock } from '@/lib/mode'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
-import { accountPlanBadgeClass, accountPlanLabel, formatDate } from './plan'
+import PlanSteps from '@/components/account/PlanSteps.vue'
+import UsageMeter from '@/components/account/UsageMeter.vue'
+import { accountPlanBadgeClass, accountPlanLabel, formatDate, planStepCount, planToneOf } from './plan'
 
 const auth = useAuthStore()
 
@@ -20,6 +22,8 @@ const status = ref<SponsorStatus | null>(null)
 const statusError = ref('')
 const refreshing = ref(false)
 const afUnlimited = computed(() => status.value?.fuel.unlimited === true || status.value?.effectivePlan === 'owner')
+const statusTone = computed(() => planToneOf(status.value?.effectivePlan ?? 'free'))
+const statusSteps = computed(() => planStepCount(status.value?.effectivePlan ?? 'free'))
 
 const redeemErrorText: Record<string, string> = {
   redeem_invalid_code: '兑换码不存在，请检查拼写（格式如 STAIRS-XXXX-XXXX）',
@@ -65,20 +69,6 @@ function grantedLabelOf(grants: RedeemGrants): string {
   }
   return parts.length > 0 ? parts.join('，') : '—'
 }
-
-const fuelPct = computed(() => {
-  const f = status.value?.fuel
-  if (!f || f.limit <= 0) return 0
-  return Math.min(100, Math.max(0, Math.round((f.used / f.limit) * 100)))
-})
-
-const fuelBarClass = computed(() => {
-  const f = status.value?.fuel
-  if (!f) return 'bg-brand'
-  if (f.limit > 0 && f.used > f.limit) return 'bg-danger'
-  if (fuelPct.value >= 80) return 'bg-warn'
-  return 'bg-brand'
-})
 
 async function refreshAfterRedeem(): Promise<void> {
   refreshing.value = true
@@ -158,7 +148,7 @@ onMounted(async () => {
       </form>
 
       <p v-if="useMock" class="mt-4 rounded-xl bg-ink/[0.03] p-3 text-[13px] leading-6 text-ink-faint">
-        演示码：STAIRS-DEMO-AF500（AF +500）、STAIRS-DEMO-PREMIUM（赞助档 30 天）、
+        演示码：STAIRS-DEMO-AF500（AF +500）、STAIRS-DEMO-PREMIUM（Plus 30 天）、
         STAIRS-DEMO-USED（已兑换）、STAIRS-DEMO-EXPIRED（已过期）、任意其他码（无效码）。
         成功兑换后再次提交同码，可演示「已兑换」错误。
       </p>
@@ -191,37 +181,45 @@ onMounted(async () => {
       账户状态加载失败：{{ statusError }}
     </p>
 
-    <div v-if="status" class="card mt-4 p-5 md:p-6">
+    <div v-if="status" class="card mt-4 p-5 md:p-6" :class="`plan-tone-${statusTone}`">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex items-center gap-2">
           <Gift class="h-4 w-4 text-ink-faint" aria-hidden="true" />
           <h2 class="font-display text-xl font-medium text-ink">当前额度</h2>
         </div>
         <div class="flex items-center gap-2">
-          <span v-if="status.effectivePlan !== 'owner'" class="inline-flex h-6 select-none items-center rounded-full px-2.5 text-2xs font-medium" :class="accountPlanBadgeClass(status.effectivePlan)">
-            {{ accountPlanLabel(status.effectivePlan) }}
+          <span class="inline-flex h-6 select-none items-center rounded-full px-2.5 text-2xs font-medium" :class="accountPlanBadgeClass(status.effectivePlan)">
+            {{ status.effectivePlan === 'owner' ? '管理账号' : '当前档位' }}
           </span>
           <button class="btn-ghost flex items-center gap-1 text-xs" type="button" :disabled="refreshing" @click="refreshAfterRedeem">
             <RefreshCw class="h-3.5 w-3.5" :class="refreshing ? 'animate-spin' : ''" aria-hidden="true" />刷新
           </button>
         </div>
       </div>
+      <div class="mt-4 flex flex-wrap items-center gap-3">
+        <PlanSteps :steps="statusSteps" :tone="statusTone" :width="52" />
+        <span class="font-display text-2xl font-medium text-ink">{{ accountPlanLabel(status.effectivePlan) }}</span>
+      </div>
       <p v-if="status.grant" class="mt-2 text-xs text-ink-faint">
         档位来自兑换码授予，{{ status.grant.expiresAt ? `${formatDate(status.grant.expiresAt)} 到期` : '长期有效' }}
       </p>
-      <div class="mt-4 w-full max-w-[420px]">
-        <div class="flex items-baseline justify-between gap-2">
-          <span class="text-2xs text-ink-faint">月度 AF</span>
-          <span class="text-sm tabular-nums" :class="status.fuel.limit > 0 && status.fuel.used > status.fuel.limit ? 'font-medium text-danger' : 'text-ink-soft'">
-             {{ status.fuel.used }} / {{ afUnlimited ? '无限' : status.fuel.limit }}
-          </span>
-        </div>
-        <div v-if="!afUnlimited" class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]" role="img" :aria-label="`已用 ${status.fuel.used}，上限 ${status.fuel.limit}`">
-          <div class="h-full rounded-full transition-[width] duration-300" :class="fuelBarClass" :style="{ width: `${fuelPct}%` }" />
-        </div>
-        <p v-if="status.fuel.daily" class="mt-2 text-2xs text-ink-faint">
-          今日：{{ status.fuel.daily.used }} / {{ afUnlimited ? '无限' : status.fuel.daily.limit }} AF
+      <div class="mt-4 grid gap-5 sm:grid-cols-2">
+        <UsageMeter
+          v-if="status.fuel.daily"
+          label="每日 AF"
+          :used="status.fuel.daily.used"
+          :limit="status.fuel.daily.limit"
+          :unlimited="afUnlimited"
+        />
+        <p v-else class="text-2xs text-ink-faint">
+          {{ afUnlimited ? '每日不限额；今日用量暂未提供' : '每日 AF：接口暂未提供每日额度。' }}
         </p>
+        <UsageMeter
+          label="每月 AF"
+          :used="status.fuel.used"
+          :limit="status.fuel.limit"
+          :unlimited="afUnlimited"
+        />
       </div>
 
       <div class="mt-5">
@@ -239,7 +237,7 @@ onMounted(async () => {
       </div>
 
       <RouterLink to="/account/plans" class="btn-ink mt-5 inline-flex min-h-11 items-center">
-        查看套餐与空间用量
+        查看账户状态与套餐
       </RouterLink>
     </div>
   </div>

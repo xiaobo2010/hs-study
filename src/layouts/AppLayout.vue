@@ -49,8 +49,9 @@ const mobileSubjectGroups = navGroups.filter((group) => group.key !== 'brand' ||
 const useCompositionRail = computed(() => Boolean(compositionActiveKey(route)))
 
 const planBadges: Record<Exclude<PlanKey, 'owner'>, { text: string; class: string }> = {
-  premium: { text: '赞助档', class: 'bg-brand/10 text-brand' },
-  free: { text: '免费档', class: 'bg-ink/[0.06] text-ink-soft' },
+  ultra: { text: 'Pro', class: 'bg-brand/10 text-brand' },
+  premium: { text: 'Plus', class: 'bg-brand/10 text-brand' },
+  free: { text: 'Basic', class: 'bg-ink/[0.06] text-ink-soft' },
 }
 
 const badge = computed(() => plan.value && plan.value !== 'owner' ? planBadges[plan.value] : null)

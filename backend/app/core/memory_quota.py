@@ -12,12 +12,15 @@ from app.models import User
 
 MEMORY_LIMIT_FREE = 200
 MEMORY_LIMIT_PREMIUM = 5000
+MEMORY_LIMIT_ULTRA = 10000
 MEMORY_LIMIT_OWNER: int | None = None
 
 
 def limit_for(plan: str | None) -> int | None:
     if plan == "owner":
         return MEMORY_LIMIT_OWNER
+    if plan == "ultra":
+        return MEMORY_LIMIT_ULTRA
     if plan == "premium":
         return MEMORY_LIMIT_PREMIUM
     return MEMORY_LIMIT_FREE

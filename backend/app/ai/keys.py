@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.config import ai_settings
+from app.core.grants import effective_plan
 from app.models.ai import AiApiKey
 from app.models.user import User
 
@@ -207,7 +208,7 @@ async def authenticate(db: AsyncSession, token: object) -> KeyIdentity:
     key_id_value = row.id
     user_id_value = row.user_id
     role_value = user.role
-    plan_value = user.plan or "free"
+    plan_value = await effective_plan(db, user.id, user.plan or "free")
     await _touch(db, row)
     return KeyIdentity(
         user_id=user_id_value, api_key_id=key_id_value, role=role_value, plan=plan_value

@@ -1,6 +1,7 @@
 import { ApiError, delay } from '@/api/client'
 import type { AdminUserFuel, PlanKey, RedeemGrants } from '@/types/admin'
 import type { RedeemGranted, SponsorStatus } from '@/api/sponsor'
+import { PLAN_RANK, addAfToFuel, applyPlanToFuel } from './sponsorPlan'
 
 const DAY_MS = 86400000
 
@@ -43,18 +44,6 @@ function currentDayPeriod(): string {
   return `${currentPeriod()}${String(now.getDate()).padStart(2, '0')}`
 }
 
-function defaultMonthlyLimit(plan: PlanKey): number {
-  if (plan === 'premium') return 3000
-  if (plan === 'owner') return 20000
-  return 500
-}
-
-function defaultDailyLimit(plan: PlanKey): { period: string; used: number; limit: number } | undefined {
-  if (plan === 'premium') return { period: currentDayPeriod(), used: fuel.daily?.used ?? 0, limit: 200 }
-  if (plan === 'owner') return undefined
-  return { period: currentDayPeriod(), used: fuel.daily?.used ?? 0, limit: 50 }
-}
-
 function codeHintOf(code: string): string {
   const body = code.startsWith('STAIRS-') ? code.slice('STAIRS-'.length) : code
   const head = body.replace(/-/g, '').slice(0, 8)
@@ -62,16 +51,11 @@ function codeHintOf(code: string): string {
 }
 
 function applyPlan(plan: PlanKey, expiresAt: string | null): void {
-  if (plan === 'premium' || plan === 'owner') {
-    effectivePlan = plan
-    bestGrant = { plan, expiresAt, source: 'redeem' }
-    fuel = {
-      ...fuel,
-      plan,
-      limit: fuel.source === 'plan_default' ? defaultMonthlyLimit(plan) : fuel.limit,
-      daily: defaultDailyLimit(plan),
-    }
-  }
+  if (PLAN_RANK[plan] <= PLAN_RANK.free) return
+  if (bestGrant !== null && PLAN_RANK[plan] < PLAN_RANK[bestGrant.plan]) return
+  effectivePlan = plan
+  bestGrant = { plan, expiresAt, source: 'redeem' }
+  fuel = applyPlanToFuel(fuel, plan, currentDayPeriod())
 }
 
 // 演示码：STAIRS-DEMO-AF500 / STAIRS-DEMO-PREMIUM / STAIRS-DEMO-USED / STAIRS-DEMO-EXPIRED
@@ -101,11 +85,11 @@ export async function mockRedeem(raw: string): Promise<RedeemGranted> {
     throw new ApiError('redeem_already_used', '你已兑换过这个码', 422)
   }
   redeemed.add(code)
-  if (typeof granted.af === 'number') {
-    fuel = { ...fuel, limit: fuel.limit + granted.af, source: 'override' }
-  }
   if (granted.plan) {
     applyPlan(granted.plan, granted.planExpiresAt ?? null)
+  }
+  if (typeof granted.af === 'number') {
+    fuel = addAfToFuel(fuel, granted.af)
   }
   history.unshift({
     codeHint: codeHintOf(code),

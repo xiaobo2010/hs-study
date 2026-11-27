@@ -19,9 +19,11 @@ class Settings(BaseSettings):
     tencent_ocr_region: str = "ap-guangzhou"
     storage_mb_free: int = 1024
     storage_mb_premium: int = 10240
+    storage_mb_ultra: int = 20480
     storage_mb_owner: int = 51200
     asset_max_mb_free: int = 10
     asset_max_mb_premium: int = 25
+    asset_max_mb_ultra: int = 50
     asset_max_mb_owner: int = 100
     pdf_cjk_font_path: str = "/usr/share/fonts/truetype/arphic/uming.ttc"
     job_lease_seconds: int = 300

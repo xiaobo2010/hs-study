@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, BookMarked, Copy, MessageCircle, PenLine, Quote as QuoteIcon } from 'lucide-vue-next'
 import { findMaterials, parseEssay, typeName } from './wenshuEngine'
+import { motherIdsOfThemes, wenshuMothers } from './wenshuMothers'
 import { useWenshuLibrary } from './wenshuApi'
 import { goW } from './wenshuNav'
 import { askCoachStructure } from './wenshuCoach'
@@ -22,22 +23,27 @@ onMounted(() => {
 })
 
 const srcFilter = ref<'all' | 'scored' | 'mine'>('all')
-const themeFilter = ref('')
+const motherFilter = ref('')
 const kw = ref('')
 
 const all = computed<WenshuEssay[]>(() => [...(me.myEssays ?? []), ...(lib.data?.essays ?? [])])
 
-const themes = computed(() => {
-  const map: Record<string, number> = {}
-  all.value.forEach((e) => (e.themes || []).forEach((t) => { map[t] = (map[t] || 0) + 1 }))
-  return Object.keys(map).sort((a, b) => map[b]! - map[a]!).map((t) => ({ t, n: map[t]! }))
+function essayMothers(e: WenshuEssay): string[] {
+  return motherIdsOfThemes([...(e.themes ?? []), ...(e.theme ? [e.theme] : [])])
+}
+
+const motherCounts = computed(() => {
+  const out: Record<string, number> = {}
+  for (const mo of wenshuMothers) out[mo.id] = 0
+  all.value.forEach((e) => essayMothers(e).forEach((id) => { out[id] = (out[id] ?? 0) + 1 }))
+  return out
 })
 
 const list = computed(() => {
   let out = all.value.slice()
   if (srcFilter.value === 'scored') out = out.filter((e) => e.score)
   if (srcFilter.value === 'mine') out = out.filter((e) => e.mine)
-  if (themeFilter.value) out = out.filter((e) => (e.themes || []).includes(themeFilter.value))
+  if (motherFilter.value) out = out.filter((e) => essayMothers(e).includes(motherFilter.value))
   const k = kw.value.trim()
   if (k) out = out.filter((e) => e.title.includes(k) || e.paras.join('').includes(k) || e.exam.includes(k))
   return out
@@ -135,7 +141,7 @@ function sendToReview(e: WenshuEssay): void {
         @retry="reload"
       >
         <template #actions>
-          <button type="button" class="btn-ghost" @click="srcFilter = 'all'; themeFilter = ''; kw = ''">清掉筛选</button>
+          <button type="button" class="btn-ghost" @click="srcFilter = 'all'; motherFilter = ''; kw = ''">清掉筛选</button>
         </template>
       </WenshuState>
 
@@ -159,17 +165,18 @@ function sendToReview(e: WenshuEssay): void {
           <button
             type="button"
             class="chip border"
-            :class="!themeFilter ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-            @click="themeFilter = ''"
-          >全部主题</button>
+            :class="!motherFilter ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+            @click="motherFilter = ''"
+          >全部</button>
           <button
-            v-for="t in themes"
-            :key="t.t"
+            v-for="mo in wenshuMothers"
+            :key="mo.id"
             type="button"
             class="chip border"
-            :class="themeFilter === t.t ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-            @click="themeFilter = t.t"
-          >{{ t.t }} {{ t.n }}</button>
+            :class="motherFilter === mo.id ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+            :title="mo.desc"
+            @click="motherFilter = mo.id"
+          >{{ mo.name }} {{ motherCounts[mo.id] ?? 0 }}</button>
         </div>
 
         <div class="grid gap-3 lg:grid-cols-2">

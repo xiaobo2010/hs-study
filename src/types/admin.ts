@@ -1,4 +1,4 @@
-export type PlanKey = 'free' | 'premium' | 'owner'
+export type PlanKey = 'free' | 'premium' | 'ultra' | 'owner'
 
 export type AdminRole = 'owner' | 'student'
 

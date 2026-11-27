@@ -39,6 +39,7 @@ export function normalizeTextControls(text: string): string {
   return stripFigureCommands(
     text
       .replace(/\[FIGURE\]/gi, '')
+      .replace(/\\underline\s*\{\s*\\hspace\*?\s*\{\s*\d+(?:\.\d+)?(?:em|ex|pt|mm|cm|in)\s*\}\s*\}/g, '________')
       .replace(/\\qquad(?![A-Za-z])|\\quad(?![A-Za-z])/g, '　'),
   )
 }
@@ -103,9 +104,27 @@ export function displayAlt(alt: string | null | undefined, fallback: string): st
   return isMachineAlt(trimmed) ? fallback : trimmed
 }
 
-function renderTextSegment(raw: string): string {
+function normalizeListControls(text: string, levels: number[]): string {
+  return text.replace(/\\(begin|end)\{enumerate\}(?:\[[^\]\n]*\])?|\\item(?![A-Za-z])(?:\[([^\]\n]*)\])?[ \t]*/g, (token, boundary: string | undefined, label: string | undefined) => {
+    if (boundary === 'begin') {
+      levels.push(0)
+      return '\n'
+    }
+    if (boundary === 'end') {
+      if (!levels.length) return token
+      levels.pop()
+      return '\n'
+    }
+    if (!levels.length) return token
+    const index = levels.length - 1
+    levels[index] += 1
+    return `\n${label?.trim() || `（${levels[index]}）`} `
+  })
+}
+
+function renderTextSegment(raw: string, levels: number[]): string {
   const codes: string[] = []
-  let out = escapeHtml(normalizeTextControls(raw))
+  let out = escapeHtml(normalizeTextControls(normalizeListControls(raw, levels)))
   out = out.replace(/`([^`\n]+)`/g, (_full: string, code: string) => {
     codes.push(code)
     return `\u0000${codes.length - 1}\u0000`
@@ -136,10 +155,11 @@ function renderMathSegment(tex: string, display: boolean): string {
 }
 
 export function renderMathContent(source: string): string {
+  const levels: number[] = []
   const parts = splitMathSegments(source).map((segment) =>
     segment.type === 'math'
       ? renderMathSegment(segment.value, segment.display)
-      : renderTextSegment(segment.value),
+      : renderTextSegment(segment.value, levels),
   )
   return `<div class="${KATEX_TEXT_CLASS}">${parts.join('')}</div>`
 }

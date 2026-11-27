@@ -44,6 +44,8 @@ class AiQuota(Base):
     kind: Mapped[str] = mapped_column(String(32), default="af", nullable=False)
     used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     limit_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    budget_source: Mapped[str | None] = mapped_column(String(16))
+    budget_plan: Mapped[str | None] = mapped_column(String(16))
 
 
 class AiUsageLog(Base):

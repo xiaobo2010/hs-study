@@ -229,9 +229,9 @@ def _validate_grants(raw: object) -> dict:
             raise HTTPException(status_code=422, detail="invalid_af")
         grants["af"] = af
     if "plan" in raw:
-        if raw["plan"] != "premium":
+        if raw["plan"] not in ("premium", "ultra"):
             raise HTTPException(status_code=422, detail="invalid_plan")
-        grants["plan"] = "premium"
+        grants["plan"] = str(raw["plan"])
     if "planDays" in raw:
         days = raw["planDays"]
         if isinstance(days, bool) or not isinstance(days, int) or days <= 0:
@@ -532,9 +532,10 @@ async def set_user_plan(
     db: AsyncSession = Depends(get_db),
 ):
     user = await _target(db, user_id)
-    if body.plan not in ("free", "premium"):
+    if body.plan not in ("free", "premium", "ultra"):
         raise HTTPException(status_code=422, detail="invalid_plan")
     expires_at = _parse_expires(body.expires_at)
+    before_plan = await effective_plan(db, user_id, user.plan or "free")
     previous = (await db.scalars(select(UserPlanGrant).where(
         UserPlanGrant.user_id == user_id, UserPlanGrant.source == "manual",
     ).order_by(UserPlanGrant.id))).all()
@@ -552,7 +553,9 @@ async def set_user_plan(
             source="manual",
         )
     )
+    await db.flush()
     merged = await effective_plan(db, user_id, user.plan or "free")
+    await quota_service.sync_plan_budget(db, user_id, before_plan, merged)
     after = {
         "plan": body.plan,
         "expiresAt": _iso(expires_at),

@@ -176,6 +176,11 @@ const router = createRouter({
           component: preloadableRoute(() => import('@/views/math/MathBankView.vue')),
         },
         {
+          path: 'math/bank/intake',
+          name: 'math-bank-intake',
+          component: preloadableRoute(() => import('@/views/math/MathBankIntakeView.vue')),
+        },
+        {
           path: 'math/bank/:sourceKey',
           name: 'math-bank-question',
           component: preloadableRoute(() => import('@/views/math/MathBankQuestionView.vue')),

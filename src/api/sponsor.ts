@@ -1,5 +1,6 @@
 import { requestJson } from './client'
 import { useMock } from '@/lib/mode'
+import { asPlanKey } from './planKey'
 import type { AdminUserFuel, PlanKey, RedeemGrants } from '@/types/admin'
 
 // backend/app/routers/sponsor.py
@@ -33,10 +34,6 @@ export interface RedeemGrantsHistoryItem {
 
 const REDEEM_PATH = '/api/v1/sponsor/redeem'
 const STATUS_PATH = '/api/v1/sponsor/status'
-
-function asPlanKey(value: unknown): PlanKey | undefined {
-  return value === 'owner' || value === 'premium' || value === 'free' ? value : undefined
-}
 
 function toGranted(body: { granted?: unknown }): RedeemGranted {
   const raw = body.granted

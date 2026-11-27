@@ -416,6 +416,12 @@ onMounted(() => {
                   <option value="guided">引导式</option>
                   <option value="reference">参考式</option>
                 </select>
+                <p class="mt-1.5 max-w-64 text-xs leading-5" :class="outlineMode === 'guided' ? 'text-ink-soft' : 'text-ink-faint'">
+                  引导式：给引导性提示与追问，不直接给成段文字。
+                </p>
+                <p class="max-w-64 text-xs leading-5" :class="outlineMode === 'reference' ? 'text-ink-soft' : 'text-ink-faint'">
+                  参考式：给可直接参考的要点句，落笔更快。
+                </p>
               </div>
               <button type="button" class="btn-ghost h-10" :disabled="pending !== null || !draft.trim()" title="本地整理，不调用 AI" @click="buildFromDraft">
                 <ListTree class="h-4 w-4" aria-hidden="true" />按草稿整理

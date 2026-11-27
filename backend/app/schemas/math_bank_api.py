@@ -17,6 +17,7 @@ from app.schemas.common import APIModel
 
 FigureStatus = Literal["none", "ready", "pending", "missing"]
 ScoreStatus = Literal["scored", "rule_unknown", "self", "none"]
+DifficultyStatus = Literal["provided", "estimated", "unmapped"]
 
 
 # --------------------------------------------------------------------------
@@ -84,6 +85,8 @@ class StemOut(APIModel):
     blank_count: int = 0
     subquestion_count: int = 0
     figures: list[FigureOut] = Field(default_factory=list)
+    difficulty_status: DifficultyStatus = "unmapped"
+    difficulty_source: str | None = None
 
 
 class DetailScoringOut(APIModel):
@@ -103,6 +106,8 @@ class QuestionListItemOut(APIModel):
     number: int
     question_format: str
     difficulty: int | None = None
+    difficulty_status: DifficultyStatus = "unmapped"
+    difficulty_source: str | None = None
     figure_status: FigureStatus
     needs_review: bool
     verification_status: str
@@ -125,6 +130,8 @@ class QuestionDetailOut(APIModel):
     paper_name: str
     number: int
     difficulty: int | None = None
+    difficulty_status: DifficultyStatus = "unmapped"
+    difficulty_source: str | None = None
     needs_review: bool
     warnings: list[str] = Field(default_factory=list)
     verification_status: str

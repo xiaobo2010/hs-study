@@ -97,9 +97,9 @@ export const spaceViews: SpaceView[] = [
   {
     key: 'math',
     label: '数学',
-    hint: '函数图像、计算与笔记',
+    hint: '函数图像、计算与来源草稿',
     icon: Calculator,
-    kinds: ['function_plot', 'calculation', 'math_note'],
+    kinds: ['function_plot', 'calculation', 'math_note', 'web_capture', 'math_bank_draft'],
   },
   {
     key: 'memory',
@@ -138,6 +138,8 @@ export const kindMeta: Record<LibraryKind, { label: string; icon: Component }> =
   memory: { label: '记忆条目', icon: Brain },
   asset: { label: '上传文件', icon: File },
   coach_session: { label: 'AI 会话', icon: Bot },
+  web_capture: { label: '来源快照', icon: File },
+  math_bank_draft: { label: '题库候选', icon: FileText },
 }
 
 export function normalizePurpose(raw: unknown): WritingPracticeKind | null {

@@ -1,5 +1,6 @@
 import { delay, requestJson } from './client'
 import { useMock } from '@/lib/mode'
+import { memoryQuotaFacts } from '@/lib/memoryQuota'
 
 const MEMORIES_PATH = '/api/v1/memories'
 
@@ -382,9 +383,9 @@ async function mockDetail(id: number): Promise<MemoryDetail> {
 
 async function mockQuota(): Promise<MemoryQuota> {
   await delay()
-  const used = mockItems.length
-  const limit = 200
-  return { plan: 'free', used, limit, remaining: Math.max(limit - used, 0), canCreate: used < limit }
+  const { mockSponsorStatus } = await import('../mock/sponsor')
+  const status = await mockSponsorStatus()
+  return memoryQuotaFacts(status.effectivePlan, mockItems.length)
 }
 
 async function mockCreate(input: MemoryCreateInput): Promise<MemoryDetail> {

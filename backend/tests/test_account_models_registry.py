@@ -22,6 +22,7 @@ def test_plans_models_come_from_registry(client):
         [
             {"name": "registry-free"},
             {"name": "registry-premium", "min_plan": "premium"},
+            {"name": "registry-ultra", "min_plan": "ultra"},
             {"name": "registry-owner", "min_plan": "owner"},
             {"name": "registry-disabled", "enabled": False},
         ]
@@ -30,9 +31,14 @@ def test_plans_models_come_from_registry(client):
     response = client.get("/api/v1/account/plans")
     assert response.status_code == 200
     plans = {item["key"]: item for item in response.json()["plans"]}
-    assert set(plans) == {"free", "premium"}
+    assert set(plans) == {"free", "premium", "ultra"}
     assert plans["free"]["models"] == ["registry-free"]
     assert plans["premium"]["models"] == ["registry-free", "registry-premium"]
+    assert plans["ultra"]["models"] == [
+        "registry-free",
+        "registry-premium",
+        "registry-ultra",
+    ]
 
 
 def test_plan_view_contract_unchanged(client):

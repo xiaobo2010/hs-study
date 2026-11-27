@@ -55,12 +55,14 @@ function previousPeriod(): string {
 }
 
 function defaultMonthlyLimit(plan: PlanKey): number {
+  if (plan === 'ultra') return 6000
   if (plan === 'premium') return 3000
   if (plan === 'owner') return 20000
   return 500
 }
 
 function defaultDailyLimit(plan: PlanKey): number | undefined {
+  if (plan === 'ultra') return 400
   if (plan === 'premium') return 200
   if (plan === 'owner') return undefined
   return 50
@@ -231,15 +233,15 @@ const users: MockUserRecord[] = [
     authentikUid: 'xujiaming',
     username: 'xujiaming',
     email: 'xujiaming@example.com',
-    groupPlan: 'premium',
-    effectivePlan: 'premium',
+    groupPlan: 'free',
+    effectivePlan: 'ultra',
     role: 'student',
     createdAt: daysAgo(7),
     lastLoginAt: hoursAgo(8),
-    quota: { period: currentPeriod(), used: 2764, limit: 3000 },
-    dailyQuota: { period: currentPeriod(), used: 152, limit: 200 },
+    quota: { period: currentPeriod(), used: 4380, limit: 6000 },
+    dailyQuota: { period: currentPeriod(), used: 330, limit: 400 },
     apiKeyCount: 1,
-    grants: [],
+    grants: [{ plan: 'ultra', expiresAt: null, source: 'manual' }],
     redemptions: [],
   },
 ]
@@ -275,7 +277,7 @@ const usageRecords: MockUsageRecord[] = [
   { userId: 9, endpoint: '/assets/{id}/ocr', period: previousPeriod(), calls: 26, units: 52 },
 ]
 
-let nextCodeId = 6
+let nextCodeId = 7
 
 const codes: AdminRedeemCode[] = [
   {
@@ -336,6 +338,18 @@ const codes: AdminRedeemCode[] = [
     expiresAt: null,
     note: '新生体验码',
     createdAt: daysAgo(5),
+    createdBy: 1,
+  },
+  {
+    id: 6,
+    codeHint: 'STAIRS-XXXXXXXX…p9',
+    grants: { plan: 'ultra', planDays: 30 },
+    maxUses: 10,
+    usedCount: 0,
+    enabled: true,
+    expiresAt: daysFromNow(60),
+    note: '高阶体验码',
+    createdAt: daysAgo(1),
     createdBy: 1,
   },
 ]

@@ -371,8 +371,9 @@ async function savePlan() {
             <div>
               <label class="label" :for="`plan-sel-${detail.id}`">目标档位</label>
               <select :id="`plan-sel-${detail.id}`" v-model="planSel" class="input" :disabled="quotaBusy">
-                <option value="free">免费档</option>
-                <option value="premium">赞助档</option>
+                <option value="free">Basic</option>
+                <option value="premium">Plus</option>
+                <option value="ultra">Pro</option>
               </select>
             </div>
             <div>

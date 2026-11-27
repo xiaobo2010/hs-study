@@ -11,7 +11,7 @@ import { askCoachPolish } from './wenshuCoach'
 import { count } from './wenshuEngine'
 import { usePracticeSaver } from './wenshuPracticeSave'
 import { copyText, showToast } from './wenshuStore'
-import { flowArchivePayload, flowFullText, flowReviewContentKey } from './compositionFlow'
+import { flowArchivePayload, flowFullText, flowReviewContentKey, flowTransitionBlockers } from './compositionFlow'
 import type { WenshuEssay, WenshuFlowDoc, WenshuFlowReviewSession } from './wenshuTypes'
 
 const props = withDefaults(
@@ -45,7 +45,8 @@ watch(() => auth.user?.id ?? '', () => {
 })
 
 const text = computed(() => flowFullText(props.doc))
-const ready = computed(() => count(text.value) >= 20 && !props.disabled)
+const transitionBlockers = computed(() => flowTransitionBlockers(props.doc))
+const ready = computed(() => count(text.value) >= 20 && !transitionBlockers.value.length && !props.disabled)
 const contentKey = computed(() => flowReviewContentKey(props.doc))
 const savedSameCopy = computed(() => Boolean(props.session.savedId) && props.session.savedSnapshot === contentKey.value)
 
@@ -198,7 +199,10 @@ async function archive(): Promise<void> {
 
     <p v-if="reviewing" class="mt-3 text-sm text-ink-faint" role="status">评析中，草稿已保留</p>
     <p v-if="saving" class="mt-3 text-sm text-ink-faint" role="status">正在保存到我的练习…</p>
-    <p v-if="!ready" class="mt-3 text-xs leading-6 text-ink-faint">写到 20 字再评析</p>
+    <p v-if="transitionBlockers.length" class="mt-3 text-xs leading-6 text-danger">
+      过渡段 {{ transitionBlockers.join('、') }} 的「过渡句」还没写（必填），先补上再评析归档。
+    </p>
+    <p v-else-if="!ready" class="mt-3 text-xs leading-6 text-ink-faint">写到 20 字再评析</p>
     <p v-if="reviewError" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
       点评失败：{{ reviewError }}，草稿仍在
     </p>

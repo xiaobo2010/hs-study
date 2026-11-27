@@ -21,6 +21,7 @@ from app.ai.quota import PLAN_RANK, QuotaError
 from app.core import idempotency
 from app.core.admin_audit import quota_audit
 from app.core.deps import get_current_user, require_owner
+from app.core.grants import effective_plan
 from app.core.idempotency import IdempotencyConflict
 from app.db.engine import get_db
 from app.models.ai import AiUsageLog
@@ -198,7 +199,7 @@ async def user_quota(
     user_id: int, owner=Depends(require_owner), db: AsyncSession = Depends(get_db)
 ):
     target = await db.get(User, user_id)
-    plan = target.plan if target else "free"
+    plan = await effective_plan(db, user_id, target.plan if target else "free")
     return await quota_service.snapshot(db, user_id, plan)
 
 
@@ -211,7 +212,7 @@ async def set_quota_limit(
     db: AsyncSession = Depends(get_db),
 ):
     target = await db.get(User, user_id)
-    plan = target.plan if target else "free"
+    plan = await effective_plan(db, user_id, target.plan if target else "free")
     try:
         return await quota_service.set_user_limit(
             db, user_id, body.limit_count, plan, audit=quota_audit(db, request, owner, "quota.limit", user_id),
@@ -225,7 +226,7 @@ async def reset_quota(
     user_id: int, request: Request, owner=Depends(require_owner), db: AsyncSession = Depends(get_db)
 ):
     target = await db.get(User, user_id)
-    plan = target.plan if target else "free"
+    plan = await effective_plan(db, user_id, target.plan if target else "free")
     return await quota_service.reset_used(db, user_id, plan, audit=quota_audit(db, request, owner, "quota.reset", user_id))
 
 

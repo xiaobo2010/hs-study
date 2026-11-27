@@ -67,7 +67,7 @@ interface MockProviderRecord extends AdminAiProvider {
   apiKey: string
 }
 
-let nextModelId = 5
+let nextModelId = 6
 
 const models: MockModelRecord[] = [
   {
@@ -116,6 +116,18 @@ const models: MockModelRecord[] = [
     updatedBy: 1,
     updatedAt: daysAgo(5),
     usage: null,
+    prevUsage: null,
+  },
+  {
+    id: 5,
+    name: 'deepseek-v3.2-pro',
+    displayName: 'DeepSeek V3.2 Pro · 旗舰',
+    rate: 5,
+    minPlan: 'ultra',
+    enabled: true,
+    updatedBy: 1,
+    updatedAt: daysAgo(2),
+    usage: { calls: 96, units: 480 },
     prevUsage: null,
   },
 ]

@@ -29,7 +29,7 @@ export interface BankScoring {
   ruleSource: string | null
 }
 
-export type DifficultyStatus = 'provided' | 'unmapped'
+export type DifficultyStatus = 'provided' | 'estimated' | 'unmapped'
 
 export interface SelfSubcheck {
   label: string
@@ -260,6 +260,7 @@ export function fillSummaryLine(result: BankGradeResult): string | null {
 export function difficultyLabel(difficulty: number | null, status?: DifficultyStatus | null): string | null {
   if (status === 'unmapped') return null
   if (difficulty === null || !Number.isFinite(difficulty)) return null
+  if (status === 'estimated') return `估算难度 ${difficulty} / 3`
   return `难度 ${difficulty} / 3`
 }
 

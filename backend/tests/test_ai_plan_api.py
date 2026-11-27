@@ -11,6 +11,7 @@ from tests.conftest import auth_headers
 
 FREE = auth_headers()
 PREMIUM = auth_headers(uid="uid-premium", username="premium", groups="study-users,study-premium")
+ULTRA = auth_headers(uid="uid-ultra", username="ultra", groups="study-users,study-ultra")
 OWNER = auth_headers(uid="uid-owner", username="owner", groups="admins,study-users")
 
 
@@ -57,6 +58,13 @@ def test_premium_group_maps_to_premium_plan(client):
     assert owner["fuel"]["plan"] == "owner"
     assert owner["fuel"]["limit"] == ai_settings().monthly_af_owner
     assert "daily" not in owner["fuel"]
+
+
+def test_ultra_group_maps_to_ultra_plan(client):
+    body = client.get("/api/v1/ai/quota", headers=ULTRA).json()
+    assert body["fuel"]["plan"] == "ultra"
+    assert body["fuel"]["limit"] == ai_settings().monthly_af_ultra
+    assert body["fuel"]["daily"]["limit"] == ai_settings().daily_af_ultra
 
 
 def test_pricing_endpoint(client):

@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { MessageCircle, PenLine, Plus } from 'lucide-vue-next'
 import { classifyTheme, count, findMaterials } from './wenshuEngine'
+import { motherIdsOfThemes, wenshuMothers } from './wenshuMothers'
 import { useWenshuLibrary } from './wenshuApi'
 import { askCoachImitate } from './wenshuCoach'
 import { goW } from './wenshuNav'
@@ -30,7 +31,7 @@ onBeforeUnmount(() => {
 })
 
 const tab = ref<'all' | 'mine'>('all')
-const themeFilter = ref('')
+const motherFilter = ref('')
 const kw = ref('')
 const openIds = ref<Set<string>>(new Set())
 const savingId = ref('')
@@ -42,15 +43,20 @@ const form = ref<{ id: string; text: string; source: string; themes: string; fra
 const all = computed<(WenshuPassage | WenshuMyPassage)[]>(() => [...(lib.data?.passages ?? []), ...(me.myPassages ?? [])])
 const mine = computed(() => me.myPassages ?? [])
 
-const themes = computed(() => {
-  const map: Record<string, number> = {}
-  all.value.forEach((p) => (p.themes || []).forEach((t) => { map[t] = (map[t] || 0) + 1 }))
-  return Object.keys(map).sort((a, b) => map[b]! - map[a]!).map((t) => ({ t, n: map[t]! }))
+function passageMothers(p: WenshuPassage | WenshuMyPassage): string[] {
+  return motherIdsOfThemes(p.themes)
+}
+
+const motherCounts = computed(() => {
+  const out: Record<string, number> = {}
+  for (const mo of wenshuMothers) out[mo.id] = 0
+  all.value.forEach((p) => passageMothers(p).forEach((id) => { out[id] = (out[id] ?? 0) + 1 }))
+  return out
 })
 
 const list = computed(() => {
   let out = tab.value === 'mine' ? mine.value.slice() : all.value.slice()
-  if (themeFilter.value) out = out.filter((p) => (p.themes || []).includes(themeFilter.value))
+  if (motherFilter.value) out = out.filter((p) => passageMothers(p).includes(motherFilter.value))
   const k = kw.value.trim()
   if (k) out = out.filter((p) => p.text.includes(k))
   return out
@@ -74,7 +80,7 @@ const targetPass = ref('')
 watch(() => route.query.pass, (id) => {
   if (typeof id === 'string' && id) {
     tab.value = 'all'
-    themeFilter.value = ''
+    motherFilter.value = ''
     kw.value = ''
     targetPass.value = id
     openIds.value = new Set([id])
@@ -286,7 +292,7 @@ async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
     >
       <template #actions>
         <button v-if="tab === 'mine'" type="button" class="btn-ink" @click="openForm()">加第一段</button>
-        <button v-else type="button" class="btn-ghost" @click="themeFilter = ''; kw = ''">清掉筛选</button>
+        <button v-else type="button" class="btn-ghost" @click="motherFilter = ''; kw = ''">清掉筛选</button>
       </template>
     </WenshuState>
 
@@ -310,17 +316,18 @@ async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
           <button
             type="button"
             class="chip border"
-            :class="!themeFilter ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-            @click="themeFilter = ''"
+            :class="!motherFilter ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+            @click="motherFilter = ''"
           >全部</button>
           <button
-            v-for="t in themes"
-            :key="t.t"
+            v-for="mo in wenshuMothers"
+            :key="mo.id"
             type="button"
             class="chip border"
-            :class="themeFilter === t.t ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-            @click="themeFilter = t.t"
-          >{{ t.t }} {{ t.n }}</button>
+            :class="motherFilter === mo.id ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+            :title="mo.desc"
+            @click="motherFilter = mo.id"
+          >{{ mo.name }} {{ motherCounts[mo.id] ?? 0 }}</button>
           <label for="pass-kw" class="sr-only">搜语段正文</label>
           <input id="pass-kw" v-model="kw" class="input ml-auto h-9 min-w-36 flex-1 sm:max-w-48" placeholder="搜语段正文" />
         </div>

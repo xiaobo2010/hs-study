@@ -16,8 +16,8 @@ from app.models.ai import AiModel
 
 router = APIRouter(tags=["account"])
 
-PLANS = ("free", "premium")
-RATE_DEFAULTS = {"free": 1, "premium": 3, "owner": 0}
+PLANS = ("free", "premium", "ultra")
+RATE_DEFAULTS = {"free": 1, "premium": 3, "ultra": 5, "owner": 0}
 
 
 def _models_for(plan: str, rows: list[AiModel]) -> list[str]:

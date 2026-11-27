@@ -19,18 +19,30 @@ def test_plan_from_groups_mapping():
     assert plan_from_groups(["study-users", "study-premium"], "student") == "premium"
     assert plan_from_groups(["study-users"], "student") == "free"
     assert plan_from_groups([], "student") == "free"
+    assert plan_from_groups(["study-premium", "study-ultra"], "student") == "ultra"
+    assert plan_from_groups(["study-ultra", "study-premium"], "student") == "ultra"
 
 
 def test_plan_budget_defaults():
     settings = ai_settings()
-    assert settings.plan_map == {"admins": "owner", "study-premium": "premium"}
+    assert settings.plan_map == {
+        "admins": "owner",
+        "study-premium": "premium",
+        "study-ultra": "ultra",
+    }
     assert settings.monthly_af_free == 500
     assert settings.monthly_af_premium == 3000
+    assert settings.monthly_af_ultra == 6000
     assert settings.monthly_af_owner == 0
     assert settings.daily_af_free == 50
     assert settings.daily_af_premium == 200
+    assert settings.daily_af_ultra == 400
     assert settings.daily_af_owner == 0
     assert settings.af_ocr_fixed == 2
+
+
+def test_plan_rank_order():
+    assert quota.PLAN_RANK == {"free": 0, "premium": 1, "ultra": 2, "owner": 3}
 
 
 def test_three_plan_monthly_limits():
@@ -42,6 +54,7 @@ def test_three_plan_monthly_limits():
             for plan, expected in (
                 ("free", settings.monthly_af_free),
                 ("premium", settings.monthly_af_premium),
+                ("ultra", settings.monthly_af_ultra),
                 ("owner", settings.monthly_af_owner),
             ):
                 user = await add_user(db, plan=plan)
@@ -138,6 +151,33 @@ def test_daily_budget_blocks_even_with_monthly_room():
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(ai_settings(), "daily_af_free", 5)
         mp.setattr(ai_settings(), "monthly_af_free", 500)
+        run(scenario())
+
+
+def test_daily_zero_is_finite_denial_for_paid_plans():
+    async def scenario():
+        engine, Session = make_session()
+        await prepare(engine)
+        async with Session() as db:
+            user = await add_user(db)
+            user_id, plan = user.id, user.plan
+            assert quota.daily_limit_for(plan) == 0
+            assert await quota.peek(db, user_id, plan) == (False, 0, ai_settings().monthly_af_free)
+            assert await quota.consume(db, user_id, plan, 1) == (
+                False,
+                0,
+                ai_settings().monthly_af_free,
+            )
+            snap = await quota.snapshot(db, user_id, plan)
+            assert snap["fuel"]["daily"] == {
+                "period": quota.day_period_now(),
+                "used": 0,
+                "limit": 0,
+            }
+        await engine.dispose()
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(ai_settings(), "daily_af_free", 0)
         run(scenario())
 
 

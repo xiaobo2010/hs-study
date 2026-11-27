@@ -1,0 +1,520 @@
+{
+ "base": "/home/xiaobo2010/hs-study/data/seeds/math/gaokao/release/questions_20261123_release.jsonl",
+ "base_sha256": "487544f598ce9ff3782883ae4566a35d2d62663b8cf8954e4a11e22a7ef7881e",
+ "delta": "/tmp/opencode/hs-math-supplement-20261127/proposed_delta_20261128.jsonl",
+ "delta_records": 31,
+ "records": {
+  "gaokao-math:2022:shanghai:q01": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q02": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q03": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q04": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q05": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q06": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q07": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q08": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q09": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q10": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q11": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q13": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q14": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2022:shanghai:q15": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": [
+    "pending"
+   ]
+  },
+  "gaokao-math:2022:shanghai:q16": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q01": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q02": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q04": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q05": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q06": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q07": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q08": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q09": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q10": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q11": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q12": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q13": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q14": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q15": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2023:national-b-li:q16": {
+   "changed": [
+    "explanation",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  },
+  "gaokao-math:2025:beijing:q15": {
+   "changed": [
+    "answer",
+    "stem.source.content_hash",
+    "stem.source.revision",
+    "stem.source.scope_note",
+    "stem.warnings"
+   ],
+   "unexpected": [],
+   "new_keys": [],
+   "legacy_ok": true,
+   "new_contract_ok": true,
+   "verification_status": "pending",
+   "difficulty": null,
+   "figure_statuses": []
+  }
+ },
+ "legacy_keyset_ok": true,
+ "new_contract_ok": true,
+ "ok": true,
+ "summary": {
+  "ok": true,
+  "records": 31,
+  "legacy_keyset_ok": true,
+  "new_contract_ok": true,
+  "with_unexpected_changes": 0,
+  "with_new_keys": 0,
+  "all_pending": true,
+  "all_difficulty_null": true,
+  "any_ready_figure": false
+ }
+}

@@ -26,6 +26,7 @@ from app.models.library import Courseware, LibraryResource
 from app.models.memory import MemoryItem
 from app.models.note import MathNote
 from app.models.writing import WritingFeedback, WritingMaterial, WritingVersion, WritingWork
+from app.models.user import User
 from app.schemas.library import (
     CalculationPayload,
     FunctionPlotPayload,
@@ -36,6 +37,7 @@ from app.schemas.library import (
     WritingPracticePayload,
 )
 from app.services.courseware_html import SanitizeError, sanitize_svg
+from app.services.library import lock_resource_write
 from app.services.memory_sync import (
     MATERIAL_SOURCE_TYPE,
     delete_source_memory,
@@ -56,9 +58,11 @@ LIBRARY_KINDS = frozenset(
         "math_note",
         "memory",
         "coach_session",
+        "web_capture",
+        "math_bank_draft",
     }
 )
-RESOURCE_KINDS = frozenset({"courseware", "function_plot", "calculation", "writing_practice"})
+RESOURCE_KINDS = frozenset({"courseware", "function_plot", "calculation", "writing_practice", "web_capture", "math_bank_draft"})
 RENAMABLE_KINDS = frozenset(
     {
         "courseware",
@@ -71,6 +75,8 @@ RENAMABLE_KINDS = frozenset(
 )
 DELETABLE_KINDS = frozenset(
     {
+        "web_capture",
+        "math_bank_draft",
         "courseware",
         "function_plot",
         "calculation",
@@ -195,6 +201,10 @@ def _entry(
         href = "/math/mistakes"
     elif kind == "memory":
         href = f"/library/memories?memory={row_id}"
+    elif kind == "web_capture":
+        href = f"/math/bank/intake?captureId={row_id}"
+    elif kind == "math_bank_draft":
+        href = f"/math/bank/intake?draftId={row_id}"
     else:
         href = "/library"
     view = {
@@ -283,7 +293,7 @@ async def _collect_entries(
     wanted = kind is not None
     needle = query.casefold() if query else None
 
-    if not wanted or kind in {"courseware", "function_plot", "calculation"}:
+    if not wanted or kind in {"courseware", "function_plot", "calculation", "web_capture", "math_bank_draft"}:
         rows = (
             await db.execute(
                 select(
@@ -583,6 +593,8 @@ async def library_detail(db: AsyncSession, user: CurrentUser, kind: str, row_id:
             )
             detail["courseware"] = _courseware_meta(row, courseware)
             detail["pages"] = pages or []
+            detail["payload"] = None
+        elif row.kind in {"web_capture", "math_bank_draft"}:
             detail["payload"] = None
         else:
             detail["payload"] = row.payload or {}
@@ -1172,6 +1184,8 @@ async def delete_library_item(
     kind, row_id = decode_library_id(resource_id)
     if kind not in DELETABLE_KINDS:
         raise HTTPException(status_code=422, detail="library_not_deletable")
+    if kind in {"web_capture", "math_bank_draft"}:
+        await lock_resource_write(db, User, user.id)
     if kind == "writing_material":
         material = await db.scalar(
             select(WritingMaterial).where(
@@ -1220,6 +1234,21 @@ async def delete_library_item(
         await db.commit()
         return
     row = await _owned_resource(db, kind, row_id, user)
+    if kind == "web_capture":
+        drafts = (await db.scalars(select(LibraryResource).where(
+            LibraryResource.user_id == user.id, LibraryResource.kind == "math_bank_draft",
+        ))).all()
+        if any(
+            row.id in (draft.payload or {}).get("capture_ids", [])
+            and not (
+                (draft.payload or {}).get("submitted_at") is not None
+                and (draft.payload or {}).get("review_draft_id") is not None
+            )
+            for draft in drafts
+        ):
+            raise HTTPException(409, "web_capture_used_by_draft")
+    if kind == "math_bank_draft" and (row.payload or {}).get("submitted_at") is not None and (row.payload or {}).get("review_draft_id") is None:
+        raise HTTPException(409, "intake_draft_submitted")
     if kind == "courseware":
         await db.execute(
             delete(Courseware).where(

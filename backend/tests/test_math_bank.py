@@ -270,7 +270,8 @@ def test_question_list_shape_and_filters(client):
     first = body["items"][0]
     assert set(first) == {
         "sourceKey", "title", "year", "paper", "paperName", "number",
-        "questionFormat", "difficulty", "figureStatus", "needsReview",
+        "questionFormat", "difficulty", "difficultyStatus", "difficultySource",
+        "figureStatus", "needsReview",
         "verificationStatus", "answerable", "practiceReady", "scoring",
     }
     assert "answer" not in first and "explanation" not in first
@@ -354,6 +355,7 @@ def test_question_detail_hides_answer_and_explanation(client):
     assert body["hasExplanation"] is True
     assert set(body["stem"]) == {
         "text", "rawText", "options", "blankCount", "subquestionCount", "figures",
+        "difficultyStatus", "difficultySource",
     }
     assert set(body["stem"]["options"][0]) == {"key", "text", "rawText", "figure"}
     assert body["attribution"] == f"{YEAR}年fixture · DxAThing 汇编（CC BY-SA 4.0）"

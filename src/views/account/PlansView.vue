@@ -1,93 +1,87 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { HardDrive, Sparkles, Ticket } from 'lucide-vue-next'
+import { Sparkles, Ticket } from 'lucide-vue-next'
 import { fetchPlans, fetchStorage, type PlanView, type StorageUsage } from '@/api/account'
 import { fetchMemoryQuota, type MemoryQuota } from '@/api/memory'
 import { fetchSponsorStatus, type SponsorStatus } from '@/api/sponsor'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
-import { accountPlanBadgeClass, accountPlanLabel, formatBytes, formatDate } from './plan'
+import PlanCard from '@/components/account/PlanCard.vue'
+import PlanSteps from '@/components/account/PlanSteps.vue'
+import UsageMeter from '@/components/account/UsageMeter.vue'
+import {
+  accountPlanBadgeClass,
+  accountPlanLabel,
+  formatBytes,
+  formatDate,
+  planRows,
+  planStepCount,
+  planToneOf,
+} from './plan'
 
 const loading = ref(true)
 const plans = ref<PlanView[]>([])
+const plansError = ref('')
 const storage = ref<StorageUsage | null>(null)
+const storageError = ref('')
 const status = ref<SponsorStatus | null>(null)
+const statusError = ref('')
 const memoryQuota = ref<MemoryQuota | null>(null)
 const memoryQuotaFailed = ref(false)
-const loadError = ref('')
 const redeemRoute = '/account/redeem'
 
 const effectivePlan = computed(() => status.value?.effectivePlan ?? storage.value?.plan ?? null)
 const afUnlimited = computed(
-  () => (status.value?.fuel.unlimited ?? false) || effectivePlan.value === 'owner',
+  () => status.value?.fuel.unlimited === true || effectivePlan.value === 'owner',
 )
+const tone = computed(() => planToneOf(effectivePlan.value ?? 'free'))
+const steps = computed(() => planStepCount(effectivePlan.value ?? 'free'))
+const planName = computed(() => (effectivePlan.value ? accountPlanLabel(effectivePlan.value) : '—'))
 
-function isCurrent(key: PlanView['key']): boolean {
-  return effectivePlan.value === key
-}
-
-function storageLimitText(plan: PlanView): string {
-  return plan.storageMb > 0 ? `${formatBytes(plan.storageMb * 1024 * 1024)}` : '不限'
-}
-
-function storagePct(bytes: number, limit: number): number {
-  if (limit <= 0) return 0
-  return Math.min(100, Math.max(0, Math.round((bytes / limit) * 100)))
-}
-
-const fuelPct = computed(() => {
-  const f = status.value?.fuel
-  if (!f || f.limit <= 0) return 0
-  return Math.min(100, Math.max(0, Math.round((f.used / f.limit) * 100)))
+const statusNote = computed(() => {
+  const st = status.value
+  if (!st) return ''
+  if (effectivePlan.value === 'owner') return '管理账号，AF 额度不限量。'
+  if (st.grant) {
+    return `兑换码档位，${st.grant.expiresAt ? `${formatDate(st.grant.expiresAt)} 到期` : '长期有效'}。`
+  }
+  return `随账号分组（${accountPlanLabel(st.groupPlan)}）。`
 })
-
-const memoryPct = computed(() => {
-  const q = memoryQuota.value
-  if (!q || typeof q.limit !== 'number' || q.limit <= 0) return 0
-  return Math.min(100, Math.max(0, Math.round((q.used / q.limit) * 100)))
-})
-
-const memoryUsageText = computed(() => {
-  const q = memoryQuota.value
-  if (!q) return memoryQuotaFailed.value ? '记忆用量暂不可用' : '记忆用量读取中…'
-  const limit = typeof q.limit === 'number' ? `${q.limit} 条` : q.limit === null ? '不限' : '—'
-  return `当前账户已用记忆 ${q.used} 条 · 上限 ${limit}`
-})
-
-function memoryLimitText(plan: PlanView): string {
-  const value: number | null | undefined = plan.memoryLimit
-  if (value === undefined) return '—'
-  if (value === null) return '不限'
-  return `${value} 条`
-}
 
 const storageView = computed(() => {
   const s = storage.value
   if (!s) return null
   return {
-    used: formatBytes(s.usedBytes),
-    limit: s.limitBytes > 0 ? formatBytes(s.limitBytes) : '不限',
-    pct: storagePct(s.usedBytes, s.limitBytes),
-    assets: `${s.assets.count} 个文件 · ${formatBytes(s.assets.bytes)}`,
-    texts: formatBytes(s.texts.bytes),
-    danger: s.limitBytes > 0 && s.usedBytes > s.limitBytes,
+    used: s.usedBytes,
+    limit: s.limitBytes,
+    usedText: formatBytes(s.usedBytes),
+    limitText: formatBytes(s.limitBytes),
+    detail: `附件文件 ${s.assets.count} 个 · ${formatBytes(s.assets.bytes)}｜习作与素材文本 ${formatBytes(s.texts.bytes)}`,
   }
 })
 
-function planRows(plan: PlanView): { label: string; value: string }[] {
-  return [
-    { label: '月度 AF 额度', value: String(plan.monthlyAf) },
-    { label: '日 AF 额度', value: String(plan.dailyAf) },
-    { label: '记忆条目额度', value: memoryLimitText(plan) },
-    { label: '存储空间', value: storageLimitText(plan) },
-    { label: '单文件上传上限', value: plan.maxUploadMb > 0 ? `${plan.maxUploadMb} MB` : '不限' },
-    {
-      label: '请求速率倍率',
-      value: plan.rateMultiplier > 0 ? `基础速率 ×${plan.rateMultiplier}` : '不限速',
-    },
-    { label: '可用模型', value: plan.key === 'free' ? '基础模型' : '更多高级模型' },
-  ]
-}
+const memoryDetail = computed(() => {
+  const q = memoryQuota.value
+  if (q && q.canCreate === false) return '已达上限，无法新增记忆'
+  return ''
+})
+
+const matrix = computed(() =>
+  (['free', 'premium', 'ultra'] as const).map((key) => {
+    const family = planToneOf(key)
+    const plan = plans.value.find((p) => String(p.key) === key) ?? null
+    return {
+      planKey: key,
+      name: accountPlanLabel(key),
+      steps: planStepCount(key),
+      tone: family,
+      active: effectivePlan.value !== null && String(effectivePlan.value) === key,
+      upcoming: plan === null && plansError.value === '',
+      tagline: key === 'ultra' ? 'Plus 的两倍权益' : '',
+      rows: planRows(plan),
+    }
+  }),
+)
 
 let alive = true
 
@@ -107,19 +101,35 @@ onMounted(async () => {
       memoryQuota.value = null
       memoryQuotaFailed.value = true
     })
-  try {
-    // 三端点并行：套餐矩阵 / 空间用量 / 当前档位与 fuel
-    const [p, s, st] = await Promise.all([fetchPlans(), fetchStorage(), fetchSponsorStatus()])
-    if (!alive) return
-    plans.value = p.plans.filter(plan => plan.key === 'free' || plan.key === 'premium')
-    storage.value = s
-    status.value = st
-  } catch (err) {
-    if (!alive) return
-    loadError.value = err instanceof Error ? err.message : String(err)
-  } finally {
-    if (alive) loading.value = false
+  const [plansRes, storageRes, statusRes] = await Promise.allSettled([
+    fetchPlans(),
+    fetchStorage(),
+    fetchSponsorStatus(),
+  ])
+  if (!alive) return
+  if (plansRes.status === 'fulfilled') {
+    plans.value = plansRes.value.plans
+    plansError.value = ''
+  } else {
+    plansError.value = plansRes.reason instanceof Error ? plansRes.reason.message : String(plansRes.reason)
   }
+  if (storageRes.status === 'fulfilled') {
+    storage.value = storageRes.value
+    storageError.value = ''
+  } else {
+    storage.value = null
+    storageError.value =
+      storageRes.reason instanceof Error ? storageRes.reason.message : String(storageRes.reason)
+  }
+  if (statusRes.status === 'fulfilled') {
+    status.value = statusRes.value
+    statusError.value = ''
+  } else {
+    status.value = null
+    statusError.value =
+      statusRes.reason instanceof Error ? statusRes.reason.message : String(statusRes.reason)
+  }
+  loading.value = false
 })
 </script>
 
@@ -129,145 +139,149 @@ onMounted(async () => {
       class="mb-5"
       eyebrow="我的 · 账户"
       title="账户与套餐"
-      description="查看档位、AF 与存储用量，比较各档位权益。"
+      description="账户状态、每日与每月 AF、存储用量一览，并对比 Basic / Plus / Pro 权益。"
     />
 
     <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint">正在加载账户信息…</div>
 
     <div v-else class="space-y-4">
-      <p v-if="loadError" class="card border-l-2 border-danger p-3 text-[13px] text-danger" aria-live="polite">
-        账户信息加载失败：{{ loadError }}
-      </p>
+      <section
+        class="card account-reveal relative overflow-hidden p-5 md:p-6"
+        :class="`plan-tone-${tone}`"
+      >
+        <div class="pointer-events-none absolute -top-6 -right-6 opacity-[0.08]" aria-hidden="true">
+          <PlanSteps :steps="steps" :tone="tone" :width="220" />
+        </div>
 
-      <div class="card p-5 md:p-6">
-        <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="relative flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2">
             <Sparkles class="h-4 w-4 text-ink-faint" aria-hidden="true" />
-            <h2 class="font-display text-xl font-medium text-ink">当前状态</h2>
+            <h2 class="font-display text-xl font-medium text-ink">账户状态</h2>
           </div>
-          <span
-            v-if="effectivePlan && effectivePlan !== 'owner'"
-            class="inline-flex h-6 select-none items-center rounded-full px-2.5 text-2xs font-medium"
-            :class="accountPlanBadgeClass(effectivePlan)"
-          >
-            {{ accountPlanLabel(effectivePlan) }}
-          </span>
+          <RouterLink :to="redeemRoute" class="btn-brand inline-flex min-h-11 items-center">
+            <Ticket class="mr-1.5 h-4 w-4" aria-hidden="true" />使用兑换码升级
+          </RouterLink>
         </div>
 
-        <template v-if="status">
-          <div class="mt-4 w-full max-w-[420px]">
-            <div class="flex items-baseline justify-between gap-2">
-              <span class="text-2xs text-ink-faint">月度 AF</span>
-              <span class="text-sm tabular-nums" :class="!afUnlimited && status.fuel.limit > 0 && status.fuel.used > status.fuel.limit ? 'font-medium text-danger' : 'text-ink-soft'">
-                {{ status.fuel.used }} / {{ afUnlimited ? '无限' : status.fuel.limit }}
+        <div class="relative mt-5 flex items-center gap-4">
+          <PlanSteps :steps="steps" :tone="tone" :width="64" />
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-display text-3xl font-medium text-ink">{{ planName }}</span>
+              <span
+                v-if="effectivePlan"
+                class="inline-flex h-6 select-none items-center rounded-full px-2.5 text-2xs font-medium"
+                :class="accountPlanBadgeClass(effectivePlan)"
+              >
+                {{ effectivePlan === 'owner' ? '管理账号' : '当前档位' }}
               </span>
             </div>
-            <div v-if="!afUnlimited" class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]" role="img" :aria-label="`已用 ${status.fuel.used}，上限 ${status.fuel.limit}`">
-              <div
-                class="h-full rounded-full"
-                :class="status.fuel.limit > 0 && status.fuel.used > status.fuel.limit ? 'bg-danger' : fuelPct >= 80 ? 'bg-warn' : 'bg-brand'"
-                :style="{ width: `${fuelPct}%` }"
+            <p v-if="statusNote" class="mt-1 text-[13px] text-ink-faint">{{ statusNote }}</p>
+          </div>
+        </div>
+
+        <div class="relative mt-6 grid gap-5 sm:grid-cols-2">
+          <div class="rounded-xl bg-ink/[0.03] p-4">
+            <template v-if="status">
+              <UsageMeter
+                v-if="status.fuel.daily"
+                label="每日 AF"
+                :used="status.fuel.daily.used"
+                :limit="status.fuel.daily.limit"
+                :unlimited="afUnlimited"
               />
-            </div>
-            <p v-if="status.fuel.daily" class="mt-2 text-2xs text-ink-faint">
-              今日：{{ status.fuel.daily.used }} / {{ afUnlimited ? '无限' : status.fuel.daily.limit }} AF
+              <p v-else class="text-2xs text-ink-faint">
+                {{ afUnlimited ? '每日不限额；今日用量暂未提供' : '每日 AF：接口暂未提供每日额度。' }}
+              </p>
+            </template>
+            <p v-else class="text-[13px] text-danger">
+              每日 AF 暂不可用{{ statusError ? `：${statusError}` : '' }}
             </p>
           </div>
-          <p class="mt-3 text-[13px] text-ink-faint">
-            <template v-if="effectivePlan === 'owner'">管理账号，AF 额度无限。</template>
-            <template v-else-if="status.grant">
-              兑换码档位，{{ status.grant.expiresAt ? `${formatDate(status.grant.expiresAt)} 到期` : '长期有效' }}。
-            </template>
-            <template v-else>随账号分组{{ status.groupPlan !== 'free' ? `（${accountPlanLabel(status.groupPlan)}）` : '（免费档）' }}。</template>
-          </p>
-        </template>
-        <p v-else class="mt-3 text-[14px] text-ink-faint">额度信息暂不可用。</p>
 
-        <RouterLink :to="redeemRoute" class="btn-brand mt-5 inline-flex min-h-11 items-center">
-          <Ticket class="mr-1.5 h-4 w-4" aria-hidden="true" />使用兑换码升级
-        </RouterLink>
-      </div>
-
-      <div class="card p-5 md:p-6">
-        <h2 class="font-display text-xl font-medium text-ink">套餐对比</h2>
-        <p class="mt-1 text-xs text-ink-faint">各档位权益</p>
-        <div class="mt-5 grid gap-4 sm:grid-cols-2">
-          <div
-            v-for="plan in plans"
-            :key="plan.key"
-            class="rounded-2xl border p-5 transition-shadow"
-            :class="isCurrent(plan.key) ? 'border-brand/40 ring-2 ring-brand/30' : 'border-line'"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-display text-lg font-medium text-ink">{{ accountPlanLabel(plan.key) }}</span>
-              <span
-                class="inline-flex h-6 select-none items-center rounded-full px-2.5 text-2xs font-medium"
-                :class="accountPlanBadgeClass(plan.key)"
-              >{{ accountPlanLabel(plan.key) }}</span>
-            </div>
-            <p v-if="isCurrent(plan.key)" class="mt-1.5 text-2xs font-medium text-brand">当前档位</p>
-            <dl class="mt-4 space-y-2.5">
-              <div v-for="row in planRows(plan)" :key="row.label" class="flex items-baseline justify-between gap-3 text-[14px]">
-                <dt class="shrink-0 text-ink-faint">{{ row.label }}</dt>
-                <dd class="min-w-0 text-right tabular-nums text-ink-soft">{{ row.value }}</dd>
-              </div>
-            </dl>
-          </div>
-        </div>
-        <div class="mt-4 rounded-xl bg-ink/[0.03] p-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="text-[13px] leading-6 text-ink-faint">{{ memoryUsageText }}</p>
-            <RouterLink to="/library/memories" class="inline-flex min-h-10 items-center text-[13px] font-medium text-brand underline underline-offset-4">管理记忆图谱</RouterLink>
-          </div>
-          <div
-            v-if="memoryQuota && typeof memoryQuota.limit === 'number'"
-            class="mt-2 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]"
-            role="img"
-            :aria-label="`记忆已用 ${memoryQuota.used} 条，上限 ${memoryQuota.limit} 条`"
-          >
-            <div
-              class="h-full rounded-full"
-              :class="memoryPct >= 80 ? 'bg-warn' : 'bg-brand'"
-              :style="{ width: `${memoryPct}%` }"
+          <div class="rounded-xl bg-ink/[0.03] p-4">
+            <UsageMeter
+              v-if="status"
+              label="每月 AF"
+              :used="status.fuel.used"
+              :limit="status.fuel.limit"
+              :unlimited="afUnlimited"
             />
+            <p v-else class="text-[13px] text-danger">
+              每月 AF 暂不可用{{ statusError ? `：${statusError}` : '' }}
+            </p>
           </div>
-        </div>
-      </div>
 
-      <div class="card p-5 md:p-6">
-        <div class="flex items-center gap-2">
-          <HardDrive class="h-4 w-4 text-ink-faint" aria-hidden="true" />
-          <h2 class="font-display text-xl font-medium text-ink">空间用量</h2>
-        </div>
-        <template v-if="storageView">
-          <div class="mt-4 w-full max-w-[420px]">
-            <div class="flex items-baseline justify-between gap-2">
-              <span class="text-2xs text-ink-faint">已用空间</span>
-              <span class="text-sm tabular-nums" :class="storageView.danger ? 'font-medium text-danger' : 'text-ink-soft'">
-                {{ storageView.used }} / {{ storageView.limit }}
-              </span>
-            </div>
-            <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]" role="img" :aria-label="`已用 ${storageView.used}，上限 ${storageView.limit}`">
-              <div
-                class="h-full rounded-full"
-                :class="storageView.danger ? 'bg-danger' : storageView.pct >= 80 ? 'bg-warn' : 'bg-brand'"
-                :style="{ width: `${storageView.pct}%` }"
-              />
-            </div>
+          <div class="rounded-xl bg-ink/[0.03] p-4">
+            <UsageMeter
+              v-if="storageView"
+              label="存储空间"
+              :used="storageView.used"
+              :limit="storageView.limit"
+              :used-text="storageView.usedText"
+              :limit-text="storageView.limitText"
+              :detail="storageView.detail"
+              :format="formatBytes"
+            />
+            <p v-else class="text-[13px] text-danger">
+              存储空间暂不可用{{ storageError ? `：${storageError}` : '' }}
+            </p>
           </div>
-          <dl class="mt-4 grid gap-3 sm:grid-cols-2">
-            <div class="rounded-xl bg-ink/[0.03] p-3">
-              <dt class="text-2xs text-ink-faint">附件文件</dt>
-              <dd class="mt-1 text-[14px] tabular-nums text-ink-soft">{{ storageView.assets }}</dd>
-            </div>
-            <div class="rounded-xl bg-ink/[0.03] p-3">
-              <dt class="text-2xs text-ink-faint">习作与素材文本</dt>
-              <dd class="mt-1 text-[14px] tabular-nums text-ink-soft">{{ storageView.texts }}</dd>
-            </div>
-          </dl>
-        </template>
-        <p v-else class="mt-3 text-[14px] text-ink-faint">空间用量暂不可用。</p>
-      </div>
+
+          <div class="rounded-xl bg-ink/[0.03] p-4">
+            <template v-if="memoryQuota">
+              <UsageMeter
+                label="记忆条目"
+                :used="memoryQuota.used"
+                :limit="memoryQuota.limit"
+                :detail="memoryDetail"
+              />
+              <RouterLink
+                to="/library/memories"
+                class="mt-2 inline-flex min-h-10 items-center text-[13px] font-medium text-brand underline underline-offset-4"
+              >
+                管理记忆图谱
+              </RouterLink>
+            </template>
+            <p v-else class="text-[13px]" :class="memoryQuotaFailed ? 'text-danger' : 'text-ink-faint'">
+              记忆用量{{ memoryQuotaFailed ? '暂不可用' : '读取中…' }}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card p-5 md:p-6">
+        <h2 class="font-display text-xl font-medium text-ink">套餐对比</h2>
+        <p class="mt-1 text-xs text-ink-faint">Basic / Plus / Pro 各档位权益</p>
+
+        <p
+          v-if="plansError"
+          class="mt-4 rounded-xl border-l-2 border-danger bg-danger/[0.05] p-3 text-[13px] text-danger"
+          aria-live="polite"
+        >
+          套餐信息加载失败：{{ plansError }}，权益数值暂以「—」显示。
+        </p>
+
+        <div class="mt-5 grid gap-5 md:grid-cols-3">
+          <PlanCard
+            v-for="(card, index) in matrix"
+            :key="card.planKey"
+            :name="card.name"
+            :steps="card.steps"
+            :tone="card.tone"
+            :rows="card.rows"
+            :active="card.active"
+            :upcoming="card.upcoming"
+            :tagline="card.tagline"
+            class="account-reveal"
+            :style="{ animationDelay: `${index * 90}ms` }"
+          />
+        </div>
+
+        <p class="mt-4 text-xs leading-6 text-ink-faint">
+          单位时间内允许的请求次数，回答生成速度取决于模型与负载。
+        </p>
+      </section>
     </div>
   </div>
 </template>

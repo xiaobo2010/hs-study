@@ -166,7 +166,7 @@ def test_plans_public_and_gate_filtered(client):
     response = client.get("/api/v1/account/plans")
     assert response.status_code == 200
     plans = {item["key"]: item for item in response.json()["plans"]}
-    assert set(plans) == {"free", "premium"}
+    assert set(plans) == {"free", "premium", "ultra"}
 
     assert plans["premium"]["monthlyAf"] == 3000
     assert plans["premium"]["dailyAf"] == 200
@@ -175,6 +175,14 @@ def test_plans_public_and_gate_filtered(client):
     assert plans["premium"]["memoryLimit"] == 5000
     assert plans["premium"]["rateMultiplier"] == 3
     assert plans["premium"]["models"] == ["gpt-4o-mini", "o3-pro"]
+
+    assert plans["ultra"]["monthlyAf"] == 6000
+    assert plans["ultra"]["dailyAf"] == 400
+    assert plans["ultra"]["storageMb"] == 20480
+    assert plans["ultra"]["maxUploadMb"] == 50
+    assert plans["ultra"]["memoryLimit"] == 10000
+    assert plans["ultra"]["rateMultiplier"] == 5
+    assert plans["ultra"]["models"] == ["gpt-4o-mini", "o3-pro"]
 
     assert plans["free"]["monthlyAf"] == 500
     assert plans["free"]["storageMb"] == 1024

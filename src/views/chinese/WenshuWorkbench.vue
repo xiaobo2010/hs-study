@@ -3,10 +3,15 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   BookMarked,
+  BookOpenText,
   Download,
+  FileText,
+  Layers,
+  PenLine,
   Quote,
   ScanLine,
   Search,
+  Sparkles,
   Upload,
   UserRound,
 } from 'lucide-vue-next'
@@ -44,6 +49,17 @@ const dailyCard = computed(() => {
 
 const query = ref('')
 const searchOpen = ref(false)
+
+const quickLinks = [
+  { key: 'essays', title: '范文库', desc: '整篇精读，逐段看功能', icon: BookOpenText, go: () => goW(router, 'essays') },
+  { key: 'passages', title: '语段赏析', desc: '精彩语段的骨架与仿写', icon: Quote, go: () => goW(router, 'passages') },
+  { key: 'cards', title: '素材库', desc: '人物、金句、事例随取随用', icon: Layers, go: () => goMaterials(router) },
+  { key: 'questions', title: '真题题库', desc: '真题、母题分类与可写角度', icon: FileText, go: () => goW(router, 'questions') },
+  { key: 'langup', title: '语言升格', desc: '观点句与论证表达训练', icon: Sparkles, go: () => goW(router, 'langup') },
+  { key: 'rewrite', title: '片段修改', desc: '形式体检与片段改写', icon: PenLine, go: () => goW(router, 'rewrite') },
+  { key: 'parse', title: '结构分析', desc: '拆解段落范式与形式要素', icon: ScanLine, go: () => goW(router, 'parse') },
+  { key: 'history', title: '习作库', desc: '历次习作、批注与导出', icon: BookMarked, go: () => void router.push('/chinese/composition/essay?tab=history') },
+]
 
 const results = computed(() => {
   const q = query.value.trim()
@@ -167,14 +183,29 @@ function importBackup(event: Event): void {
     </section>
 
     <template v-if="lib.data">
-      <section class="card paper-workspace relative mt-5 overflow-hidden p-5 sm:p-6" aria-label="书库概览">
-        <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">书 库 概 览</p>
+      <section class="card paper-workspace relative mt-5 overflow-hidden p-5 sm:p-6" aria-label="快捷入口">
+        <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">快 捷 入 口</p>
         <h2 class="mt-2 font-display text-2xl font-medium leading-snug text-ink">把「写得还行」<br class="hidden sm:block" />变成「每一步都有依据」</h2>
         <div class="mt-4 flex flex-wrap items-center gap-2">
           <RouterLink to="/chinese/composition/essay" class="btn-ink min-h-11">开始写作文</RouterLink>
           <RouterLink to="/library?tab=practice" class="btn-ghost min-h-11">
             <UserRound class="h-4 w-4" aria-hidden="true" />我的练习
           </RouterLink>
+        </div>
+        <div class="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <button
+            v-for="item in quickLinks"
+            :key="item.key"
+            type="button"
+            class="group flex min-w-0 items-start gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-3 text-left transition-colors hover:border-chinese/30 hover:bg-chinese/[0.04]"
+            @click="item.go()"
+          >
+            <component :is="item.icon" class="mt-0.5 h-4 w-4 shrink-0 text-chinese" aria-hidden="true" />
+            <span class="min-w-0">
+              <b class="block break-words text-sm font-medium text-ink">{{ item.title }}</b>
+              <span class="mt-0.5 block break-words text-xs leading-5 text-ink-faint">{{ item.desc }}</span>
+            </span>
+          </button>
         </div>
       </section>
 

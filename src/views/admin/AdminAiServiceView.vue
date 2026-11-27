@@ -164,8 +164,9 @@ async function loadModels() {
 }
 
 const planGateLabel: Record<AdminAiPlanGate, string> = {
-  free: '免费档及以上',
-  premium: '赞助档及以上',
+  free: 'Basic 及以上',
+  premium: 'Plus 及以上',
+  ultra: 'Pro 及以上',
   owner: '仅 owner',
 }
 
@@ -1064,8 +1065,9 @@ onBeforeUnmount(() => {
           <label class="label" :for="`model-plan-${editing.id}`">档位门</label>
           <select :id="`model-plan-${editing.id}`" v-model="editMinPlan" class="input" :disabled="editSaving">
             <option value="">不限</option>
-            <option value="free">免费档及以上</option>
-            <option value="premium">赞助档及以上</option>
+            <option value="free">Basic 及以上</option>
+            <option value="premium">Plus 及以上</option>
+            <option value="ultra">Pro 及以上</option>
             <option value="owner">仅 owner</option>
           </select>
         </div>

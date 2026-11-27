@@ -1,0 +1,522 @@
+{
+  "scope": "render correctness for gaokao-math:2023:new-2:q16 editorial figures",
+  "files": {
+    "q16-stem.svg": {
+      "bytes": 77266,
+      "sha256": "0274dfcbc408065cf40202f77da78a21fde36be349b5534fb1f10eef5653bbf9"
+    },
+    "q16-solution.svg": {
+      "bytes": 79702,
+      "sha256": "eae77efbd2c4616bc41166c273a03f55c92b7b85bcaf5faaa2112234c673f278"
+    }
+  },
+  "ok": true,
+  "errors": [],
+  "checks": {
+    "stem: xml-declaration": {
+      "pass": true,
+      "detail": "first line"
+    },
+    "stem: root-size": {
+      "pass": true,
+      "detail": "390x264"
+    },
+    "stem: no-unsafe-markup": {
+      "pass": true,
+      "detail": "clean"
+    },
+    "stem: fixed-clip-id": {
+      "pass": true,
+      "detail": "q16-stem-clip"
+    },
+    "stem: single-clip": {
+      "pass": true,
+      "detail": "clipPath count 1"
+    },
+    "stem: no-omega-phi-formula-answer-leak": {
+      "pass": true,
+      "detail": "clean (scanned text corpus: \"1\\n2\\n2π\\n3\\nO\\nx\\ny\\nA\\nB\\n函数曲线与直线 y=1/2 相交的示意图\\n依据已存解析重绘的示意图（原创算法绘制）：曲线与水平直线 y=1/2 交于 A、B 两点，y 轴标有 1/2 刻度，x 轴标有 2π/3 刻度。\")"
+    },
+    "solution: xml-declaration": {
+      "pass": true,
+      "detail": "first line"
+    },
+    "solution: root-size": {
+      "pass": true,
+      "detail": "390x264"
+    },
+    "solution: no-unsafe-markup": {
+      "pass": true,
+      "detail": "clean"
+    },
+    "solution: fixed-clip-id": {
+      "pass": true,
+      "detail": "q16-solution-clip"
+    },
+    "solution: single-clip": {
+      "pass": true,
+      "detail": "clipPath count 1"
+    },
+    "solution: has-formula": {
+      "pass": true,
+      "detail": "y = sin(4x − 2π/3)"
+    },
+    "math: A-crossing": {
+      "pass": true,
+      "detail": "f(5pi/24)=0.5000000000000002"
+    },
+    "math: B-crossing": {
+      "pass": true,
+      "detail": "f(3pi/8)=0.49999999999999994"
+    },
+    "math: AB-distance": {
+      "pass": true,
+      "detail": "B-A=0.5235987755982988"
+    },
+    "math: C-crossing": {
+      "pass": true,
+      "detail": "f(17pi/24)=0.5000000000000008"
+    },
+    "math: C-period-from-A": {
+      "pass": true,
+      "detail": "C-A=1.5707963267948966"
+    },
+    "math: Z-zero": {
+      "pass": true,
+      "detail": "f(2pi/3)=-2.4492935982947064e-16"
+    },
+    "math: Z-rising": {
+      "pass": true,
+      "detail": "f'(2pi/3)=4"
+    },
+    "math: A-rising": {
+      "pass": true,
+      "detail": "f'(5pi/24)=3.464101615137754"
+    },
+    "math: B-falling": {
+      "pass": true,
+      "detail": "f'(3pi/8)=-3.464101615137755"
+    },
+    "math: f(pi)": {
+      "pass": true,
+      "detail": "f(pi)=-0.8660254037844387 (reference only, not drawn)"
+    },
+    "stem: viewport-meta": {
+      "pass": true,
+      "detail": "{\"window\":[-0.7,-1.4,2.9,1.4],\"plotrect\":[26,24,348,210]}"
+    },
+    "stem: curve-path-present": {
+      "pass": true,
+      "detail": "d length 36896"
+    },
+    "stem: line-path-present": {
+      "pass": true,
+      "detail": "d length 35504"
+    },
+    "stem: curve-samples": {
+      "pass": true,
+      "detail": "2401 vertices"
+    },
+    "stem: curve-numeric-error": {
+      "pass": true,
+      "detail": "max |drawn - sin(4x-2pi/3)| = 6.665e-6 (data units)"
+    },
+    "stem: curve-monotonic-x": {
+      "pass": true,
+      "detail": "x strictly increasing"
+    },
+    "stem: curve-span": {
+      "pass": true,
+      "detail": "px 26.00..374.00"
+    },
+    "stem: curve-bbox-nonempty": {
+      "pass": true,
+      "detail": "{\"minX\":26,\"maxX\":374,\"minY\":54,\"maxY\":204}"
+    },
+    "stem: curve-bbox-inside-canvas": {
+      "pass": true,
+      "detail": "{\"minX\":26,\"maxX\":374,\"minY\":54,\"maxY\":204}"
+    },
+    "stem: halfline-flat-at-y-half": {
+      "pass": true,
+      "detail": "2401 vertices"
+    },
+    "stem: halfline-span": {
+      "pass": true,
+      "detail": "px 26.00..374.00"
+    },
+    "stem: path-#876044-nonempty": {
+      "pass": true,
+      "detail": "2401 vertices"
+    },
+    "stem: path-#326d76-nonempty": {
+      "pass": true,
+      "detail": "2401 vertices"
+    },
+    "solution: viewport-meta": {
+      "pass": true,
+      "detail": "{\"window\":[-0.7,-1.4,2.9,1.4],\"plotrect\":[26,24,348,210]}"
+    },
+    "solution: curve-path-present": {
+      "pass": true,
+      "detail": "d length 36896"
+    },
+    "solution: line-path-present": {
+      "pass": true,
+      "detail": "d length 35504"
+    },
+    "solution: curve-samples": {
+      "pass": true,
+      "detail": "2401 vertices"
+    },
+    "solution: curve-numeric-error": {
+      "pass": true,
+      "detail": "max |drawn - sin(4x-2pi/3)| = 6.665e-6 (data units)"
+    },
+    "solution: curve-monotonic-x": {
+      "pass": true,
+      "detail": "x strictly increasing"
+    },
+    "solution: curve-span": {
+      "pass": true,
+      "detail": "px 26.00..374.00"
+    },
+    "solution: curve-bbox-nonempty": {
+      "pass": true,
+      "detail": "{\"minX\":26,\"maxX\":374,\"minY\":54,\"maxY\":204}"
+    },
+    "solution: curve-bbox-inside-canvas": {
+      "pass": true,
+      "detail": "{\"minX\":26,\"maxX\":374,\"minY\":54,\"maxY\":204}"
+    },
+    "solution: halfline-flat-at-y-half": {
+      "pass": true,
+      "detail": "2401 vertices"
+    },
+    "solution: halfline-span": {
+      "pass": true,
+      "detail": "px 26.00..374.00"
+    },
+    "solution: path-#876044-nonempty": {
+      "pass": true,
+      "detail": "2401 vertices"
+    },
+    "solution: path-#326d76-nonempty": {
+      "pass": true,
+      "detail": "2401 vertices"
+    },
+    "stem: point-A-on-curve": {
+      "pass": true,
+      "detail": "data-coord (0.654498,0.500000) f(x)=0.49999837361077637 (tol 5e-6: data-coord rounded to 6 dp)"
+    },
+    "stem: point-A-position": {
+      "pass": true,
+      "detail": "cx=156.935 expected 156.935"
+    },
+    "stem: point-A-radius": {
+      "pass": true,
+      "detail": "r=3"
+    },
+    "stem: point-B-on-curve": {
+      "pass": true,
+      "detail": "data-coord (1.178097,0.500000) f(x)=0.5000008490378066 (tol 5e-6: data-coord rounded to 6 dp)"
+    },
+    "stem: point-B-position": {
+      "pass": true,
+      "detail": "cx=207.549 expected 207.549"
+    },
+    "stem: point-B-radius": {
+      "pass": true,
+      "detail": "r=3"
+    },
+    "stem: tick-half-position": {
+      "pass": true,
+      "detail": "93.667,91.5"
+    },
+    "stem: tick-2pi3-position": {
+      "pass": true,
+      "detail": "296.125,125,133 must straddle y=0 at x=2pi/3"
+    },
+    "stem: tick-2pi3-math": {
+      "pass": true,
+      "detail": "rising zero at 2pi/3"
+    },
+    "stem: label-half-text": {
+      "pass": true,
+      "detail": "[\"1\",\"2\"]"
+    },
+    "stem: label-half-bar": {
+      "pass": true,
+      "detail": "{\"x1\":77.167,\"x2\":88.167,\"y1\":91.5,\"y2\":91.5}"
+    },
+    "stem: label-2pi3-text": {
+      "pass": true,
+      "detail": "[\"2π\",\"3\"]"
+    },
+    "stem: label-2pi3-bar": {
+      "pass": true,
+      "detail": "{\"x1\":270.875,\"x2\":291.375,\"y1\":112,\"y2\":112}"
+    },
+    "stem: label-origin-text": {
+      "pass": true,
+      "detail": "[\"O\"]"
+    },
+    "stem: label-axis-x-text": {
+      "pass": true,
+      "detail": "[\"x\"]"
+    },
+    "stem: label-axis-y-text": {
+      "pass": true,
+      "detail": "[\"y\"]"
+    },
+    "stem: label-A-text": {
+      "pass": true,
+      "detail": "[\"A\"]"
+    },
+    "stem: label-B-text": {
+      "pass": true,
+      "detail": "[\"B\"]"
+    },
+    "stem: annotation-set": {
+      "pass": true,
+      "detail": "missing=- extra=-"
+    },
+    "solution: point-A-on-curve": {
+      "pass": true,
+      "detail": "data-coord (0.654498,0.500000) f(x)=0.49999837361077637 (tol 5e-6: data-coord rounded to 6 dp)"
+    },
+    "solution: point-A-position": {
+      "pass": true,
+      "detail": "cx=156.935 expected 156.935"
+    },
+    "solution: point-A-radius": {
+      "pass": true,
+      "detail": "r=3"
+    },
+    "solution: point-B-on-curve": {
+      "pass": true,
+      "detail": "data-coord (1.178097,0.500000) f(x)=0.5000008490378066 (tol 5e-6: data-coord rounded to 6 dp)"
+    },
+    "solution: point-B-position": {
+      "pass": true,
+      "detail": "cx=207.549 expected 207.549"
+    },
+    "solution: point-B-radius": {
+      "pass": true,
+      "detail": "r=3"
+    },
+    "solution: point-C-on-curve": {
+      "pass": true,
+      "detail": "data-coord (2.225295,0.500000) f(x)=0.5000007056623784 (tol 5e-6: data-coord rounded to 6 dp)"
+    },
+    "solution: point-C-position": {
+      "pass": true,
+      "detail": "cx=308.778 expected 308.779"
+    },
+    "solution: point-C-radius": {
+      "pass": true,
+      "detail": "r=3"
+    },
+    "solution: tick-half-position": {
+      "pass": true,
+      "detail": "93.667,91.5"
+    },
+    "solution: tick-2pi3-position": {
+      "pass": true,
+      "detail": "296.125,125,133 must straddle y=0 at x=2pi/3"
+    },
+    "solution: tick-2pi3-math": {
+      "pass": true,
+      "detail": "rising zero at 2pi/3"
+    },
+    "solution: period-segment-position": {
+      "pass": true,
+      "detail": "156.935,91.5,308.778,91.5"
+    },
+    "solution: dim-ext-A-position": {
+      "pass": true,
+      "detail": "156.935,95,154"
+    },
+    "solution: dim-ext-B-position": {
+      "pass": true,
+      "detail": "207.549,95,154"
+    },
+    "solution: dim-line-position": {
+      "pass": true,
+      "detail": "156.935,150,207.549,150"
+    },
+    "solution: dim-line-math": {
+      "pass": true,
+      "detail": "|AB| = pi/6"
+    },
+    "solution: dim-serif-A-position": {
+      "pass": true,
+      "detail": "156.935,146.5"
+    },
+    "solution: dim-serif-B-position": {
+      "pass": true,
+      "detail": "207.549,146.5"
+    },
+    "solution: label-half-text": {
+      "pass": true,
+      "detail": "[\"1\",\"2\"]"
+    },
+    "solution: label-half-bar": {
+      "pass": true,
+      "detail": "{\"x1\":77.167,\"x2\":88.167,\"y1\":91.5,\"y2\":91.5}"
+    },
+    "solution: label-2pi3-text": {
+      "pass": true,
+      "detail": "[\"2π\",\"3\"]"
+    },
+    "solution: label-2pi3-bar": {
+      "pass": true,
+      "detail": "{\"x1\":270.875,\"x2\":291.375,\"y1\":112,\"y2\":112}"
+    },
+    "solution: label-origin-text": {
+      "pass": true,
+      "detail": "[\"O\"]"
+    },
+    "solution: label-axis-x-text": {
+      "pass": true,
+      "detail": "[\"x\"]"
+    },
+    "solution: label-axis-y-text": {
+      "pass": true,
+      "detail": "[\"y\"]"
+    },
+    "solution: label-A-text": {
+      "pass": true,
+      "detail": "[\"A\"]"
+    },
+    "solution: label-B-text": {
+      "pass": true,
+      "detail": "[\"B\"]"
+    },
+    "solution: label-C-text": {
+      "pass": true,
+      "detail": "[\"C\"]"
+    },
+    "solution: label-pi6-text": {
+      "pass": true,
+      "detail": "[\"π\",\"6\"]"
+    },
+    "solution: label-pi6-bar": {
+      "pass": true,
+      "detail": "{\"x1\":176.242,\"x2\":188.242,\"y1\":150,\"y2\":150}"
+    },
+    "solution: formula-text": {
+      "pass": true,
+      "detail": "[\"y = sin(4x − 2π/3)\"]"
+    },
+    "solution: annotation-set": {
+      "pass": true,
+      "detail": "missing=- extra=-"
+    },
+    "xml:q16-stem.svg:strict-parse": {
+      "pass": true,
+      "detail": "ElementTree parse ok"
+    },
+    "xml:q16-stem.svg:tags": {
+      "pass": true,
+      "detail": "circle,clipPath,defs,desc,g,line,path,rect,svg,text,title"
+    },
+    "xml:q16-stem.svg:unsafe-attrs": {
+      "pass": true,
+      "detail": "clean"
+    },
+    "xml:q16-stem.svg:a11y": {
+      "pass": true,
+      "detail": "role=img title=yes"
+    },
+    "xml:q16-stem.svg:desc": {
+      "pass": true,
+      "detail": "desc present"
+    },
+    "xml:q16-solution.svg:strict-parse": {
+      "pass": true,
+      "detail": "ElementTree parse ok"
+    },
+    "xml:q16-solution.svg:tags": {
+      "pass": true,
+      "detail": "circle,clipPath,defs,desc,g,line,path,rect,svg,text,title"
+    },
+    "xml:q16-solution.svg:unsafe-attrs": {
+      "pass": true,
+      "detail": "clean"
+    },
+    "xml:q16-solution.svg:a11y": {
+      "pass": true,
+      "detail": "role=img title=yes"
+    },
+    "xml:q16-solution.svg:desc": {
+      "pass": true,
+      "detail": "desc present"
+    },
+    "render:q16-stem-1x.png:rsvg": {
+      "pass": true,
+      "detail": "rsvg-convert ok"
+    },
+    "render:q16-stem-1x.png:size": {
+      "pass": true,
+      "detail": "[390, 264]"
+    },
+    "render:q16-stem-1x.png:ink": {
+      "pass": true,
+      "detail": "ink ratio 0.0915"
+    },
+    "render:q16-stem-1x.png:ink-bbox": {
+      "pass": true,
+      "detail": "[25, 23, 374, 234]"
+    },
+    "render:q16-stem-2x.png:rsvg": {
+      "pass": true,
+      "detail": "rsvg-convert ok"
+    },
+    "render:q16-stem-2x.png:size": {
+      "pass": true,
+      "detail": "[780, 528]"
+    },
+    "render:q16-stem-2x.png:ink": {
+      "pass": true,
+      "detail": "ink ratio 0.0663"
+    },
+    "render:q16-stem-2x.png:ink-bbox": {
+      "pass": true,
+      "detail": "[51, 47, 748, 468]"
+    },
+    "render:q16-solution-1x.png:rsvg": {
+      "pass": true,
+      "detail": "rsvg-convert ok"
+    },
+    "render:q16-solution-1x.png:size": {
+      "pass": true,
+      "detail": "[390, 264]"
+    },
+    "render:q16-solution-1x.png:ink": {
+      "pass": true,
+      "detail": "ink ratio 0.1029"
+    },
+    "render:q16-solution-1x.png:ink-bbox": {
+      "pass": true,
+      "detail": "[25, 23, 374, 234]"
+    },
+    "render:q16-solution-2x.png:rsvg": {
+      "pass": true,
+      "detail": "rsvg-convert ok"
+    },
+    "render:q16-solution-2x.png:size": {
+      "pass": true,
+      "detail": "[780, 528]"
+    },
+    "render:q16-solution-2x.png:ink": {
+      "pass": true,
+      "detail": "ink ratio 0.0745"
+    },
+    "render:q16-solution-2x.png:ink-bbox": {
+      "pass": true,
+      "detail": "[51, 47, 748, 468]"
+    }
+  },
+  "render_errors": []
+}

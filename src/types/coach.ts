@@ -50,7 +50,27 @@ export interface CoachWebSourcesArtifact {
   requestId?: string
 }
 
-export type CoachArtifact = CoachPlotArtifact | CoachMermaidArtifact | CoachWebSourcesArtifact
+export interface CoachWebCaptureArtifact {
+  type: 'web_capture'
+  title?: string
+  captureId: number
+  url: string | null
+  mime: string
+  sha256: string
+  textLength: number
+  extractionStatus: 'ready' | 'needs_ocr' | 'unavailable'
+  truncated: boolean
+}
+
+export interface CoachMathBankDraftArtifact {
+  type: 'math_bank_draft'
+  title?: string
+  draftId: number
+  recordCount: number
+  status: 'draft' | 'validated' | 'conflict' | 'applied'
+}
+
+export type CoachArtifact = CoachPlotArtifact | CoachMermaidArtifact | CoachWebSourcesArtifact | CoachWebCaptureArtifact | CoachMathBankDraftArtifact
 
 export interface CoachContextRef {
   kind: CoachContextRefKind

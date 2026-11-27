@@ -49,7 +49,7 @@ def uid_of(uid):
     return asyncio.run(run())
 
 
-def quota_row(uid, kind=quota.KIND):
+def quota_row(uid, kind=quota.KIND, period=None):
     async def run():
         async with SessionLocal() as db:
             user_id = (
@@ -58,7 +58,7 @@ def quota_row(uid, kind=quota.KIND):
             return await db.scalar(
                 select(AiQuota).where(
                     AiQuota.user_id == user_id,
-                    AiQuota.period == quota.period_now(),
+                    AiQuota.period == (period or quota.period_now()),
                     AiQuota.kind == kind,
                 )
             )
@@ -231,3 +231,37 @@ def test_plan_grant_lifts_daily_budget(client):
     body = fuel(client)
     assert body["daily"]["limit"] == ai_settings().daily_af_premium
     assert body["plan"] == "premium"
+
+
+def test_ultra_plan_grant_lifts_budget(client):
+    minted = mint(client, {"plan": "ultra", "planDays": 30})
+    response = redeem(client, minted["code"])
+    assert response.status_code == 200
+    assert response.json()["granted"]["plan"] == "ultra"
+    body = fuel(client)
+    assert body["plan"] == "ultra"
+    assert body["limit"] == ai_settings().monthly_af_ultra
+    assert body["daily"]["limit"] == ai_settings().daily_af_ultra
+
+
+def test_combined_af_and_plan_keep_topup_after_plan_sync(client):
+    minted = mint(client, {"af": 100, "plan": "ultra", "planDays": 30})
+    response = redeem(client, minted["code"])
+    assert response.status_code == 200
+    granted = response.json()["granted"]
+    assert granted["af"] == 100
+    assert granted["plan"] == "ultra"
+    row = quota_row("uid-student")
+    assert row.limit_count == ai_settings().monthly_af_ultra + 100
+    assert row.used == 0
+    daily = quota_row("uid-student", quota.DAILY_KIND, quota.day_period_now())
+    assert daily.limit_count == ai_settings().daily_af_ultra
+
+
+def test_af_topup_before_plan_grant_is_preserved(client):
+    first = mint(client, {"af": 50})
+    assert redeem(client, first["code"]).status_code == 200
+    second = mint(client, {"plan": "ultra", "planDays": 30})
+    assert redeem(client, second["code"]).status_code == 200
+    row = quota_row("uid-student")
+    assert row.limit_count == ai_settings().monthly_af_free + 50

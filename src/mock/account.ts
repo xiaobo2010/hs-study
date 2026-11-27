@@ -22,18 +22,18 @@ const plans: PlanView[] = [
     storageMb: 10240,
     maxUploadMb: 25,
     rateMultiplier: 3,
-    models: ['gpt-4o-mini'],
+    models: ['gpt-4o-mini', 'deepseek-r1'],
     memoryLimit: 5000,
   },
   {
-    key: 'owner',
-    monthlyAf: 20000,
-    dailyAf: 0,
-    storageMb: 51200,
-    maxUploadMb: 100,
-    rateMultiplier: 0,
-    models: ['gpt-4o-mini'],
-    memoryLimit: null,
+    key: 'ultra',
+    monthlyAf: 6000,
+    dailyAf: 400,
+    storageMb: 20480,
+    maxUploadMb: 50,
+    rateMultiplier: 5,
+    models: ['gpt-4o-mini', 'deepseek-r1', 'qwen-vl-plus'],
+    memoryLimit: 10000,
   },
 ]
 
@@ -46,14 +46,14 @@ export async function mockStorage(): Promise<StorageUsage> {
   const status = await mockSponsorStatus()
   const plan: PlanKey = status.effectivePlan
   const limitBytes =
-    plan === 'owner' ? 51200 : plan === 'premium' ? 10240 : 1024
+    plan === 'owner' ? 51200 : plan === 'ultra' ? 20480 : plan === 'premium' ? 10240 : 1024
   const assetsBytes = 168 * 1024 * 1024 + 231 * 1024
   const textsBytes = 2 * 1024 * 1024 + 871 * 1024
   return {
     plan,
     usedBytes: assetsBytes + textsBytes,
     limitBytes: limitBytes * 1024 * 1024,
-    maxUploadMb: plan === 'owner' ? 100 : plan === 'premium' ? 25 : 10,
+    maxUploadMb: plan === 'owner' ? 100 : plan === 'ultra' ? 50 : plan === 'premium' ? 25 : 10,
     assets: { count: 23, bytes: assetsBytes },
     texts: { bytes: textsBytes },
   }

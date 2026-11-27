@@ -169,7 +169,8 @@ async function toggle(row: AdminRedeemCode) {
             <label class="label" for="mint-plan">档位提升（可选）</label>
             <select id="mint-plan" v-model="planSel" class="input">
               <option value="">不提升档位</option>
-              <option value="premium">赞助档</option>
+              <option value="premium">Plus</option>
+              <option value="ultra">Pro</option>
             </select>
           </div>
 
