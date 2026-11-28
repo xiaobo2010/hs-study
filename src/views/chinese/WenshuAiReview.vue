@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { Sparkles, Undo2, X } from 'lucide-vue-next'
+import { Sparkles, Undo2, X } from '@lucide/vue'
 import CoachPanel from '@/components/coach/CoachPanel.vue'
 import { coachDraft } from '@/components/coach/drafts'
 import { useAuthStore } from '@/stores/auth'
@@ -482,11 +482,11 @@ function save(): void {
 <style scoped>
 .coach-review-enter-active,
 .coach-review-leave-active {
-  transition: opacity var(--dur-base) var(--ease-out);
+  transition: opacity var(--dur-base) var(--ease-soft);
 }
 .coach-review-enter-active section,
 .coach-review-leave-active section {
-  transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
+  transition: transform var(--dur-base) var(--ease-soft), opacity var(--dur-base) var(--ease-soft);
 }
 .coach-review-enter-from,
 .coach-review-leave-to {

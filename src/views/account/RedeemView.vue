@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { CheckCircle2, Gift, RefreshCw, Ticket } from 'lucide-vue-next'
+import { CheckCircle2, Gift, RefreshCw, Ticket } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import type { PlanKey, RedeemGrants } from '@/types/admin'
 import { redeemCode, fetchSponsorStatus, type RedeemGranted, type SponsorStatus } from '@/api/sponsor'

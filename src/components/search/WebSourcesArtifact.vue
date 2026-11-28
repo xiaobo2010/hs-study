@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ExternalLink } from 'lucide-vue-next'
+import { ExternalLink } from '@lucide/vue'
 import type { CoachWebSourcesArtifact } from '@/types/coach'
 import { safeWebUrl } from '@/api/web-search'
 import { DEFAULT_MATERIAL_KIND, isSourceSaved, saveSource, type SourceSaveItem, type SourceSaveTarget } from './sourceSave'

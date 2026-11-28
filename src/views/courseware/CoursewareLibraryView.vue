@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { BookOpen, ChevronRight, Clock3, FileCode2, FolderOpen, Presentation, Trash2 } from 'lucide-vue-next'
+import { BookOpen, ChevronRight, Clock3, FileCode2, FolderOpen, Presentation, Trash2 } from '@lucide/vue'
 import { EmptyState, PageHeader, StatusChip } from 'xiaobo-ui'
 import CoursewareUpload, { type CoursewareLocalPreview } from '@/components/courseware/CoursewareUpload.vue'
 import { useMock } from '@/lib/mode'

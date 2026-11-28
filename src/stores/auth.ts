@@ -1,10 +1,88 @@
 import { defineStore } from 'pinia'
 import { authentikLogoutUrl, fetchSession, logoutSession } from '@/api/auth'
-import { invalidateTodayBundle } from '@/api/today'
-import { clearLocalCache, setCacheScope } from '@/lib/local-cache'
+import { fetchTodayBundle, invalidateTodayBundle } from '@/api/today'
+import {
+  bumpCacheGeneration,
+  captureCacheScope,
+  clearLocalCache,
+  dropCacheScope,
+  getCacheScope,
+  isCacheScopeCurrent,
+  setCacheScope,
+} from '@/lib/local-cache'
+import { useMock } from '@/lib/mode'
 import { clearEditorDraftStore } from '@/components/library/editorDrafts'
 import { useThemeStore } from '@/stores/theme'
+import { useUserStore } from '@/stores/user'
+import { useStudyStore } from '@/stores/study'
+import { useCoachStore } from '@/stores/coach'
+import { finalizeLogout, SessionLifecycle } from '@/stores/sessionLifecycle'
 import type { SessionUser } from '@/types/admin'
+
+interface AuthStateLike {
+  user: SessionUser | null
+  loaded: boolean
+  loading: boolean
+}
+
+const lifecycles = new WeakMap<object, SessionLifecycle>()
+
+function resetAccountScopedState(): void {
+  useUserStore().$reset()
+  useCoachStore().resetAccountScoped()
+  useStudyStore().$reset()
+}
+
+function applySessionState(
+  store: AuthStateLike,
+  next: SessionUser | null,
+  previous: SessionUser | null,
+): void {
+  const changed = (previous?.id ?? null) !== (next?.id ?? null)
+  const previousScope = getCacheScope()
+  store.user = next
+  store.loaded = true
+  const scope = next ? `user:${next.id}` : 'anonymous'
+  setCacheScope(scope)
+  if (changed || next === null) invalidateTodayBundle()
+  if (!changed) return
+
+  resetAccountScopedState()
+  if (!useMock && next !== null) {
+    void useUserStore().loadProfile().catch(() => {})
+    void useCoachStore().ensureLoaded().catch(() => {})
+    const scopeToken = captureCacheScope()
+    const expectedId = next.id
+    void fetchTodayBundle()
+      .then((bundle) => {
+        if (!isCacheScopeCurrent(scopeToken)) return
+        if (store.user?.id !== expectedId) return
+        useStudyStore().setStreak(bundle.streak)
+      })
+      .catch(() => {})
+  }
+  if (previousScope !== 'anonymous' && previousScope !== scope) {
+    void dropCacheScope(previousScope).catch(() => {})
+  }
+}
+
+function lifecycleFor(store: AuthStateLike): SessionLifecycle {
+  let lifecycle = lifecycles.get(store)
+  if (lifecycle !== undefined) return lifecycle
+  lifecycle = new SessionLifecycle({
+    fetchSession,
+    currentUser: () => store.user,
+    setLoading: (loading) => {
+      store.loading = loading
+    },
+    setLoaded: (loaded) => {
+      store.loaded = loaded
+    },
+    applySession: (next, previous) => applySessionState(store, next, previous),
+  })
+  lifecycles.set(store, lifecycle)
+  return lifecycle
+}
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
@@ -12,7 +90,6 @@ export const useAuthStore = defineStore('auth', {
     loaded: false,
     loading: false,
     loggingOut: false,
-    pending: null as Promise<void> | null,
   }),
   getters: {
     isOwner: (state): boolean => state.user !== null && state.user.role === 'owner',
@@ -22,39 +99,39 @@ export const useAuthStore = defineStore('auth', {
       if (this.loggingOut) return
       this.loggingOut = true
       try {
-        await logoutSession()
-        await this.pending?.catch(() => {})
-        invalidateTodayBundle()
-        await clearLocalCache()
-        clearEditorDraftStore()
-        setCacheScope('anonymous')
-        this.user = null
-        this.loaded = false
-        useThemeStore().setAccountPreference(null)
-        window.location.assign(authentikLogoutUrl)
+        const lifecycle = lifecycleFor(this)
+        await finalizeLogout({
+          logoutRemote: logoutSession,
+          invalidate: () => {
+            lifecycle.invalidate()
+            bumpCacheGeneration()
+            setCacheScope('anonymous')
+            this.user = null
+            this.loaded = false
+            invalidateTodayBundle()
+            resetAccountScopedState()
+          },
+          pending: () => lifecycle.inflight,
+          cleanup: async () => {
+            try {
+              await clearLocalCache()
+            } finally {
+              clearEditorDraftStore()
+              setCacheScope('anonymous')
+              useThemeStore().setAccountPreference(null)
+            }
+          },
+          navigate: () => {
+            window.location.assign(authentikLogoutUrl)
+          },
+        })
       } finally {
         this.loggingOut = false
       }
     },
     loadSession(force = false): Promise<void> {
-      if (this.pending !== null) return this.pending
-      if (this.loaded && !force) return Promise.resolve()
-      const pending = this.loadOnce()
-      this.pending = pending
-      return pending
-    },
-    async loadOnce(): Promise<void> {
-      this.loading = true
-      try {
-        const user = await fetchSession()
-        if (user === null || (this.loaded && this.user?.id !== user.id)) invalidateTodayBundle()
-        this.user = user
-        this.loaded = true
-        setCacheScope(user ? `user:${user.id}` : 'anonymous')
-      } finally {
-        this.loading = false
-        this.pending = null
-      }
+      if (this.loggingOut) return Promise.resolve()
+      return lifecycleFor(this).load(force)
     },
   },
 })

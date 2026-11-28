@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowRight, CheckCircle2, CircleDashed, RefreshCw, Sparkles } from 'lucide-vue-next'
+import { ArrowRight, CheckCircle2, CircleDashed, RefreshCw, Sparkles } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import type { MistakeItem, MistakeStatus } from '@/mock/types'
 import { ApiError } from '@/api/client'

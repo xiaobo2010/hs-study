@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
-import { BookOpen, Download, Layers3, LibraryBig, Upload } from 'lucide-vue-next'
+import { BookOpen, Download, Layers3, LibraryBig, Upload } from '@lucide/vue'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusChip } from 'xiaobo-ui'
 import { exportAdminResources, fetchAdminResources } from '@/api/adminResources'
 import type { AdminResource, LibraryRow, ResourceRows, VerificationStatus } from '@/types/adminResources'
@@ -234,7 +234,7 @@ onMounted(applyFilters)
               <tbody>
                 <tr v-for="row in rows" :key="row.id" class="border-b border-line last:border-b-0 hover:bg-ink/[0.02]">
                   <th scope="row" class="max-w-[18rem] px-4 py-3 align-middle font-medium md:px-5">
-                    <button type="button" class="rounded-sm text-left text-brand underline decoration-brand/40 underline-offset-2 lg:hidden" :aria-label="`查看资源 ${row.id} 详情`" @click="detailId = row.id">
+                    <button type="button" class="rounded-xs text-left text-brand underline decoration-brand/40 underline-offset-2 lg:hidden" :aria-label="`查看资源 ${row.id} 详情`" @click="detailId = row.id">
                       <span class="line-clamp-2 break-words">{{ rowTitle(row) }}</span>
                     </button>
                     <span class="hidden break-words lg:line-clamp-2">{{ rowTitle(row) }}</span>

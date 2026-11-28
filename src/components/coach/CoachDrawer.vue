@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Plus, X } from 'lucide-vue-next'
+import { Plus, X } from '@lucide/vue'
 import { useCoachStore } from '@/stores/coach'
 import CoachPanel from './CoachPanel.vue'
 import { demoMode } from './context'
@@ -196,11 +196,11 @@ onBeforeUnmount(() => {
 <style scoped>
 .coach-drawer-enter-active,
 .coach-drawer-leave-active {
-  transition: opacity var(--dur-base) var(--ease-out);
+  transition: opacity var(--dur-base) var(--ease-soft);
 }
 .coach-drawer-enter-active section,
 .coach-drawer-leave-active section {
-  transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
+  transition: transform var(--dur-base) var(--ease-soft), opacity var(--dur-base) var(--ease-soft);
 }
 .coach-drawer-enter-from,
 .coach-drawer-leave-to {

@@ -13,7 +13,7 @@ import {
   Sparkles,
   Star,
   Target,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import type { LibraryItem, LibraryKind, WritingPracticeKind } from '@/api/library'
 
 export interface SpaceView {

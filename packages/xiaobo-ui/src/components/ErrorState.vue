@@ -24,7 +24,7 @@ const emit = defineEmits<{ retry: [] }>()
     <p v-if="desc" class="mt-1.5 max-w-sm text-sm leading-6 text-ink-soft">{{ desc }}</p>
     <code
       v-if="code"
-      class="mt-2.5 rounded bg-ink/[0.05] px-1.5 py-0.5 font-mono text-2xs text-ink-soft"
+      class="mt-2.5 rounded-sm bg-ink/[0.05] px-1.5 py-0.5 font-mono text-2xs text-ink-soft"
     >{{ code }}</code>
     <button v-if="retryable" class="btn-ghost mt-5" @click="emit('retry')">
       {{ retryText }}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { isNavigationFailure, useRouter } from 'vue-router'
-import { BookmarkPlus } from 'lucide-vue-next'
+import { BookmarkPlus } from '@lucide/vue'
 import { createWritingMaterial } from '@/api/chinese'
 import OcrInput from '@/components/OcrInput.vue'
 import WebSearchButton from '@/components/search/WebSearchButton.vue'

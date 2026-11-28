@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Bot, Copy, Layers, PenLine, Quote as QuoteIcon, Sparkles, Undo2 } from 'lucide-vue-next'
+import { Bot, Copy, Layers, PenLine, Quote as QuoteIcon, Sparkles, Undo2 } from '@lucide/vue'
 import CoachPanel from '@/components/coach/CoachPanel.vue'
 import { coachDraft } from '@/components/coach/drafts'
 import OcrInput from '@/components/OcrInput.vue'
@@ -892,7 +892,7 @@ watch(() => auth.user?.id, resetSession)
                 <i
                   v-for="(n, i) in report.lenDist.slice(0, 46)"
                   :key="i"
-                  class="min-w-1 flex-1 rounded-t"
+                  class="min-w-1 flex-1 rounded-t-sm"
                   :class="n > 55 ? 'bg-danger/70' : n > 38 ? 'bg-warn/70' : 'bg-chinese/60'"
                   :style="{ height: `${Math.max(6, Math.round(n / Math.max(...report.lenDist, 1) * 100))}%` }"
                   :title="`${n} 字`"

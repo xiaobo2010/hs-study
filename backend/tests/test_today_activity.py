@@ -9,6 +9,7 @@ from app.db.engine import SessionLocal
 from app.models import Attempt, ContentItem, Job, ReviewTask, VocabState, Word, WritingVersion, WritingWork
 from app.routers import today
 from app.schemas.today import ActivityCountsOut, TodayActivityOut, TodayBundleOut
+from app.services import today_cache
 from tests.conftest import auth_headers
 from tests.test_today_jobs import make_user
 
@@ -107,14 +108,19 @@ def test_activity_fresh_on_task_cache_hit_and_real_submissions(client: TestClien
     item_id = seed(ContentItem(subject="chinese", kind="dictation", answer={"text": "春天"}))[0]
     first = client.get(f"{API}/today/tasks", headers=headers).json()
     assert first["activity"] == {"today": ZERO, "total": ZERO}
+    work_id = seed(WritingWork(user_id=user.id, subject="english", work_type="essay", title="Fresh"))[0]
+    seed(WritingVersion(work_id=work_id, text="Saved text"))
+    hit = client.get(f"{API}/today/tasks", headers=headers).json()
+    assert hit["generatedAt"] == first["generatedAt"]
+    assert hit["activity"] == {
+        "today": {"attempts": 0, "words": 0, "writingVersions": 1},
+        "total": {"attempts": 0, "words": 0, "writingVersions": 1},
+    }
     for _ in range(2):
         response = client.post(f"{API}/chinese/dictation/attempt", headers=headers,
                                json={"itemId": item_id, "text": "春天"})
         assert response.status_code == 200
-    work_id = seed(WritingWork(user_id=user.id, subject="english", work_type="essay", title="Fresh"))[0]
-    seed(WritingVersion(work_id=work_id, text="Saved text"))
     fresh = client.get(f"{API}/today/tasks", headers=headers).json()
-    assert fresh["generatedAt"] == first["generatedAt"]
     assert fresh["activity"] == {
         "today": {"attempts": 2, "words": 0, "writingVersions": 1},
         "total": {"attempts": 2, "words": 0, "writingVersions": 1},
@@ -138,9 +144,10 @@ def test_activity_fresh_on_task_cache_hit_and_real_submissions(client: TestClien
 
 def test_activity_concurrent_requests_do_not_mutate_cached_bundle(client: TestClient, monkeypatch):
     user = make_user(client, "activity-concurrent")
+    now = datetime.now(timezone.utc)
     cached = TodayBundleOut(tasks=[], streak=0, recent_days=[False] * 7,
-                            generated_at=datetime.now(timezone.utc))
-    today._cache[user.id] = (cached, today.time.monotonic() + 300)
+                            generated_at=now)
+    today_cache.store_bundle(user.id, now, cached, today_cache.current_epoch())
 
     async def run():
         ready = asyncio.Event()
@@ -162,5 +169,5 @@ def test_activity_concurrent_requests_do_not_mutate_cached_bundle(client: TestCl
     results = asyncio.run(run())
     assert {bundle.activity.today.attempts for bundle in results} == {1, 2}
     assert results[0] is not results[1]
-    assert today._cache[user.id][0] is cached
+    assert today_cache.get_cached_bundle(user.id, now) is cached
     assert cached.activity.today.attempts == 0

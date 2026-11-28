@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref } from 'vue'
-import { Check, CheckCircle2, Eye, EyeOff, LogIn, RefreshCw, Sparkles, X } from 'lucide-vue-next'
+import { Check, CheckCircle2, Eye, EyeOff, LogIn, RefreshCw, Sparkles, X } from '@lucide/vue'
 import { Skeleton } from 'xiaobo-ui'
 import type { WordItem } from '@/mock/types'
 import {

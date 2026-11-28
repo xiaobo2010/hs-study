@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { SlidersHorizontal } from 'lucide-vue-next'
+import { SlidersHorizontal } from '@lucide/vue'
 
 const props = defineProps<{
   roundDone: number
@@ -64,6 +64,7 @@ const doneTodayText = computed(() => (props.doneToday === null ? '—' : String(
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .goal-panel {
   display: grid;
   gap: 18px;
@@ -97,7 +98,7 @@ const doneTodayText = computed(() => (props.doneToday === null ? '—' : String(
   display: flex;
   align-items: baseline;
   gap: 2px;
-  font-family: theme('fontFamily.display');
+  font-family: var(--font-display);
   font-size: clamp(1.9rem, 6vw, 2.5rem);
   line-height: 1.15;
   font-weight: 700;
@@ -113,7 +114,7 @@ const doneTodayText = computed(() => (props.doneToday === null ? '—' : String(
 
 .goal-unit {
   margin-left: 8px;
-  font-family: theme('fontFamily.body');
+  font-family: var(--font-body);
   font-size: 14px;
   font-weight: 500;
   color: #b8b2a6;

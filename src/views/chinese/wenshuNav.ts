@@ -9,7 +9,7 @@ import {
   Sparkles,
   Target,
   UserRound,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 
 export type WenshuViewName =
   | 'home'

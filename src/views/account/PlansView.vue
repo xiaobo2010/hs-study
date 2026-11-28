@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { Sparkles, Ticket } from 'lucide-vue-next'
+import { Sparkles, Ticket } from '@lucide/vue'
 import { fetchPlans, fetchStorage, type PlanView, type StorageUsage } from '@/api/account'
 import { fetchMemoryQuota, type MemoryQuota } from '@/api/memory'
 import { fetchSponsorStatus, type SponsorStatus } from '@/api/sponsor'

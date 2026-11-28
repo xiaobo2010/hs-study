@@ -173,6 +173,7 @@ export interface CoachSessionStreamOptions {
   reasoningEffort?: string
   useSearch?: boolean
   libraryItemIds?: string[]
+  idempotencyKey?: string
   signal?: AbortSignal
   onDelta: (delta: string) => void
   onMeta?: (meta: CoachStreamMeta) => void

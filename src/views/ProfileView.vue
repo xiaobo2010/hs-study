@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import { storeToRefs } from 'pinia'
-import { Camera, Check, ChevronRight, Flame, NotebookPen, PenLine, Settings2, ShieldCheck, TrendingUp } from 'lucide-vue-next'
+import { Camera, Check, ChevronRight, Flame, NotebookPen, PenLine, Settings2, ShieldCheck, TrendingUp } from '@lucide/vue'
 import type { MasteryGroup, StudyStats } from '@/mock/types'
 import { fetchMastery, fetchStats } from '@/api/profile'
 import { uploadMathImage } from '@/api/math'
@@ -72,18 +72,33 @@ function errMsg(err: unknown): string {
 }
 
 async function loadProfile() {
+  const generation = accountGeneration
   profileError.value = ''
-  try { await userStore.loadProfile() } catch (err) { profileError.value = errMsg(err) }
+  try { await userStore.loadProfile() } catch (err) { if (generation === accountGeneration) profileError.value = errMsg(err) }
 }
 
 async function loadMastery() {
+  const generation = accountGeneration
   masteryError.value = ''
-  try { mastery.value = await fetchMastery() } catch (err) { masteryError.value = errMsg(err) }
+  try {
+    const data = await fetchMastery()
+    if (generation !== accountGeneration) return
+    mastery.value = data
+  } catch (err) {
+    if (generation === accountGeneration) masteryError.value = errMsg(err)
+  }
 }
 
 async function loadStats() {
+  const generation = accountGeneration
   statsError.value = ''
-  try { stats.value = await fetchStats() } catch (err) { statsError.value = errMsg(err) }
+  try {
+    const data = await fetchStats()
+    if (generation !== accountGeneration) return
+    stats.value = data
+  } catch (err) {
+    if (generation === accountGeneration) statsError.value = errMsg(err)
+  }
 }
 
 function openAvatarPicker() {
@@ -111,23 +126,27 @@ async function uploadAvatar(event: Event) {
     return
   }
   avatarBusy.value = true
+  const generation = accountGeneration
   try {
     if (useMock) {
-      profile.value.avatarUrl = await new Promise<string>((resolve, reject) => {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader()
         reader.onload = () => resolve(String(reader.result))
         reader.onerror = () => reject(new Error('图片读取失败，请重试'))
         reader.readAsDataURL(file)
       })
+      if (generation !== accountGeneration) return
+      profile.value.avatarUrl = dataUrl
     } else {
       const id = await uploadMathImage(file)
+      if (generation !== accountGeneration) return
       profile.value.avatarUrl = `/api/v1/assets/${id}`
     }
     savedTip.value = false
   } catch (err) {
-    avatarError.value = errMsg(err)
+    if (generation === accountGeneration) avatarError.value = errMsg(err)
   } finally {
-    avatarBusy.value = false
+    if (generation === accountGeneration) avatarBusy.value = false
   }
 }
 
@@ -137,21 +156,50 @@ onMounted(async () => {
 })
 
 async function save() {
-  if (saving.value || avatarBusy.value || profileError.value) return
+  if (saving.value || avatarBusy.value || profileError.value || !userStore.profileLoaded || userStore.loadingProfile) return
+  const generation = accountGeneration
   saving.value = true
   saveError.value = ''
   try {
     await userStore.saveProfile()
+    if (generation !== accountGeneration) return
     savedTip.value = true
     setTimeout(() => {
-      savedTip.value = false
+      if (generation === accountGeneration) savedTip.value = false
     }, 1800)
   } catch (err) {
-    saveError.value = errMsg(err)
+    if (generation === accountGeneration) saveError.value = errMsg(err)
   } finally {
-    saving.value = false
+    if (generation === accountGeneration) saving.value = false
   }
 }
+
+let accountGeneration = 0
+const accountReloading = ref(false)
+
+watch(() => auth.user?.id ?? null, () => {
+  accountGeneration += 1
+  const generation = accountGeneration
+  avatarBusy.value = false
+  avatarError.value = ''
+  saving.value = false
+  saveError.value = ''
+  savedTip.value = false
+  profileError.value = ''
+  masteryError.value = ''
+  statsError.value = ''
+  mastery.value = []
+  stats.value = null
+  if (!auth.user) {
+    accountReloading.value = false
+    return
+  }
+  accountReloading.value = true
+  const tasks: Promise<void>[] = [loadMastery(), loadStats(), loadProfile()]
+  void Promise.allSettled(tasks).then(() => {
+    if (generation === accountGeneration) accountReloading.value = false
+  })
+}, { flush: 'post' })
 
 const gradeOptions = computed(() => {
   const options = ['高一', '高二', '高三']
@@ -249,7 +297,7 @@ const statCards = computed(() => {
         <div class="mt-4 flex items-center gap-4">
           <button
             type="button"
-            class="group relative grid h-16 w-16 shrink-0 place-items-center rounded-full bg-brand/10 text-xl font-medium text-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-disabled:cursor-not-allowed"
+            class="group relative grid h-16 w-16 shrink-0 place-items-center rounded-full bg-brand/10 text-xl font-medium text-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus aria-disabled:cursor-not-allowed"
             aria-label="上传头像"
             aria-describedby="profile-avatar-help"
             :aria-disabled="avatarBusy || saving"
@@ -303,7 +351,7 @@ const statCards = computed(() => {
             </span>
             <span v-else-if="saveError" class="block text-xs text-danger" aria-live="polite">保存失败：{{ saveError }}</span>
           </span>
-          <button class="btn-brand" :disabled="saving || avatarBusy || !!profileError" @click="save">{{ saving ? '保存中…' : '保存配置' }}</button>
+          <button class="btn-brand" :disabled="saving || avatarBusy || !!profileError || !userStore.profileLoaded || userStore.loadingProfile" @click="save">{{ saving ? '保存中…' : userStore.loadingProfile ? '档案加载中…' : '保存配置' }}</button>
         </div>
         <div class="mt-5 border-t border-line pt-4" aria-labelledby="voice-preferences-heading">
           <h3 id="voice-preferences-heading" class="font-body text-sm font-medium text-ink">朗读音色</h3>
@@ -344,7 +392,8 @@ const statCards = computed(() => {
         <div class="card p-5 md:p-6">
           <h3 class="font-display text-xl font-medium text-ink">掌握度概览</h3>
           <p class="mt-1 text-xs text-ink-faint">按近 30 天练习正确率估算，越低越薄弱</p>
-          <p v-if="masteryError" class="mt-4 text-[13px] text-danger" aria-live="polite">掌握度加载失败：{{ masteryError }} <button class="btn-soft h-8 px-3" @click="loadMastery">重试</button></p>
+          <p v-if="accountReloading" class="mt-5 text-sm leading-6 text-ink-faint" role="status">正在加载…</p>
+          <p v-else-if="masteryError" class="mt-4 text-[13px] text-danger" aria-live="polite">掌握度加载失败：{{ masteryError }} <button class="btn-soft h-8 px-3" @click="loadMastery">重试</button></p>
           <p v-else-if="!mastery.some(group => group.items.length)" class="mt-5 text-sm leading-6 text-ink-faint">近 30 天暂无练习数据，完成练习后可见。</p>
           <div v-else class="mt-5 space-y-6">
             <div v-for="g in mastery" :key="g.key">
@@ -371,7 +420,8 @@ const statCards = computed(() => {
         </div>
 
         <div class="space-y-4">
-          <p v-if="statsError" class="card p-4 text-[13px] text-danger" aria-live="polite">统计加载失败：{{ statsError }} <button class="btn-soft h-8 px-3" @click="loadStats">重试</button></p>
+          <p v-if="accountReloading" class="card p-4 text-[13px] text-ink-faint" role="status">正在加载…</p>
+          <p v-else-if="statsError" class="card p-4 text-[13px] text-danger" aria-live="polite">统计加载失败：{{ statsError }} <button class="btn-soft h-8 px-3" @click="loadStats">重试</button></p>
           <div v-else-if="stats" class="grid grid-cols-2 gap-4">
             <div v-for="s in statCards" :key="s.label" class="card p-4">
               <span class="grid h-8 w-8 place-items-center rounded-lg" :class="s.soft">

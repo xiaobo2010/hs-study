@@ -61,6 +61,13 @@ def clean_state():
     from app.ai import billing
 
     billing.reset_rate_store()
+    from app.services import coach_context_cache
+
+    coach_context_cache._cache = None
+    from app.routers import coach
+
+    coach._attempts.clear()
+    coach._locks.clear()
     yield
 
 

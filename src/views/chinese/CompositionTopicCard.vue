@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { RefreshCw } from 'lucide-vue-next'
+import { RefreshCw } from '@lucide/vue'
 import { fetchCompositionTopics } from '@/api/chinese'
 import type { CompositionTopic } from '@/mock/types'
 import { writingErrorText } from './writingDraft'
@@ -99,7 +99,7 @@ onMounted(loadTopics)
     <p v-if="loading" class="mt-3 text-sm text-ink-faint" role="status">正在加载题目…</p>
     <p v-else-if="error" class="mt-3 text-sm text-danger" role="alert">
       题目加载失败：{{ error }}
-      <button type="button" :disabled="disabled" class="ml-1 rounded underline" @click="loadTopics">重试</button>
+      <button type="button" :disabled="disabled" class="ml-1 rounded-sm underline" @click="loadTopics">重试</button>
     </p>
     <template v-if="selection">
       <p class="mt-3 whitespace-pre-line break-words text-sm leading-7 text-ink-soft">{{ selection.material }}</p>

@@ -74,37 +74,145 @@ export function isAbortError(err: unknown): boolean {
   return err instanceof Error && err.name === 'AbortError'
 }
 
+export class SseIdleTimeoutError extends Error {
+  constructor() {
+    super('SSE stream idle timeout')
+    this.name = 'SseIdleTimeoutError'
+  }
+}
+
+export class SseMissingTerminalError extends Error {
+  constructor() {
+    super('SSE stream ended before terminal frame')
+    this.name = 'SseMissingTerminalError'
+  }
+}
+
+export interface ReadSseStreamOptions {
+  idleMs?: number
+  isTerminal?: (data: string) => boolean
+  requireTerminal?: boolean
+}
+
 export async function readSseStream(
   body: ReadableStream<Uint8Array>,
   onEvent: (data: string) => void,
   signal?: AbortSignal,
+  options?: ReadSseStreamOptions,
 ): Promise<void> {
   const reader = body.getReader()
   const decoder = new TextDecoder('utf-8')
   const framer = createSseEventFramer()
+  const idleMs = options?.idleMs ?? 0
+  const isTerminal = options?.isTerminal
+  const requireTerminal = options?.requireTerminal === true && isTerminal !== undefined
+  const idleTracking = Number.isFinite(idleMs) && idleMs > 0
+  let idleDeadline = idleTracking ? Date.now() + idleMs : 0
+  let sawTerminal = false
+  let pendingReject: ((error: unknown) => void) | null = null
+
+  const onAbort = (): void => {
+    const reject = pendingReject
+    pendingReject = null
+    if (reject !== null) reject(createAbortError())
+  }
+  signal?.addEventListener('abort', onAbort)
+
+  const deliver = (data: string): boolean => {
+    onEvent(data)
+    return isTerminal !== undefined && isTerminal(data)
+  }
+
+  function waitRead(): Promise<ReadableStreamReadResult<Uint8Array>> {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(createAbortError())
+        return
+      }
+      let settled = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const settle = (): void => {
+        settled = true
+        pendingReject = null
+        if (timer !== undefined) clearTimeout(timer)
+      }
+      pendingReject = (error: unknown) => {
+        if (settled) return
+        settle()
+        reject(error)
+      }
+      if (idleTracking) {
+        timer = setTimeout(() => {
+          if (settled) return
+          settle()
+          reject(new SseIdleTimeoutError())
+        }, Math.max(idleDeadline - Date.now(), 0))
+      }
+      reader.read().then(
+        (result) => {
+          if (settled) return
+          settle()
+          resolve(result)
+        },
+        (error: unknown) => {
+          if (settled) return
+          settle()
+          reject(error)
+        },
+      )
+    })
+  }
+
   try {
     for (;;) {
       if (signal?.aborted) throw createAbortError()
-      const { done, value } = await reader.read()
+      const { done, value } = await waitRead()
       if (done) break
       if (signal?.aborted) throw createAbortError()
       if (value && value.byteLength > 0) {
+        if (idleTracking) idleDeadline = Date.now() + idleMs
         const text = decoder.decode(value, { stream: true })
         if (text !== '') {
-          for (const data of framer.push(text)) onEvent(data)
+          for (const data of framer.push(text)) {
+            if (deliver(data)) {
+              sawTerminal = true
+              break
+            }
+          }
+          if (sawTerminal) break
         }
       }
     }
-    const tail = decoder.decode()
-    if (tail !== '') {
-      for (const data of framer.push(tail)) onEvent(data)
+    if (!sawTerminal) {
+      const tail = decoder.decode()
+      if (tail !== '') {
+        for (const data of framer.push(tail)) {
+          if (deliver(data)) {
+            sawTerminal = true
+            break
+          }
+        }
+      }
+      if (!sawTerminal) {
+        for (const data of framer.flush()) {
+          if (deliver(data)) {
+            sawTerminal = true
+            break
+          }
+        }
+      }
+      if (requireTerminal && !sawTerminal) throw new SseMissingTerminalError()
     }
-    for (const data of framer.flush()) onEvent(data)
   } catch (err) {
-    void reader.cancel().catch(() => {})
     if (signal?.aborted) throw createAbortError()
     throw err
   } finally {
-    reader.releaseLock()
+    pendingReject = null
+    signal?.removeEventListener('abort', onAbort)
+    void reader.cancel().catch(() => {})
+    try {
+      reader.releaseLock()
+    } catch {
+    }
   }
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, FileCheck2, LoaderCircle, RotateCcw } from 'lucide-vue-next'
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, FileCheck2, LoaderCircle, RotateCcw } from '@lucide/vue'
 import { gradeMathSolution, MathSolutionJobFailed, uploadMathImage, type MathSolutionGrade } from '@/api/math'
 import { ApiError } from '@/api/client'
 import { useMock } from '@/lib/mode'
@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
       </section>
 
       <section class="min-w-0 rounded-2xl border border-line bg-surface p-4 sm:p-6" aria-labelledby="solve-answer-title" data-od-id="solve-answer">
-        <h2 id="solve-answer-title" tabindex="-1" class="mb-2 scroll-mt-20 font-display text-2xl font-medium leading-[1.4] text-ink focus:outline-none">把解题过程留下来</h2>
+        <h2 id="solve-answer-title" tabindex="-1" class="mb-2 scroll-mt-20 font-display text-2xl font-medium leading-[1.4] text-ink focus:outline-hidden">把解题过程留下来</h2>
         <p class="mb-4 text-sm leading-7 text-ink-soft">答案图必填，保留完整步骤</p>
         <SolutionCanvas ref="solutionCanvas" :disabled="locked || stage !== 'write'" @change="hasAnswer = $event; error = ''" @error="error = $event" />
         <div class="mt-5 border-t border-line pt-4">
@@ -165,7 +165,7 @@ onBeforeUnmount(() => {
     <section v-if="stage === 'preview'" class="rounded-2xl border border-line bg-surface p-4 sm:p-6" aria-labelledby="solve-preview-title" data-od-id="solve-preview">
       <div class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div class="min-w-0">
-          <h2 id="solve-preview-title" tabindex="-1" class="font-display text-2xl font-medium leading-[1.4] text-ink focus:outline-none">检查一下，再交卷</h2>
+          <h2 id="solve-preview-title" tabindex="-1" class="font-display text-2xl font-medium leading-[1.4] text-ink focus:outline-hidden">检查一下，再交卷</h2>
           <p class="mb-4 mt-2 text-sm leading-7 text-ink-soft">确认照片清晰、笔迹和步骤完整。</p>
           <img :src="previewUrl" alt="合成后的答案预览，包含照片底图和全部手写笔迹" class="block max-h-[70vh] w-full rounded-lg border border-line bg-white object-contain" />
         </div>
@@ -187,7 +187,7 @@ onBeforeUnmount(() => {
       <div class="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">
         <div class="min-w-0">
           <p class="mb-2 flex items-center gap-2 text-xs leading-6 text-ink-soft"><FileCheck2 class="size-4" aria-hidden="true" />{{ useMock ? '演示批改结果' : '作答批改结果' }}</p>
-          <h2 id="solve-result-title" tabindex="-1" class="font-display text-2xl font-medium leading-[1.4] text-ink focus:outline-none">{{ result.status === 'needs_clearer_image' ? '这张图片还不够清楚' : result.status === 'insufficient_context' ? '还需要完整题目' : '看看你的解题过程' }}</h2>
+          <h2 id="solve-result-title" tabindex="-1" class="font-display text-2xl font-medium leading-[1.4] text-ink focus:outline-hidden">{{ result.status === 'needs_clearer_image' ? '这张图片还不够清楚' : result.status === 'insufficient_context' ? '还需要完整题目' : '看看你的解题过程' }}</h2>
         </div>
         <div v-if="result.status === 'graded' && result.score !== null" class="text-right text-ink" aria-label="得分"><span class="font-display text-4xl font-medium leading-[1.3]">{{ result.score }}</span><span class="ml-1 text-sm text-ink-soft">/ {{ result.maxScore }} 分</span></div>
         <p v-else class="rounded-lg bg-sand/50 px-3 py-2 text-sm text-ink-soft">{{ result.status !== 'graded' ? '暂不评分' : '本次未提供分数' }}</p>

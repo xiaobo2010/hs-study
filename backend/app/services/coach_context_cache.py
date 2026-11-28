@@ -12,12 +12,26 @@ from app.core.config import settings
 _logger = logging.getLogger(__name__)
 
 
-def context_key(user_id: int, session_id: int, model: str, revision: object) -> str:
+_KEY_VERSION = "v2"
+
+
+def _prompt_key(scope: str, user_id: int, session_id: int, model: str | None, revision: object) -> str:
     digest = hashlib.sha256(json.dumps(
         revision, sort_keys=True, ensure_ascii=False, default=str, separators=(",", ":")
     ).encode()).hexdigest()
-    model_hash = hashlib.sha256(model.encode()).hexdigest()[:16]
-    return f"coach:context:v1:{user_id}:{session_id}:{model_hash}:{digest}"
+    parts = [f"coach:{scope}:{_KEY_VERSION}", str(user_id), str(session_id)]
+    if model is not None:
+        parts.append(hashlib.sha256(model.encode()).hexdigest()[:16])
+    parts.append(digest)
+    return ":".join(parts)
+
+
+def context_key(user_id: int, session_id: int, model: str, revision: object) -> str:
+    return _prompt_key("context", user_id, session_id, model, revision)
+
+
+def memory_key(user_id: int, session_id: int, revision: object) -> str:
+    return _prompt_key("memory", user_id, session_id, None, revision)
 
 
 class ContextCache:

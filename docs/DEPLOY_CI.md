@@ -17,7 +17,7 @@
 1. 按 `head_sha` 找到该 SHA 的 `CI` workflow run。
 2. 只接受 `event=push`、`head_branch=main` 的 run。
 3. 该 SHA 最近一次 `CI` run 必须 `status=completed`、`conclusion=success`。
-4. 再读取该 run 的 jobs，要求 `Backend (Python 3.12)`、`Frontend (Node 20 + pnpm)` 和 `Deployment approval contract` 三个 job 的 `conclusion` 都是 `success`。
+4. 再读取该 run 的 jobs，要求 `Backend (Python 3.12)`、`Frontend (Node 22 + pnpm)` 和 `Deployment approval contract` 三个 job 的 `conclusion` 都是 `success`。
 
 因此“后端正向通过、前端失败”或反之都不会放行；部署门禁测试本身失败也不会放行。若该 SHA 的 CI 还在运行、最近一次失败或被取消，部署直接失败。
 
@@ -36,7 +36,7 @@
 | `DEPLOY_FRONTEND_SSH_KEY` | 前端部署私钥全文（多行 secret） |
 | `DEPLOY_FRONTEND_KNOWN_HOSTS` | 固定前端主机公钥的 known_hosts 行 |
 
-SSH 使用 `BatchMode=yes`、`StrictHostKeyChecking=yes`、`UserKnownHostsFile=<secret>`，并禁用全局 known_hosts。仓库里不保存任何主机、用户、密钥或 known_hosts 值。当前已配置 8 项 GitHub Actions secrets（后端/前端各 4 项）；首轮部署 run `46150822071` 在 migrate 阶段失败，尚未激活，生产仍是旧 release。
+SSH 使用 `BatchMode=yes`、`StrictHostKeyChecking=yes`、`UserKnownHostsFile=<secret>`，并禁用全局 known_hosts。仓库里不保存任何主机、用户、密钥或 known_hosts 值。当前已配置 8 项 GitHub Actions secrets（后端/前端各 4 项）。首轮 run `46150822071` 在 migrate 阶段失败；后续 run `46152777244` 已成功发布 `52f999b`，最终活动目录应在每次部署前实查。
 
 ## 输入与自动值
 
@@ -104,7 +104,7 @@ SSH 使用 `BatchMode=yes`、`StrictHostKeyChecking=yes`、`UserKnownHostsFile=<
 - 各 distribution 版本满足 `pyproject.toml` 的下界；`pillow` 必须落在 `[13,14)`。
 - 任何缺失或不满足都 fail before activate，并明确提示“未执行 pip install，需要人工按审计过的 requirements 修 venv”。
 
-修复方式只能是人工在维护窗口按已审阅的锁定依赖更新 venv，然后重新跑同一批准 SHA 的部署；不要把 `pip install` 加进 workflow 或远程脚本。
+依赖由获授权的操作者按已审阅的锁定清单另行 provision，然后运行批准 SHA 的部署；不要把 `pip install` 加进 workflow 或远程激活脚本。本轮依赖升级要求 `cryptography>=50,<51`，旧生产 venv 尚未按新 lock 更新；发布前须准备独立 venv，验证依赖审计与 staging 后再传给部署流程。旧 venv 保留为回滚依赖，不原地升级。
 
 ## 失败语义与回滚
 
@@ -139,9 +139,9 @@ gh workflow run deploy.yml --ref main \
 ## 本轮边界
 
 - 已配置 8 项 GitHub Actions secrets（后端/前端各 4 项：host、user、SSH key、known_hosts）。
-- 已真实 SSH 生产并执行首轮备份、双机 prepare/staging、依赖审计；首轮部署 run `46150822071` 在 migrate 阶段因表 owner 失败，迁移未成功、两机均未激活，生产仍是旧 release。
+- 首轮部署 run `46150822071` 在 migrate 阶段因表 owner 失败；后续 run `46152777244` 已完成备份、迁移与双机激活，生产基线为 `52f999b`、DB head `a4d8e2c7f901`。此前失败记录仅说明历史故障，不代表当前状态。
 - owner-apply 路径只应用 Alembic 离线生成 SQL，不手写 schema；生产迁移仍需主代理审阅后重新 dispatch。
-- 未修改 `ci.yml`、`scripts/test-frontend.sh`、既有 release 脚本或业务文件。
+- 本轮依赖升级同步修改 CI 与部署门中的 Node 22 job 名称，并对齐依赖审计下界；相关改动必须一起提交。
 - 本轮推送只自动跑 CI；部署只能由 owner 在 `main` 手动 dispatch。
 
 ## 本地验证

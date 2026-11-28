@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { ArrowRight, CalendarDays, Camera, CheckCircle2, CircleX, Clock3, LoaderCircle, LogIn, MessageCircle, NotebookPen, RefreshCw } from 'lucide-vue-next'
+import { ArrowRight, CalendarDays, Camera, CheckCircle2, CircleX, Clock3, LoaderCircle, LogIn, MessageCircle, NotebookPen, RefreshCw } from '@lucide/vue'
 import { ApiError, isSessionExpired, loginAgain } from '@/api/client'
 import { attemptDailyMath, currentDailyDate, fetchDailyMath, type DailyMath, type DailyMathResult } from '@/api/math'
 import OcrInput from '@/components/OcrInput.vue'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { BookOpenText, LoaderCircle, LogIn, RefreshCw, SearchX, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
+import { BookOpenText, LoaderCircle, LogIn, RefreshCw, SearchX, SlidersHorizontal, Sparkles } from '@lucide/vue'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import { fetchBankPapers, fetchBankQuestions, type BankPaper, type BankQuestionFormat, type BankQuestionSummary } from '@/api/mathBank'

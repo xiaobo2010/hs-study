@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Download, Minus, PenLine, Plus, RotateCcw, Trash2, Move } from 'lucide-vue-next'
+import { Download, Minus, PenLine, Plus, RotateCcw, Trash2, Move } from '@lucide/vue'
 import InkCanvas from '@/components/ink/InkCanvas.vue'
 import { createInkDocument, renderInkDocument, sanitizeInkDocument, type InkDocument } from '@/lib/ink'
 import { buildPlotSvg, createDefaultPlotState, isPlotRange, PLOT_COLORS, samplePlotFunction, sanitizePlotState, type PlotState } from '@/lib/math-lab'
@@ -366,7 +366,7 @@ defineExpose({ applyProposal, snapshot, svgText })
       role="img"
       aria-label="交互式函数图像。方向键平移，加减键缩放。"
       tabindex="0"
-      class="mt-3 block w-full touch-none rounded-xl border border-line bg-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-math"
+      class="mt-3 block w-full touch-none rounded-xl border border-line bg-surface focus-visible:outline-2 focus-visible:outline-math"
       :class="dragging ? 'cursor-grabbing' : 'cursor-grab'"
       font-family="Georgia, serif"
       @wheel.prevent="zoom($event.deltaY > 0 ? 1.15 : 1 / 1.15)"

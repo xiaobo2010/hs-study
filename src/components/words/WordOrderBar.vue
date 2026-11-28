@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Shuffle } from 'lucide-vue-next'
+import { Shuffle } from '@lucide/vue'
 import type { KindCounts, WordKindFilter, WordOrderMode } from '@/lib/wordStudy'
 
 defineProps<{

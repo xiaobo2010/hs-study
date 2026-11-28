@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { Globe } from 'lucide-vue-next'
+import { Globe } from '@lucide/vue'
 import WebSearchDialog from './WebSearchDialog.vue'
 import type { SourceSaveTarget } from './sourceSave'
 

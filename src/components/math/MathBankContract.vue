@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { BookOpenText, ChevronDown, ScrollText } from 'lucide-vue-next'
+import { BookOpenText, ChevronDown, ScrollText } from '@lucide/vue'
 import { CONTRACT_SECTIONS, ROLE_NOTES, RULE_LIST, WORKFLOW_STEPS } from './MathBankContract'
 
 const open = ref(false)

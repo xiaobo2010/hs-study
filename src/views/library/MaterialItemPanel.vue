@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { Save, Trash2 } from 'lucide-vue-next'
+import { Save, Trash2 } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { deleteLibraryItem, updateLibraryItem, type LibraryDetail } from '@/api/library'
 import { sameSession, sessionKey } from './sessionIdentity'

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Loader2, Mic, MicOff, Square, X } from 'lucide-vue-next'
+import { Loader2, Mic, MicOff, Square, X } from '@lucide/vue'
 import { micSupported, useDictation } from '@/lib/voice'
 import { useMock } from '@/lib/mode'
 

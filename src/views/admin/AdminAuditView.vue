@@ -132,7 +132,7 @@ onMounted(applyFilters)
             <tbody>
               <tr v-for="row in rows" :key="row.id" class="border-b border-line last:border-b-0 hover:bg-ink/[0.02]">
                 <td class="whitespace-nowrap px-4 py-3 tabular-nums text-ink-soft md:px-5">
-                  <button type="button" class="rounded-sm text-brand underline decoration-brand/40 underline-offset-2 xl:hidden" :aria-label="`查看日志 ${row.id} 的变更`" @click="selected = row">
+                  <button type="button" class="rounded-xs text-brand underline decoration-brand/40 underline-offset-2 xl:hidden" :aria-label="`查看日志 ${row.id} 的变更`" @click="selected = row">
                     <time :datetime="row.createdAt">{{ localTime(row.createdAt) }}</time>
                   </button>
                   <time :datetime="row.createdAt" class="hidden xl:inline">{{ localTime(row.createdAt) }}</time>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
-import { ArrowUpRight, CalendarDays, Camera, ChevronRight, Library, ScrollText } from 'lucide-vue-next'
+import { ArrowUpRight, CalendarDays, Camera, ChevronRight, Library, ScrollText } from '@lucide/vue'
 import type { LearningActivity, TodayTask } from '@/mock/types'
 import { fetchTodayBundle, peekTodayBundle } from '@/api/today'
 import { useStudyStore } from '@/stores/study'
@@ -106,7 +106,7 @@ const quickEntries = [
             <button
               v-for="range in activityRanges"
               :key="range.key"
-              class="min-h-11 rounded-lg px-5 text-sm tracking-[0.02em] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-soft"
+              class="min-h-11 rounded-lg px-5 text-sm tracking-[0.02em] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-soft"
               :class="activityRange === range.key ? 'bg-surface text-ink shadow-[0_0_0_1px_rgb(var(--c-ring)/0.16)]' : 'text-ink-soft hover:bg-sand/70'"
               :aria-pressed="activityRange === range.key"
               @click="activityRange = range.key"
@@ -154,7 +154,7 @@ const quickEntries = [
                 v-for="task in tasks"
                 :key="task.id"
                 :to="task.route"
-                class="group flex min-h-[88px] items-center gap-3 border-b border-line p-4 transition-colors last:border-b-0 hover:bg-sand/40 focus-visible:bg-sand/40 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-soft sm:gap-4 sm:p-5"
+                class="group flex min-h-[88px] items-center gap-3 border-b border-line p-4 transition-colors last:border-b-0 hover:bg-sand/40 focus-visible:bg-sand/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink-soft sm:gap-4 sm:p-5"
               >
                 <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sand/60 text-ink-soft">
                   <component :is="task.subject === 'math' ? Camera : task.subject === 'english' ? Library : ScrollText" class="h-5 w-5" :stroke-width="1.7" aria-hidden="true" />
@@ -179,7 +179,7 @@ const quickEntries = [
                 v-for="entry in quickEntries"
                 :key="entry.title"
                 :to="entry.to"
-                class="rounded-xl border border-line bg-surface p-5 transition-colors hover:bg-sand/30 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-soft"
+                class="rounded-xl border border-line bg-surface p-5 transition-colors hover:bg-sand/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-soft"
               >
                 <span class="flex items-center justify-between text-ink-soft">
                   <component :is="entry.icon" class="h-5 w-5" :stroke-width="1.7" aria-hidden="true" />

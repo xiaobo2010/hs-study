@@ -3,7 +3,6 @@ import { ApiError } from '@/api/client'
 import {
   clearCoachSessionMessages,
   createCoachSession,
-  deleteCoachMessage,
   deleteCoachSession,
   fetchCoachSession,
   fetchCoachSessions,
@@ -14,6 +13,24 @@ import {
 import { useMock } from '@/lib/mode'
 import { isAbortError } from '@/lib/sse'
 import { pickConversationByContext } from './coachContextMatch'
+import {
+  importBackupConversations,
+  isBackupOwnedBy,
+  pendingImportCount,
+  readBackup,
+  readImportLedger,
+  writeBackupPayload,
+  type BackupConversation,
+  type ImportLedger,
+} from './coachBackup'
+import {
+  captureCoachIntent,
+  coachIntentRequestFields,
+  COACH_RETRY_NOT_LATEST,
+  COACH_RETRY_UNAVAILABLE,
+  isIntentForAccount,
+  type CoachIntentSnapshot,
+} from './coachIntent'
 import { useAuthStore } from '@/stores/auth'
 import { subjectNames } from 'xiaobo-ui'
 import type {
@@ -31,6 +48,7 @@ export type { CoachContext, CoachConversation, CoachMessage, CoachMessageStatus 
 
 const STORAGE_KEY = 'hs-study-coach'
 const IMPORT_DISMISS_KEY = 'hs-study-coach-import-dismissed'
+const IMPORT_LEDGER_KEY = 'hs-study-coach-imported'
 const MEMORY_PREF_KEY = 'hs-study-coach-memory'
 const CONTROLS_PREF_KEY = 'hs-study-coach-controls'
 const DEFAULT_TITLE = '新的对话'
@@ -58,6 +76,7 @@ interface StreamHandle {
   messageId: string
   buffer: string
   rafId: number | null
+  epoch: number
 }
 
 interface PrefillDraft {
@@ -66,6 +85,11 @@ interface PrefillDraft {
 }
 
 const activeStreams = new Map<string, StreamHandle>()
+const intentSnapshots = new Map<string, CoachIntentSnapshot>()
+let accountEpoch = 0
+let sessionsPending: Promise<void> | null = null
+let sessionsPendingEpoch = -1
+const hydratePending = new Map<string, { epoch: number; promise: Promise<void> }>()
 
 function nowISO(): string {
   return new Date().toISOString()
@@ -82,6 +106,23 @@ function coachOwnerKey(): string {
   } catch {
     return 'unknown'
   }
+}
+
+function intentMessageKey(conversationId: string, messageId: string): string {
+  return `${conversationId}:${messageId}`
+}
+
+function clearConversationIntents(conversationId: string): void {
+  const prefix = `${conversationId}:`
+  for (const key of [...intentSnapshots.keys()]) {
+    if (key.startsWith(prefix)) intentSnapshots.delete(key)
+  }
+}
+
+function failureText(err: unknown): string {
+  if (err instanceof ApiError) return err.code !== '' ? err.code : `http_${err.status}`
+  if (err instanceof Error && err.message !== '') return err.message
+  return 'unknown'
 }
 
 function scheduleFrame(cb: () => void): number {
@@ -165,32 +206,43 @@ function sanitizeConversation(raw: unknown): CoachConversation | null {
   }
 }
 
-interface PersistShape {
-  conversations: CoachConversation[]
-  activeId: string | null
+function readStorage(key: string): string | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(key)
+  } catch {
+    return null
+  }
 }
 
-function loadPersisted(): PersistShape {
+interface LoadedBackup {
+  conversations: CoachConversation[]
+  activeId: string | null
+  owner: string | null
+}
+
+function loadPersisted(): LoadedBackup {
+  const backup = readBackup(readStorage(STORAGE_KEY))
+  const conversations = backup.conversations
+    .map(sanitizeConversation)
+    .filter((c): c is CoachConversation => c !== null)
+    .slice(0, MAX_CONVERSATIONS)
+  const activeId =
+    backup.activeId !== null && conversations.some((c) => c.id === backup.activeId)
+      ? backup.activeId
+      : conversations.length > 0
+        ? conversations[0].id
+        : null
+  return { conversations, activeId, owner: backup.owner }
+}
+
+function readStoredLedger(): ImportLedger | null {
+  return readImportLedger(readStorage(IMPORT_LEDGER_KEY))
+}
+
+function writeStoredLedger(ledger: ImportLedger): void {
   try {
-    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(STORAGE_KEY)
-    if (raw === null) return { conversations: [], activeId: null }
-    const parsed: unknown = JSON.parse(raw)
-    if (!isRecord(parsed)) return { conversations: [], activeId: null }
-    const conversations = Array.isArray(parsed.conversations)
-      ? parsed.conversations
-          .map(sanitizeConversation)
-          .filter((c): c is CoachConversation => c !== null)
-          .slice(0, MAX_CONVERSATIONS)
-      : []
-    const activeId =
-      typeof parsed.activeId === 'string' && conversations.some((c) => c.id === parsed.activeId)
-        ? parsed.activeId
-        : conversations.length > 0
-          ? conversations[0].id
-          : null
-    return { conversations, activeId }
+    localStorage.setItem(IMPORT_LEDGER_KEY, JSON.stringify(ledger))
   } catch {
-    return { conversations: [], activeId: null }
   }
 }
 
@@ -198,7 +250,7 @@ function detectLocalImport(): number | null {
   if (useMock) return null
   try {
     if (localStorage.getItem(IMPORT_DISMISS_KEY) === '1') return null
-    return loadPersisted().conversations.length || null
+    return pendingImportCount(loadPersisted(), coachOwnerKey(), readStoredLedger()) || null
   } catch {
     return null
   }
@@ -316,6 +368,18 @@ function mapDetail(detail: CoachSessionDetail, context: CoachContext | null): Co
   }
 }
 
+function importMessages(conversation: BackupConversation): { role: 'user' | 'assistant'; content: string }[] {
+  if (!Array.isArray(conversation.messages)) return []
+  const messages: { role: 'user' | 'assistant'; content: string }[] = []
+  for (const raw of conversation.messages) {
+    if (!isRecord(raw)) continue
+    const role = raw.role === 'assistant' ? 'assistant' : raw.role === 'user' ? 'user' : null
+    if (role === null || typeof raw.content !== 'string' || raw.content.trim() === '') continue
+    messages.push({ role, content: raw.content.slice(0, MAX_API_CHARS) })
+  }
+  return messages
+}
+
 function buildSystemMessage(context: CoachContext | null | undefined): CoachChatMessage {
   if (!context) return { role: 'system', content: SYSTEM_PROMPT }
   const lines = [SYSTEM_PROMPT, '', '当前学习情境：']
@@ -335,13 +399,17 @@ export const useCoachStore = defineStore('coach', {
     if (useMock) {
       const persisted = loadPersisted()
       return {
-        conversations: persisted.conversations as CoachConversation[],
-        activeId: persisted.activeId as string | null,
+        conversations: persisted.conversations,
+        activeId: persisted.activeId,
         drawerOpen: false,
         drawerRequestId: 0,
         prefillDraft: null as PrefillDraft | null,
         sessionsLoaded: true,
+        sessionsLoading: false,
+        sessionsError: null as string | null,
+        hydrateErrors: {} as Record<string, string>,
         importOffer: null as number | null,
+        importing: false,
         memoryEnabled: true,
         model: controls.model,
         reasoningEnabled: controls.reasoningEnabled,
@@ -358,7 +426,11 @@ export const useCoachStore = defineStore('coach', {
       drawerRequestId: 0,
       prefillDraft: null as PrefillDraft | null,
       sessionsLoaded: false,
+      sessionsLoading: false,
+      sessionsError: null as string | null,
+      hydrateErrors: {} as Record<string, string>,
       importOffer: detectLocalImport(),
+      importing: false,
       memoryEnabled: loadMemoryPreference(),
       model: controls.model,
       reasoningEnabled: controls.reasoningEnabled,
@@ -386,15 +458,20 @@ export const useCoachStore = defineStore('coach', {
     persist(): void {
       if (!useMock) return
       try {
-        const payload = {
-          conversations: this.conversations.slice(0, MAX_CONVERSATIONS).map((c) => ({
-            ...c,
-            context: c.context === null ? null : { ...c.context },
-            messages: c.messages.slice(-PERSIST_MESSAGES),
-          })),
-          activeId: this.activeId,
-        }
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+        localStorage.setItem(
+          STORAGE_KEY,
+          writeBackupPayload(
+            {
+              conversations: this.conversations.slice(0, MAX_CONVERSATIONS).map((c) => ({
+                ...c,
+                context: c.context === null ? null : { ...c.context },
+                messages: c.messages.slice(-PERSIST_MESSAGES),
+              })),
+              activeId: this.activeId,
+            },
+            coachOwnerKey(),
+          ),
+        )
       } catch {
       }
     },
@@ -407,9 +484,16 @@ export const useCoachStore = defineStore('coach', {
       }
     },
 
+    localBackupOwnership(): 'current' | 'other' | 'unknown' {
+      const owned = isBackupOwnedBy(loadPersisted(), coachOwnerKey())
+      if (owned === null) return 'unknown'
+      return owned ? 'current' : 'other'
+    },
+
     clearLocalBackup(): void {
       try {
         localStorage.removeItem(STORAGE_KEY)
+        localStorage.removeItem(IMPORT_LEDGER_KEY)
       } catch {
       }
     },
@@ -467,34 +551,85 @@ export const useCoachStore = defineStore('coach', {
       this.libraryItemIds = [...new Set(value.filter((id) => typeof id === 'string' && id !== ''))]
     },
 
-    async importLocalConversations(): Promise<number> {
-      if (useMock || this.importOffer === null) return 0
-      const local = loadPersisted()
-      let imported = 0
-      for (const conversation of local.conversations.slice(0, MAX_CONVERSATIONS)) {
-        const messages = conversation.messages
-          .filter((m) => m.content.trim() !== '')
-          .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_API_CHARS) }))
-        try {
-          const detail = await createCoachSession({
-            title: conversation.title,
-            messages,
-          })
-          this.conversations.unshift(mapDetail(detail, conversation.context))
-          imported++
-        } catch (err) {
-          if (err instanceof ApiError && err.status >= 500) break
-          continue
-        }
+    resetAccountScoped(): void {
+      for (const id of [...activeStreams.keys()]) {
+        activeStreams.get(id)?.controller.abort()
       }
-      this.importOffer = null
-      return imported
+      activeStreams.clear()
+      accountEpoch += 1
+      intentSnapshots.clear()
+      sessionsPending = null
+      sessionsPendingEpoch = -1
+      hydratePending.clear()
+      this.$reset()
     },
 
-    async ensureLoaded(): Promise<void> {
-      if (useMock || this.sessionsLoaded || this.isActiveBusy) return
+    async importLocalConversations(): Promise<number> {
+      if (useMock || this.importOffer === null || this.importing) return 0
+      this.importing = true
+      const epoch = accountEpoch
+      const accountChanged = new Error('coach_account_changed')
+      try {
+        const backup = loadPersisted()
+        const owner = coachOwnerKey()
+        const result = await importBackupConversations({
+          backup: { ...backup, conversations: backup.conversations.slice(0, MAX_CONVERSATIONS) },
+          owner,
+          ledger: readStoredLedger(),
+          importOne: async (conversation) => {
+            if (epoch !== accountEpoch) throw accountChanged
+            const detail = await createCoachSession({
+              title:
+                typeof conversation.title === 'string' && conversation.title !== ''
+                  ? conversation.title
+                  : DEFAULT_TITLE,
+              messages: importMessages(conversation),
+            })
+            if (epoch !== accountEpoch) throw accountChanged
+            this.conversations.unshift(mapDetail(detail, sanitizeContext(conversation.context)))
+          },
+          saveLedger: (ledger) => {
+            if (epoch === accountEpoch) writeStoredLedger(ledger)
+          },
+          isFatal: (err) =>
+            err === accountChanged || (err instanceof ApiError && err.status >= 500),
+        })
+        if (epoch === accountEpoch) {
+          const remaining = pendingImportCount(loadPersisted(), coachOwnerKey(), readStoredLedger())
+          this.importOffer = remaining > 0 ? remaining : null
+        }
+        return result.imported
+      } finally {
+        if (epoch === accountEpoch) this.importing = false
+      }
+    },
+
+    ensureLoaded(): Promise<void> {
+      if (useMock || this.sessionsLoaded || this.isActiveBusy) return Promise.resolve()
+      if (sessionsPending !== null && sessionsPendingEpoch === accountEpoch) return sessionsPending
+      const epoch = accountEpoch
+      const run = this.loadSessions(epoch)
+      sessionsPending = run
+      sessionsPendingEpoch = epoch
+      void run.then(
+        () => this.settleSessions(run),
+        () => this.settleSessions(run),
+      )
+      return run
+    },
+
+    settleSessions(run: Promise<void>): void {
+      if (sessionsPending !== run) return
+      sessionsPending = null
+      sessionsPendingEpoch = -1
+    },
+
+    async loadSessions(epoch: number): Promise<void> {
+      this.sessionsLoading = true
+      this.sessionsError = null
       try {
         const summaries = await fetchCoachSessions()
+        if (epoch !== accountEpoch) return
         const byId = new Map(this.conversations.map((c) => [c.id, c]))
         this.conversations = summaries.map((summary) => {
           const current = byId.get(String(summary.id))
@@ -506,29 +641,70 @@ export const useCoachStore = defineStore('coach', {
         if (this.activeId === null || !this.conversations.some((c) => c.id === this.activeId)) {
           this.activeId = this.conversations.length > 0 ? this.conversations[0].id : null
         }
-      } catch {
-        return
+        this.sessionsLoaded = true
+      } catch (err) {
+        if (epoch !== accountEpoch) return
+        this.sessionsError = failureText(err)
+      } finally {
+        if (epoch === accountEpoch) this.sessionsLoading = false
       }
-      this.sessionsLoaded = true
     },
 
-    async hydrateConversation(id: string): Promise<void> {
-      if (useMock) return
+    retrySessions(): Promise<void> {
+      if (useMock) return Promise.resolve()
+      this.sessionsError = null
+      return this.ensureLoaded()
+    },
+
+    hydrateConversation(id: string): Promise<void> {
+      if (useMock) return Promise.resolve()
       const conversation = this.conversations.find((c) => c.id === id)
-      if (conversation === undefined || conversation.loaded) return
+      if (conversation === undefined || conversation.loaded) return Promise.resolve()
+      const existing = hydratePending.get(id)
+      if (existing !== undefined && existing.epoch === accountEpoch) return existing.promise
+      const epoch = accountEpoch
+      const run = this.loadConversation(id, epoch)
+      hydratePending.set(id, { epoch, promise: run })
+      void run.then(
+        () => this.settleHydrate(id, run),
+        () => this.settleHydrate(id, run),
+      )
+      return run
+    },
+
+    settleHydrate(id: string, run: Promise<void>): void {
+      if (hydratePending.get(id)?.promise !== run) return
+      hydratePending.delete(id)
+    },
+
+    async loadConversation(id: string, epoch: number): Promise<void> {
+      delete this.hydrateErrors[id]
       try {
         const detail = await fetchCoachSession(id)
+        if (epoch !== accountEpoch) return
         const index = this.conversations.findIndex((c) => c.id === id)
         if (index < 0 || this.conversations[index].loaded) return
         this.conversations[index] = mapDetail(detail, this.conversations[index].context)
+        delete this.hydrateErrors[id]
       } catch (err) {
+        if (epoch !== accountEpoch) return
         if (err instanceof ApiError && err.status === 404) {
+          clearConversationIntents(id)
           this.conversations = this.conversations.filter((c) => c.id !== id)
+          delete this.hydrateErrors[id]
           if (this.activeId === id) {
             this.activeId = this.conversations.length > 0 ? this.conversations[0].id : null
           }
+          return
         }
+        this.hydrateErrors[id] = failureText(err)
       }
+    },
+
+    retryHydrate(id: string): Promise<void> {
+      if (useMock) return Promise.resolve()
+      delete this.hydrateErrors[id]
+      return this.hydrateConversation(id)
     },
 
     isConversationBusy(id: string): boolean {
@@ -557,7 +733,9 @@ export const useCoachStore = defineStore('coach', {
         this.persist()
         return conversation.id
       }
+      const epoch = accountEpoch
       const detail = await createCoachSession({ title: context ? context.title : undefined })
+      if (epoch !== accountEpoch) return String(detail.id)
       const conversation = mapDetail(detail, context ? { ...context } : null)
       this.conversations.unshift(conversation)
       if (activationRequestId === this.drawerRequestId) this.activeId = conversation.id
@@ -591,8 +769,9 @@ export const useCoachStore = defineStore('coach', {
     async prepareConversation(context: CoachContext): Promise<string | null> {
       const seq = ++this.prepareSeq
       const owner = coachOwnerKey()
+      const epoch = accountEpoch
       const ownerDropped = (): boolean => {
-        if (coachOwnerKey() === owner) return false
+        if (epoch === accountEpoch && coachOwnerKey() === owner) return false
         this.prepareSeq++
         return true
       }
@@ -675,6 +854,7 @@ export const useCoachStore = defineStore('coach', {
       const index = this.conversations.findIndex((c) => c.id === id)
       if (index < 0) return
       if (useMock) {
+        clearConversationIntents(id)
         this.conversations.splice(index, 1)
         if (this.activeId === id) {
           this.activeId = this.conversations.length > 0 ? this.conversations[0].id : null
@@ -682,11 +862,14 @@ export const useCoachStore = defineStore('coach', {
         this.persist()
         return
       }
+      const epoch = accountEpoch
       try {
         await deleteCoachSession(id)
       } catch (err) {
         if (!(err instanceof ApiError) || err.status !== 404) return
       }
+      if (epoch !== accountEpoch) return
+      clearConversationIntents(id)
       this.conversations.splice(index, 1)
       if (this.activeId === id) {
         this.activeId = this.conversations.length > 0 ? this.conversations[0].id : null
@@ -700,16 +883,20 @@ export const useCoachStore = defineStore('coach', {
       if (!conversation) return
       this.abortStream(targetId)
       if (useMock) {
+        clearConversationIntents(targetId)
         conversation.messages = []
         conversation.updatedAt = nowISO()
         this.persist()
         return
       }
+      const epoch = accountEpoch
       try {
         await clearCoachSessionMessages(targetId)
       } catch {
         return
       }
+      if (epoch !== accountEpoch) return
+      clearConversationIntents(targetId)
       conversation.messages = []
       conversation.updatedAt = nowISO()
     },
@@ -717,15 +904,16 @@ export const useCoachStore = defineStore('coach', {
     async send(content: string): Promise<void> {
       const text = content.trim()
       if (text === '') return
+      const epoch = accountEpoch
       let conversation = this.activeConversation
       if (conversation === null) return
       const targetId = conversation.id
       if (this.isConversationBusy(targetId)) return
       if (!useMock && !conversation.loaded) {
         await this.hydrateConversation(targetId)
-        if (this.activeId !== targetId) return
+        if (epoch !== accountEpoch || this.activeId !== targetId) return
         const target = this.conversations.find((c) => c.id === targetId)
-        if (target === undefined || this.isConversationBusy(targetId)) return
+        if (target === undefined || !target.loaded || this.isConversationBusy(targetId)) return
         conversation = target
       }
       const now = nowISO()
@@ -756,7 +944,20 @@ export const useCoachStore = defineStore('coach', {
         await this.runStream(conversation.id, assistantMessage.id)
         return
       }
-      await this.runServerStream(conversation.id, assistantMessage.id, text)
+      const intent = captureCoachIntent({
+        content: text,
+        owner: coachOwnerKey(),
+        epoch,
+        context: conversation.context,
+        model: this.model,
+        reasoningEnabled: this.reasoningEnabled,
+        reasoningEffort: this.reasoningEffort,
+        useMemory: this.memoryEnabled,
+        useSearch: this.useSearch,
+        libraryItemIds: this.libraryItemIds,
+      })
+      intentSnapshots.set(intentMessageKey(conversation.id, assistantMessage.id), intent)
+      await this.runServerStream(conversation.id, assistantMessage.id, intent)
     },
 
     async retry(messageId: string): Promise<void> {
@@ -766,30 +967,36 @@ export const useCoachStore = defineStore('coach', {
       if (!message || (message.status !== 'error' && message.status !== 'aborted')) return
       if (this.isConversationBusy(conversation.id)) return
       const index = conversation.messages.indexOf(message)
-      if (index >= 0 && index < conversation.messages.length - 1) {
-        conversation.messages.splice(index + 1)
+      if (index !== conversation.messages.length - 1) {
+        message.errorCode = COACH_RETRY_NOT_LATEST
+        return
       }
-      const failedServerId = message.serverId
-      message.content = ''
-      message.status = 'pending'
-      delete message.errorCode
-      delete message.requestId
-      delete message.serverId
-      delete message.memoryCount
-      delete message.artifacts
-      conversation.updatedAt = nowISO()
       if (useMock) {
+        message.content = ''
+        message.status = 'pending'
+        delete message.errorCode
+        delete message.requestId
+        delete message.memoryCount
+        delete message.artifacts
+        conversation.updatedAt = nowISO()
         this.persist()
         await this.runStream(conversation.id, messageId)
         return
       }
-      if (failedServerId !== undefined) {
-        try {
-          await deleteCoachMessage(failedServerId)
-        } catch {
-        }
+      const intent = intentSnapshots.get(intentMessageKey(conversation.id, messageId))
+      if (intent === undefined || !isIntentForAccount(intent, coachOwnerKey(), accountEpoch)) {
+        if (intent !== undefined) intentSnapshots.delete(intentMessageKey(conversation.id, messageId))
+        message.errorCode = COACH_RETRY_UNAVAILABLE
+        return
       }
-      await this.runServerStream(conversation.id, messageId, null)
+      message.content = ''
+      message.status = 'pending'
+      delete message.errorCode
+      delete message.requestId
+      delete message.memoryCount
+      delete message.artifacts
+      conversation.updatedAt = nowISO()
+      await this.runServerStream(conversation.id, messageId, intent)
     },
 
     abortStream(conversationId: string): void {
@@ -797,6 +1004,7 @@ export const useCoachStore = defineStore('coach', {
     },
 
     collectArtifact(conversationId: string, handle: StreamHandle, artifact: CoachArtifact): void {
+      if (handle.epoch !== accountEpoch) return
       if (handle.controller.signal.aborted || activeStreams.get(conversationId) !== handle) return
       const conversation = this.conversations.find((c) => c.id === conversationId)
       const message = conversation?.messages.find((m) => m.id === handle.messageId)
@@ -809,6 +1017,7 @@ export const useCoachStore = defineStore('coach', {
     },
 
     flushBuffer(conversationId: string, handle: StreamHandle): void {
+      if (handle.epoch !== accountEpoch) return
       if (handle.buffer === '') return
       const chunk = handle.buffer
       handle.buffer = ''
@@ -824,7 +1033,11 @@ export const useCoachStore = defineStore('coach', {
       handle: StreamHandle,
       patch: { status: CoachMessageStatus; errorCode?: string; requestId?: string },
     ): void {
-      if (activeStreams.get(conversationId) === handle) activeStreams.delete(conversationId)
+      if (handle.epoch !== accountEpoch || activeStreams.get(conversationId) !== handle) {
+        cancelFrame(handle.rafId)
+        return
+      }
+      activeStreams.delete(conversationId)
       cancelFrame(handle.rafId)
       const conversation = this.conversations.find((c) => c.id === conversationId)
       const message = conversation?.messages.find((m) => m.id === handle.messageId)
@@ -873,6 +1086,7 @@ export const useCoachStore = defineStore('coach', {
         messageId,
         buffer: '',
         rafId: null,
+        epoch: accountEpoch,
       }
       activeStreams.set(conversationId, handle)
       try {
@@ -924,7 +1138,7 @@ export const useCoachStore = defineStore('coach', {
     async runServerStream(
       conversationId: string,
       messageId: string,
-      content: string | null,
+      intent: CoachIntentSnapshot,
     ): Promise<void> {
       const conversation = this.conversations.find((c) => c.id === conversationId)
       if (!conversation) return
@@ -933,24 +1147,14 @@ export const useCoachStore = defineStore('coach', {
         messageId,
         buffer: '',
         rafId: null,
+        epoch: accountEpoch,
       }
       activeStreams.set(conversationId, handle)
-      const context = conversation.context
+      const request = coachIntentRequestFields(intent)
       try {
         await streamCoachSessionChat({
           sessionId: conversationId,
-          content,
-          contextRef: context?.ref,
-          pageContext:
-            context !== null
-              ? { subject: context.subject, title: context.title, source: context.source }
-              : undefined,
-          useMemory: this.memoryEnabled ? undefined : false,
-          model: this.model === '' ? undefined : this.model,
-          reasoningEnabled: this.reasoningEnabled,
-          reasoningEffort: this.reasoningEffort === '' ? undefined : this.reasoningEffort,
-          useSearch: this.useSearch,
-          libraryItemIds: this.libraryItemIds.length > 0 ? [...this.libraryItemIds] : undefined,
+          ...request,
           signal: handle.controller.signal,
           onArtifact: (artifact) => this.collectArtifact(conversationId, handle, artifact),
           onDelta: (delta) => {
@@ -963,6 +1167,7 @@ export const useCoachStore = defineStore('coach', {
             })
           },
           onMeta: (meta) => {
+            if (handle.epoch !== accountEpoch) return
             const target = this.conversations
               .find((c) => c.id === conversationId)
               ?.messages.find((m) => m.id === messageId)

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-vue-next'
+import { Pencil, Plus, RotateCcw, Search, Trash2 } from '@lucide/vue'
 import { autoKw, count, qGroup } from './wenshuEngine'
 import { useWenshuLibrary } from './wenshuApi'
 import { goW } from './wenshuNav'

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, BookMarked, Copy, MessageCircle, PenLine, Quote as QuoteIcon } from 'lucide-vue-next'
+import { ArrowLeft, BookMarked, Copy, MessageCircle, PenLine, Quote as QuoteIcon } from '@lucide/vue'
 import { findMaterials, parseEssay, typeName } from './wenshuEngine'
 import { motherIdsOfThemes, wenshuMothers } from './wenshuMothers'
 import { useWenshuLibrary } from './wenshuApi'

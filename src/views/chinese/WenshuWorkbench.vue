@@ -12,7 +12,7 @@ import {
   Sparkles,
   Upload,
   UserRound,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import { useWenshuLibrary } from './wenshuApi'
 import { goMaterials, goW } from './wenshuNav'
@@ -157,7 +157,7 @@ function importBackup(event: Event): void {
         <input
           id="wenshu-search"
           v-model="query"
-          class="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-ink outline-none"
+          class="min-w-0 flex-1 bg-transparent py-2.5 text-sm text-ink outline-hidden"
           placeholder="全库搜索：人物、金句、题目"
           autocomplete="off"
           @focus="searchOpen = true"

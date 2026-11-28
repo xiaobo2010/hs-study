@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ChevronDown, Download } from 'lucide-vue-next'
+import { ChevronDown, Download } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { exportWritingWorkPdf, fetchEssayVersions, fetchWritingWorks } from '@/api/chinese'
 import { useMock } from '@/lib/mode'

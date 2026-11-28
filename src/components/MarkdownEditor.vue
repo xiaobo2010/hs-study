@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useSlots, watch } from 'vue'
-import { ArrowLeft, Bold, Code2, Columns2, ExternalLink, Eye, Heading2, Italic, List, Minus, PanelRightClose, PanelRightOpen, PenLine, Quote, Save, Sparkles } from 'lucide-vue-next'
+import { ArrowLeft, Bold, Code2, Columns2, ExternalLink, Eye, Heading2, Italic, List, Minus, PanelRightClose, PanelRightOpen, PenLine, Quote, Save, Sparkles } from '@lucide/vue'
 import { SegmentedTabs } from 'xiaobo-ui'
 import type { TabItem } from 'xiaobo-ui'
 import type { SourceInfo } from '@/lib/sourceLabel'
@@ -265,7 +265,7 @@ defineExpose({ selection })
             <p v-if="eyebrow" class="truncate text-2xs text-ink-faint">{{ eyebrow }}</p>
             <input
               v-if="titleEditable"
-              class="w-full truncate border-0 bg-transparent p-0 font-display text-lg font-medium leading-[1.4] text-ink outline-none placeholder:text-ink-faint md:text-xl"
+              class="w-full truncate border-0 bg-transparent p-0 font-display text-lg font-medium leading-[1.4] text-ink outline-hidden placeholder:text-ink-faint md:text-xl"
               :value="title"
               :placeholder="titlePlaceholder"
               maxlength="80"
@@ -339,7 +339,7 @@ defineExpose({ selection })
                 <textarea
                   v-if="editable"
                   ref="textareaRef"
-                  class="min-h-0 w-full flex-1 resize-none border-0 bg-transparent px-3 py-3 font-mono text-[15px] leading-7 text-ink outline-none md:px-6"
+                  class="min-h-0 w-full flex-1 resize-none border-0 bg-transparent px-3 py-3 font-mono text-[15px] leading-7 text-ink outline-hidden md:px-6"
                   :value="content"
                   spellcheck="false"
                   aria-label="Markdown 正文"
@@ -425,7 +425,7 @@ defineExpose({ selection })
 <style scoped>
 .md-full-enter-active,
 .md-full-leave-active {
-  transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
+  transition: opacity var(--dur-base) var(--ease-soft), transform var(--dur-base) var(--ease-soft);
 }
 .md-full-enter-from,
 .md-full-leave-to {

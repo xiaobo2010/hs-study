@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowLeft, Eraser, History, Plus, Trash2, X } from 'lucide-vue-next'
+import { ArrowLeft, Eraser, History, Plus, Trash2, X } from '@lucide/vue'
 import { useCoachStore } from '@/stores/coach'
 import { useStudyStore } from '@/stores/study'
 import AccountMenu from '@/components/AccountMenu.vue'

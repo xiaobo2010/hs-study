@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookmarkPlus, Check, MessageCircle, Star } from 'lucide-vue-next'
+import { BookmarkPlus, Check, MessageCircle, Star } from '@lucide/vue'
 import { composeFrame, typeName } from './wenshuEngine'
 import { useWenshuLibrary } from './wenshuApi'
 import { createWritingMaterial } from '@/api/chinese'

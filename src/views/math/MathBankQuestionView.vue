@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowRight, CheckCircle2, CircleX, ClipboardCheck, ImageOff, LoaderCircle, LogIn, RefreshCw, Scale } from 'lucide-vue-next'
+import { ArrowRight, CheckCircle2, CircleX, ClipboardCheck, ImageOff, LoaderCircle, LogIn, RefreshCw, Scale } from '@lucide/vue'
 import { ApiError, isSessionExpired, loginAgain } from '@/api/client'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import MathContent from '@/components/math/MathContent.vue'

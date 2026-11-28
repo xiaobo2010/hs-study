@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ChevronDown, KeyRound, LogOut, Settings2 } from 'lucide-vue-next'
+import { ChevronDown, KeyRound, LogOut, Settings2 } from '@lucide/vue'
 import { authentikAccountUrl } from '@/api/auth'
 import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -169,6 +169,7 @@ onUnmounted(() => document.removeEventListener('click', onOutsideClick, true))
 </template>
 
 <style scoped>
+@reference "../style.css";
 .account-item {
   @apply flex min-h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors hover:bg-sand/60 focus-visible:bg-sand/60 focus-visible:outline-offset-[-2px] aria-disabled:opacity-50;
 }

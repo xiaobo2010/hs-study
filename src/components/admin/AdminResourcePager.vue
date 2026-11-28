@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight } from '@lucide/vue'
 
 defineProps<{ page: number; count: number; hasNext: boolean; loading: boolean; failed: boolean }>()
 const emit = defineEmits<{ previous: []; next: [] }>()

@@ -1,8 +1,10 @@
+@import 'tailwindcss';
+@import 'xiaobo-ui/theme.css';
 @import 'xiaobo-ui/tokens.css';
 @import 'xiaobo-ui/base.css';
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@source '../index.html';
+@source '../src/**/*.{vue,ts}';
+@source '../packages/xiaobo-ui/src/**/*.{vue,ts}';
 
 @layer components {
   .shell-layout {

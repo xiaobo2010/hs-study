@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router'
-import { BookOpenText, ChevronLeft, ChevronRight, FileText, ListTree, PenLine } from 'lucide-vue-next'
+import { BookOpenText, ChevronLeft, ChevronRight, FileText, ListTree, PenLine } from '@lucide/vue'
 import { fetchWritingPractice } from '@/api/writingPractice'
 import { useAuthStore } from '@/stores/auth'
 import type { EssayReviewData } from '@/mock/types'
@@ -478,23 +478,23 @@ onMounted(() => {
       </p>
       <p v-else-if="meStatus.error && meStatus.loaded" class="rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
         云端保存失败，本地仍在：{{ meStatus.error }}。
-        <button type="button" class="ml-1 rounded underline" :disabled="meStatus.saving" @click="flushWenshuMe">重试同步</button>
+        <button type="button" class="ml-1 rounded-sm underline" :disabled="meStatus.saving" @click="flushWenshuMe">重试同步</button>
       </p>
 
       <p v-if="intakeError" class="rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
         {{ intakeError }}
-        <button type="button" class="ml-2 rounded underline" @click="runIntake">重试</button>
+        <button type="button" class="ml-2 rounded-sm underline" @click="runIntake">重试</button>
       </p>
 
       <p v-if="restoreBlocked" class="rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="alert">
         {{ restoreBlocked }}
         <RouterLink to="/library?tab=practice" class="ml-1 underline">去个人编辑器</RouterLink>
-        <button type="button" class="ml-2 rounded underline" @click="restoreBlocked = ''">知道了</button>
+        <button type="button" class="ml-2 rounded-sm underline" @click="restoreBlocked = ''">知道了</button>
       </p>
 
       <p v-if="lib.error && !lib.loaded" class="rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">
         题库加载失败：{{ lib.error }}
-        <button type="button" class="ml-1 rounded underline" @click="ensure">重试</button>
+        <button type="button" class="ml-1 rounded-sm underline" @click="ensure">重试</button>
       </p>
 
       <section v-show="step === 'topic'" class="min-w-0" aria-label="一、审题">
@@ -530,7 +530,7 @@ onMounted(() => {
                 <span class="text-xs tabular-nums text-ink-faint">{{ q.year }}</span>
                 <b class="break-words text-sm font-medium text-ink">{{ q.region }}</b>
                 <span class="mt-0.5 break-words text-xs leading-5 text-ink-faint">{{ (q.keywords || []).slice(0, 3).join(' · ') }}</span>
-                <span v-if="questionDone(q)" class="mt-1 self-start rounded bg-success/10 px-1.5 py-0.5 text-xs text-success">已写</span>
+                <span v-if="questionDone(q)" class="mt-1 self-start rounded-sm bg-success/10 px-1.5 py-0.5 text-xs text-success">已写</span>
               </button>
               <p v-if="!qlist.length" class="rounded-xl border border-dashed border-line px-3 py-5 text-center text-xs leading-5 text-ink-faint">
                 {{ lib.loading ? '题库加载中…' : '题库还没有题目，可以自拟题目直接写。' }}

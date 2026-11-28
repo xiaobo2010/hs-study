@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Brain, ChevronDown, Globe, Sparkles } from 'lucide-vue-next'
+import { Brain, ChevronDown, Globe, Sparkles } from '@lucide/vue'
 import ModelLogo from '@/components/ModelLogo.vue'
 import {
   coachControls,
@@ -184,7 +184,7 @@ onBeforeUnmount(() => {
             aria-hidden="true"
           >
             <span
-              class="h-4 w-4 rounded-full bg-surface shadow-sm transition-transform"
+              class="h-4 w-4 rounded-full bg-surface shadow-card transition-transform"
               :class="thinkingToggleAvailable && reasoningEnabled ? 'translate-x-4' : 'translate-x-0'"
             />
           </span>
@@ -198,7 +198,7 @@ onBeforeUnmount(() => {
           <label class="flex min-w-0 items-center gap-1.5 text-2xs text-ink-faint">
             <span class="shrink-0">强度</span>
             <select
-              class="h-8 min-w-0 rounded-lg border border-line bg-paper px-2 text-xs text-ink outline-none focus-visible:border-focus/60"
+              class="h-8 min-w-0 rounded-lg border border-line bg-paper px-2 text-xs text-ink outline-hidden focus-visible:border-focus/60"
               :value="reasoningEffortValue ?? ''"
               aria-label="思考强度"
               @change="setReasoningEffort(($event.target as HTMLSelectElement).value || null)"
@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
           aria-hidden="true"
         >
           <span
-            class="h-4 w-4 rounded-full bg-surface shadow-sm transition-transform"
+            class="h-4 w-4 rounded-full bg-surface shadow-card transition-transform"
             :class="useSearchEnabled ? 'translate-x-4' : 'translate-x-0'"
           />
         </span>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
-import { Loader2, Pause, Play, Square, Volume2 } from 'lucide-vue-next'
+import { Loader2, Pause, Play, Square, Volume2 } from '@lucide/vue'
 import type { TtsVoice } from '@/api/voice'
 import { browserTtsSupported, useTtsPlayer, type TtsPlayInput } from '@/lib/voice'
 import { useMock } from '@/lib/mode'

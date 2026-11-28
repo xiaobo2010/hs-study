@@ -1,4 +1,3 @@
-import time
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -16,11 +15,16 @@ from app.schemas.today import (
     TodayBundleOut,
     TodayTaskOut,
 )
+from app.services.today_cache import (
+    current_epoch,
+    get_cached_bundle,
+    invalidate as clear_today_cache,
+    store_bundle,
+)
 
 router = APIRouter(prefix="/today", tags=["today"])
 
 TZ = ZoneInfo("Asia/Shanghai")
-CACHE_TTL_SECONDS = 300
 STREAK_CAP = 60
 
 SUBJECT_META = {
@@ -29,15 +33,6 @@ SUBJECT_META = {
     "english": ("英语复习", "到期词汇与训练组卷", "/english/words"),
 }
 DEFAULT_META = ("今日复习", "按学习计划到期任务", "/")
-
-_cache: dict[int, tuple[TodayBundleOut, float]] = {}
-
-
-def clear_today_cache(user_id: int | None = None) -> None:
-    if user_id is None:
-        _cache.clear()
-    else:
-        _cache.pop(user_id, None)
 
 
 def _shanghai_date(value: datetime) -> date:
@@ -198,16 +193,11 @@ async def list_tasks(
 ) -> TodayBundleOut:
     now = datetime.now(timezone.utc)
     today = _shanghai_date(now)
-    cached = _cache.get(user.id)
-    if (
-        cached is not None
-        and cached[1] > time.monotonic()
-        and _shanghai_date(cached[0].generated_at) == today
-    ):
-        bundle = cached[0]
-    else:
+    epoch = current_epoch()
+    bundle = get_cached_bundle(user.id, now)
+    if bundle is None:
         bundle = await _build_bundle(db, user, now)
-        _cache[user.id] = (bundle, time.monotonic() + CACHE_TTL_SECONDS)
+        store_bundle(user.id, now, bundle, epoch)
     activity = await _activity_counts(db, user, today)
     return bundle.model_copy(update={"activity": activity})
 

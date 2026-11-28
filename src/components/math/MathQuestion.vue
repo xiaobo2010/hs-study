@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Check, ImageOff, X } from 'lucide-vue-next'
+import { Check, ImageOff, X } from '@lucide/vue'
 import MathContent from './MathContent.vue'
 import { displayAlt } from './MathContent'
 import { numberFillMarkers, type BankFigure, type BankOption, type BankQuestionFormat } from './MathGrading'

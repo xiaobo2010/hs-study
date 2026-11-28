@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ListTree, MessageCircle, PenLine, Save, Sparkles } from 'lucide-vue-next'
+import { ListTree, MessageCircle, PenLine, Save, Sparkles } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { fetchFrameworkFeedback, fetchOutline } from '@/api/chinese'
 import { fetchWritingPractice, saveWritingPractice, type WritingPractice } from '@/api/writingPractice'
@@ -398,7 +398,7 @@ onMounted(() => {
         </div>
         <p v-if="conflict" class="rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3 text-xs leading-5 text-ink-soft" role="alert">
           这份大纲在别处更新过，这次没存上；本地修改都还在。
-          <button type="button" class="ml-1 rounded underline" :disabled="pending !== null" @click="savePractice(true)">以本地为准覆盖</button>
+          <button type="button" class="ml-1 rounded-sm underline" :disabled="pending !== null" @click="savePractice(true)">以本地为准覆盖</button>
         </p>
         <p class="text-xs leading-5 text-ink-faint">
           下次从

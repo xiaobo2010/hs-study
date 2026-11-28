@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Download, ExternalLink, FileText, ImageOff, ScanText } from 'lucide-vue-next'
+import { Download, ExternalLink, FileText, ImageOff, ScanText } from '@lucide/vue'
 import { RouterLink } from 'vue-router'
 import { intakeDownloadPath } from '@/api/mathIntake'
 import { draftStatusLabel } from '@/views/math/mathIntake'

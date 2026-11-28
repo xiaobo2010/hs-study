@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
-import { Camera, ImagePlus, PenLine, RotateCcw } from 'lucide-vue-next'
+import { Camera, ImagePlus, PenLine, RotateCcw } from '@lucide/vue'
 import InkCanvas from '@/components/ink/InkCanvas.vue'
 import type { InkDocument } from '@/lib/ink'
 

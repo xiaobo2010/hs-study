@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { ApiError, parseApiError, requestJson } from './client'
 import { useMock } from '@/lib/mode'
-import { createAbortError, readSseStream } from '../lib/sse'
+import { createAbortError, readSseStream, SseIdleTimeoutError, SseMissingTerminalError } from '../lib/sse'
 import { compileMathExpression } from '@/lib/math-expression'
 import { safeWebUrl } from './web-search'
 import type {
@@ -20,16 +20,101 @@ const CHAT_COMPLETIONS_PATH = '/api/v1/ai/chat/completions'
 const MODELS_PATH = '/api/v1/ai/models'
 const COACH_PATH = '/api/v1/coach'
 
+const COACH_HEADERS_TIMEOUT_MS = 900_000
+const COACH_STREAM_IDLE_MS = 180_000
+const DONE_DATA = '[DONE]'
+const HEADERS_TIMEOUT_MESSAGE = '等待 AI 服务响应超时，请稍后重试'
+const IDLE_TIMEOUT_MESSAGE = 'AI 长时间没有返回内容，已停止等待，请重试'
+const TRUNCATED_MESSAGE = '连接提前断开，回复不完整，请重试'
+
+export interface CoachStreamTuning {
+  headersTimeoutMs?: number
+  idleMs?: number
+}
+
+interface SsePost {
+  response: Response
+  cleanup: () => void
+}
+
+async function postSse(
+  url: string,
+  init: RequestInit,
+  signal: AbortSignal | undefined,
+  tuning: CoachStreamTuning | undefined,
+): Promise<SsePost> {
+  if (signal?.aborted) throw createAbortError()
+  const controller = new AbortController()
+  let headersTimedOut = false
+  const timer = setTimeout(() => {
+    headersTimedOut = true
+    controller.abort()
+  }, tuning?.headersTimeoutMs ?? COACH_HEADERS_TIMEOUT_MS)
+  const onUserAbort = (): void => controller.abort()
+  signal?.addEventListener('abort', onUserAbort)
+  let rejectGuard: ((error: unknown) => void) | null = null
+  const guard = new Promise<Response>((_resolve, reject) => {
+    rejectGuard = reject
+  })
+  const onGuardAbort = (): void => {
+    const reject = rejectGuard
+    rejectGuard = null
+    if (reject === null) return
+    if (signal?.aborted) reject(createAbortError())
+    else if (headersTimedOut) reject(new ApiError('stream_headers_timeout', HEADERS_TIMEOUT_MESSAGE, 0))
+    else reject(createAbortError())
+  }
+  controller.signal.addEventListener('abort', onGuardAbort)
+  const cleanup = (): void => {
+    clearTimeout(timer)
+    signal?.removeEventListener('abort', onUserAbort)
+    controller.signal.removeEventListener('abort', onGuardAbort)
+  }
+  let response: Response
+  try {
+    const request = fetch(url, { ...init, signal: controller.signal })
+    response = await Promise.race([request, guard])
+    clearTimeout(timer)
+  } catch (err) {
+    cleanup()
+    if (err instanceof ApiError) throw err
+    if (signal?.aborted) throw createAbortError()
+    if (headersTimedOut) throw new ApiError('stream_headers_timeout', HEADERS_TIMEOUT_MESSAGE, 0)
+    if (err instanceof TypeError) {
+      throw new ApiError('network_error', '网络异常，请检查连接后重试', 0)
+    }
+    throw err
+  }
+  return { response, cleanup }
+}
+
+function readCoachEvents(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (data: string) => void,
+  signal: AbortSignal | undefined,
+  tuning: CoachStreamTuning | undefined,
+): Promise<void> {
+  return readSseStream(body, onEvent, signal, {
+    idleMs: tuning?.idleMs ?? COACH_STREAM_IDLE_MS,
+    isTerminal: (data) => data === DONE_DATA,
+    requireTerminal: true,
+  }).catch((err: unknown) => {
+    if (err instanceof SseIdleTimeoutError) throw new ApiError('stream_idle_timeout', IDLE_TIMEOUT_MESSAGE, 0)
+    if (err instanceof SseMissingTerminalError) throw new ApiError('stream_truncated', TRUNCATED_MESSAGE, 0)
+    throw err
+  })
+}
+
 export function fetchCoachModels(): Promise<CoachModelsResponse> {
   return requestJson<CoachModelsResponse>(MODELS_PATH)
 }
 
-export async function streamCoachChat(options: CoachStreamOptions): Promise<void> {
+export async function streamCoachChat(options: CoachStreamOptions, tuning?: CoachStreamTuning): Promise<void> {
   if (useMock) {
     const { streamMockCoachChat } = await import('../mock/coach')
     return streamMockCoachChat(options)
   }
-  return streamLiveChat(options)
+  return streamLiveChat(options, tuning)
 }
 
 export function fetchCoachSessions(params?: { cursor?: string; limit?: number }): Promise<CoachSessionSummary[]> {
@@ -266,10 +351,13 @@ function extractMeta(frame: StreamFrame, headerRequestId: string | undefined): C
   }
 }
 
-async function streamLiveChat({ messages, model, reasoningEnabled, reasoningEffort, useSearch, signal, onDelta, onArtifact }: CoachStreamOptions): Promise<void> {
-  let response: Response
-  try {
-    response = await fetch(CHAT_COMPLETIONS_PATH, {
+async function streamLiveChat(
+  { messages, model, reasoningEnabled, reasoningEffort, useSearch, signal, onDelta, onArtifact }: CoachStreamOptions,
+  tuning?: CoachStreamTuning,
+): Promise<void> {
+  const { response, cleanup } = await postSse(
+    CHAT_COMPLETIONS_PATH,
+    {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -281,52 +369,55 @@ async function streamLiveChat({ messages, model, reasoningEnabled, reasoningEffo
         ...(reasoningEffort ? { reasoningEffort } : {}),
         ...(useSearch !== undefined ? { useSearch } : {}),
       }),
-      signal,
-    })
-  } catch (err) {
-    if (signal?.aborted) throw createAbortError()
-    if (err instanceof TypeError) {
-      throw new ApiError('network_error', '网络异常，请检查连接后重试', 0)
-    }
-    throw err
-  }
-  if (!response.ok) throw await parseApiError(response)
-  if (!response.body) throw new ApiError('stream_unavailable', '响应不包含可读流', response.status)
-  const headerRequestId = response.headers.get('X-AI-Request-Id') ?? undefined
-  const seenArtifacts = new Set<string>()
-  await readSseStream(
-    response.body,
-    (raw) => {
-      const frame = parseFrame(raw)
-      if (frame === null) return
-      if (frame.type === 'coach_artifact') {
-        const artifact = parseCoachArtifact(frame.artifact)
-        if (artifact && !seenArtifacts.has(JSON.stringify(artifact)) && seenArtifacts.size < 12) {
-          seenArtifacts.add(JSON.stringify(artifact))
-          onArtifact?.(artifact)
-        }
-        return
-      }
-      if (frame.error && typeof frame.error === 'object') {
-        const code = typeof frame.error.code === 'string' && frame.error.code !== '' ? frame.error.code : 'stream_error'
-        const message =
-          typeof frame.error.message === 'string' && frame.error.message !== ''
-            ? frame.error.message
-            : '服务在流式响应中返回错误'
-        const requestId =
-          typeof frame.error.request_id === 'string' && frame.error.request_id !== ''
-            ? frame.error.request_id
-            : headerRequestId
-        throw new ApiError(code, message, response.status, requestId)
-      }
-      const delta = extractContent(frame)
-      if (delta !== '') onDelta(delta)
     },
     signal,
+    tuning,
   )
+  try {
+    if (!response.ok) throw await parseApiError(response)
+    if (!response.body) throw new ApiError('stream_unavailable', '响应不包含可读流', response.status)
+    const headerRequestId = response.headers.get('X-AI-Request-Id') ?? undefined
+    const seenArtifacts = new Set<string>()
+    await readCoachEvents(
+      response.body,
+      (raw) => {
+        const frame = parseFrame(raw)
+        if (frame === null) return
+        if (frame.type === 'coach_artifact') {
+          const artifact = parseCoachArtifact(frame.artifact)
+          if (artifact && !seenArtifacts.has(JSON.stringify(artifact)) && seenArtifacts.size < 12) {
+            seenArtifacts.add(JSON.stringify(artifact))
+            onArtifact?.(artifact)
+          }
+          return
+        }
+        if (frame.error && typeof frame.error === 'object') {
+          const code = typeof frame.error.code === 'string' && frame.error.code !== '' ? frame.error.code : 'stream_error'
+          const message =
+            typeof frame.error.message === 'string' && frame.error.message !== ''
+              ? frame.error.message
+              : '服务在流式响应中返回错误'
+          const requestId =
+            typeof frame.error.request_id === 'string' && frame.error.request_id !== ''
+              ? frame.error.request_id
+              : headerRequestId
+          throw new ApiError(code, message, response.status, requestId)
+        }
+        const delta = extractContent(frame)
+        if (delta !== '') onDelta(delta)
+      },
+      signal,
+      tuning,
+    )
+  } finally {
+    cleanup()
+  }
 }
 
-export async function streamCoachSessionChat(options: CoachSessionStreamOptions): Promise<void> {
+export async function streamCoachSessionChat(
+  options: CoachSessionStreamOptions,
+  tuning?: CoachStreamTuning,
+): Promise<void> {
   const {
     sessionId,
     content,
@@ -338,17 +429,21 @@ export async function streamCoachSessionChat(options: CoachSessionStreamOptions)
     reasoningEffort,
     useSearch,
     libraryItemIds,
+    idempotencyKey,
     signal,
     onDelta,
     onMeta,
     onArtifact,
   } = options
-  let response: Response
-  try {
-    response = await fetch(`${COACH_PATH}/sessions/${sessionId}/chat`, {
+  const { response, cleanup } = await postSse(
+    `${COACH_PATH}/sessions/${sessionId}/chat`,
+    {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+      },
       body: JSON.stringify({
         content,
         contextRef,
@@ -360,52 +455,52 @@ export async function streamCoachSessionChat(options: CoachSessionStreamOptions)
         ...(useSearch !== undefined ? { useSearch } : {}),
         ...(libraryItemIds && libraryItemIds.length > 0 ? { libraryItemIds } : {}),
       }),
-      signal,
-    })
-  } catch (err) {
-    if (signal?.aborted) throw createAbortError()
-    if (err instanceof TypeError) {
-      throw new ApiError('network_error', '网络异常，请检查连接后重试', 0)
-    }
-    throw err
-  }
-  if (!response.ok) throw await parseApiError(response)
-  if (!response.body) throw new ApiError('stream_unavailable', '响应不包含可读流', response.status)
-  const headerRequestId = response.headers.get('X-AI-Request-Id') ?? undefined
-  const seenArtifacts = new Set<string>()
-  await readSseStream(
-    response.body,
-    (raw) => {
-      const frame = parseFrame(raw)
-      if (frame === null) return
-      if (frame.type === 'coach_artifact') {
-        const artifact = parseCoachArtifact(frame.artifact)
-        if (artifact && !seenArtifacts.has(JSON.stringify(artifact)) && seenArtifacts.size < 12) {
-          seenArtifacts.add(JSON.stringify(artifact))
-          onArtifact?.(artifact)
-        }
-        return
-      }
-      const meta = extractMeta(frame, headerRequestId)
-      if (meta !== null) {
-        onMeta?.(meta)
-        return
-      }
-      if (frame.error && typeof frame.error === 'object') {
-        const code = typeof frame.error.code === 'string' && frame.error.code !== '' ? frame.error.code : 'stream_error'
-        const message =
-          typeof frame.error.message === 'string' && frame.error.message !== ''
-            ? frame.error.message
-            : '服务在流式响应中返回错误'
-        const requestId =
-          typeof frame.error.request_id === 'string' && frame.error.request_id !== ''
-            ? frame.error.request_id
-            : headerRequestId
-        throw new ApiError(code, message, response.status, requestId)
-      }
-      const delta = extractContent(frame)
-      if (delta !== '') onDelta(delta)
     },
     signal,
+    tuning,
   )
+  try {
+    if (!response.ok) throw await parseApiError(response)
+    if (!response.body) throw new ApiError('stream_unavailable', '响应不包含可读流', response.status)
+    const headerRequestId = response.headers.get('X-AI-Request-Id') ?? undefined
+    const seenArtifacts = new Set<string>()
+    await readCoachEvents(
+      response.body,
+      (raw) => {
+        const frame = parseFrame(raw)
+        if (frame === null) return
+        if (frame.type === 'coach_artifact') {
+          const artifact = parseCoachArtifact(frame.artifact)
+          if (artifact && !seenArtifacts.has(JSON.stringify(artifact)) && seenArtifacts.size < 12) {
+            seenArtifacts.add(JSON.stringify(artifact))
+            onArtifact?.(artifact)
+          }
+          return
+        }
+        const meta = extractMeta(frame, headerRequestId)
+        if (meta !== null) {
+          onMeta?.(meta)
+          return
+        }
+        if (frame.error && typeof frame.error === 'object') {
+          const code = typeof frame.error.code === 'string' && frame.error.code !== '' ? frame.error.code : 'stream_error'
+          const message =
+            typeof frame.error.message === 'string' && frame.error.message !== ''
+              ? frame.error.message
+              : '服务在流式响应中返回错误'
+          const requestId =
+            typeof frame.error.request_id === 'string' && frame.error.request_id !== ''
+              ? frame.error.request_id
+              : headerRequestId
+          throw new ApiError(code, message, response.status, requestId)
+        }
+        const delta = extractContent(frame)
+        if (delta !== '') onDelta(delta)
+      },
+      signal,
+      tuning,
+    )
+  } finally {
+    cleanup()
+  }
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Pencil, Plus, Sparkles, Trash2, Wand2, X } from 'lucide-vue-next'
+import { Pencil, Plus, Sparkles, Trash2, Wand2, X } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { useMock } from '@/lib/mode'
 import type { WritingMaterial } from '@/mock/types'

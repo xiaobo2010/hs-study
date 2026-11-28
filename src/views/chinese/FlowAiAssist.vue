@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Bot, Sparkles, Undo2 } from 'lucide-vue-next'
+import { Bot, Sparkles, Undo2 } from '@lucide/vue'
 import CoachPanel from '@/components/coach/CoachPanel.vue'
 import { coachDraft } from '@/components/coach/drafts'
 import { useAuthStore } from '@/stores/auth'

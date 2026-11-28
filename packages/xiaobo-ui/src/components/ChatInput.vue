@@ -113,7 +113,7 @@ defineExpose({ focus })
         :disabled="disabled"
         rows="1"
         :style="{ maxHeight: `${maxHeight}px` }"
-        class="min-h-10 flex-1 resize-none overflow-y-auto bg-transparent py-2.5 text-sm leading-6 text-ink outline-none placeholder:text-ink-faint disabled:opacity-60"
+        class="min-h-10 flex-1 resize-none overflow-y-auto bg-transparent py-2.5 text-sm leading-6 text-ink outline-hidden placeholder:text-ink-faint disabled:opacity-60"
         aria-label="消息输入"
         @input="onInput"
         @keydown="onKeydown"

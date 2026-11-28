@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { Bot, Copy, Eye, ImagePlus, Plus, Trash2, Undo2 } from 'lucide-vue-next'
+import { Bot, Copy, Eye, ImagePlus, Plus, Trash2, Undo2 } from '@lucide/vue'
 import { count, SLOTS, SLOT_HINT } from './wenshuEngine'
 import { copyText, showToast } from './wenshuStore'
 import {
@@ -420,13 +420,14 @@ function applyAdopt(req: FlowAdoptRequest, done: (result: { ok: boolean; reason?
     </div>
     <p v-if="!previewOpen" class="rounded-2xl border border-dashed border-line px-3 py-2.5 text-center text-xs leading-5 text-ink-faint">
       全文预览已收起 · 当前 {{ fullCount }} 字
-      <button type="button" class="ml-1 rounded underline" @click="togglePreview">展开</button>
+      <button type="button" class="ml-1 rounded-sm underline" @click="togglePreview">展开</button>
     </p>
   </section>
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .tree-tool {
-  @apply inline-flex min-h-8 items-center justify-center gap-0.5 rounded-md border border-transparent px-1.5 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 disabled:pointer-events-none disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand;
+  @apply inline-flex min-h-8 items-center justify-center gap-0.5 rounded-md border border-transparent px-1.5 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-brand;
 }
 </style>

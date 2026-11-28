@@ -6,11 +6,13 @@ import hashlib
 import json
 import logging
 import uuid
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import anyio
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +21,7 @@ from app.ai.memory_config import memory_settings
 from app.ai import registry
 from app.ai.quota import PLAN_RANK
 from app.core.deps import CurrentUser, apply_user_scope, get_current_user
+from app.core.errors import error_body
 from app.db.engine import get_db
 from app.models import CoachMessage, CoachSession, ContentItem, MemoryItem, VocabState, Word
 from app.models import WritingVersion, WritingWork
@@ -33,7 +36,7 @@ from app.schemas.coach import (
 )
 from app.services.memory_retrieval import search_memory_context
 from app.models.reference import ReferenceDocument
-from app.services.coach_context_cache import context_key, get_context_cache
+from app.services.coach_context_cache import context_key, get_context_cache, memory_key
 from app.services.coach_references import build_library_context
 from app.services.coach_tools import ToolState, run_tool_rounds
 
@@ -74,30 +77,109 @@ MEMORY_BLOCK_HEADER = (
 )
 COACH_MEMORY_TOP_K = 3
 COACH_MEMORY_QUERY_CHAR_LIMIT = 500
+COACH_RETRY_LOOKBACK = 50
+COACH_PENDING_STALE_SECONDS = 120
+COACH_PROMPT_LAYERS = "coach-layers-v1"
+COACH_ATTEMPT_LIMIT = 2048
+
+_attempts: dict[int, str] = {}
+_locks: dict[tuple[int, int, str], tuple[asyncio.Lock, int]] = {}
 
 
-async def _context_revision(db, user_id: int, session_id: int, use_memory: bool) -> dict:
-    history = (await db.execute(select(
-        CoachMessage.id, CoachMessage.role, CoachMessage.content, CoachMessage.meta
-    ).where(CoachMessage.user_id == user_id, CoachMessage.session_id == session_id)
-      .order_by(CoachMessage.id))).all()
-    memories = []
+async def _context_revision(db, user_id: int, use_memory: bool) -> dict:
+    memories: list[list] = []
     if use_memory:
-        memories = (await db.execute(select(
-            MemoryItem.id, MemoryItem.content_hash, MemoryItem.latest_revision,
-            MemoryItem.active_revision, MemoryItem.status, MemoryItem.updated_at,
-            MemoryItem.embedding_model, MemoryItem.title, MemoryItem.content,
+        rows = (await db.execute(select(
+            MemoryItem.id, MemoryItem.kind, MemoryItem.title, MemoryItem.content_hash,
+            MemoryItem.latest_revision, MemoryItem.active_revision, MemoryItem.status,
+            MemoryItem.embedding_model,
         ).where(MemoryItem.user_id == user_id).order_by(MemoryItem.id))).all()
+        memories = [list(row) for row in rows]
     reference_columns = ReferenceDocument.__table__.columns
     references = (await db.execute(select(*[
         reference_columns[name] for name in (
-            "id", "content_hash", "status", "embedding_model", "updated_at", "metadata",
-            "review_status", "version",
+            "id", "version", "content_hash", "status", "review_status", "embedding_model",
         ) if name in reference_columns
     ]).order_by(ReferenceDocument.id))).all()
-    return {"messages": [list(row) for row in history], "memories": [list(row) for row in memories],
-            "references": [list(row) for row in references], "useMemory": use_memory,
-            "retrievalModel": memory_settings().embeddings_model}
+    return {
+        "memories": memories,
+        "references": [list(row) for row in references],
+        "useMemory": use_memory,
+        "retrievalModel": memory_settings().embeddings_model,
+    }
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _canonical_request(payload: CoachChatIn, query_text: str, model: str, reasoning: dict) -> dict:
+    ref = payload.context_ref
+    page = payload.page_context
+    return {
+        "query": query_text,
+        "contextRef": {"kind": ref.kind, "id": ref.id} if ref is not None else None,
+        "pageContext": (
+            {"subject": page.subject, "title": page.title, "source": page.source}
+            if page is not None else None
+        ),
+        "useMemory": payload.use_memory,
+        "useSearch": payload.use_search,
+        "model": model,
+        "reasoning": dict(reasoning),
+        "libraryItemIds": list(payload.library_item_ids),
+    }
+
+
+def _canonical_payload_hash(
+    payload: CoachChatIn, query_text: str, model: str, reasoning: dict
+) -> str:
+    return _sha256_text(json.dumps(
+        _canonical_request(payload, query_text, model, reasoning),
+        sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+    ))
+
+
+def _static_revision(context_block: str | None, library_revision: list[dict]) -> dict:
+    return {
+        "layer": "static",
+        "builder": COACH_PROMPT_LAYERS,
+        "promptVersion": COACH_PROMPT_VERSION,
+        "systemHash": _sha256_text(COACH_SYSTEM_PROMPT),
+        "contextHash": _sha256_text(context_block) if context_block is not None else None,
+        "library": library_revision,
+    }
+
+
+def _memory_revision(query: str, revision: dict) -> dict:
+    return {
+        "layer": "memory",
+        "builder": COACH_PROMPT_LAYERS,
+        "query": query,
+        "topK": COACH_MEMORY_TOP_K,
+        "useMemory": revision["useMemory"],
+        "retrievalModel": revision["retrievalModel"],
+        "memories": revision["memories"],
+        "references": revision["references"],
+    }
+
+
+def _assemble_messages(
+    static_prefix: list[dict], history: list[dict], memory_block: str | None
+) -> list[dict]:
+    messages = [dict(message) for message in static_prefix]
+    if memory_block is None:
+        messages.extend(history)
+        return messages
+    head = len(history)
+    for index in range(len(history) - 1, -1, -1):
+        if history[index]["role"] == "user":
+            head = index
+            break
+    messages.extend(history[:head])
+    messages.append({"role": "user", "content": memory_block})
+    messages.extend(history[head:])
+    return messages
 
 
 def _clip(text: str, limit: int = COACH_CHAR_LIMIT) -> str:
@@ -284,7 +366,13 @@ async def _finalize_assistant(
     raw: bytes,
     aborted: bool,
     request_id: str,
+    attempt: str,
+    artifacts: list[dict],
+    events: list[dict],
 ) -> None:
+    if not _attempt_current(message_id, attempt):
+        _logger.warning("coach assistant finalize skipped for superseded attempt")
+        return
     content, error_code = _parse_sse_text(raw)
     message = await db.get(CoachMessage, message_id)
     if message is None:
@@ -293,6 +381,9 @@ async def _finalize_assistant(
     meta = dict(message.meta or {})
     meta["promptVersion"] = COACH_PROMPT_VERSION
     meta["requestId"] = request_id
+    meta["attempt"] = attempt
+    meta["artifacts"] = copy.deepcopy(artifacts)
+    meta["toolEvents"] = copy.deepcopy(events)
     meta.pop("status", None)
     if aborted:
         meta["aborted"] = True
@@ -589,160 +680,372 @@ async def delete_message(
     await db.commit()
 
 
-@router.post("/sessions/{session_id}/chat")
-async def chat(
-    session_id: int,
-    payload: CoachChatIn,
-    user: CurrentUser = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", max_length=255),
-):
-    session = await _load_session(db, user, session_id)
-    retry_key = hashlib.sha256(idempotency_key.encode()).hexdigest() if idempotency_key else None
-    payload_hash = hashlib.sha256(payload.model_dump_json().encode()).hexdigest()
-    if retry_key:
-        previous_rows = (await db.scalars(select(CoachMessage).where(
-            CoachMessage.session_id == session.id, CoachMessage.user_id == user.id,
-            CoachMessage.role == "assistant",
-        ).order_by(CoachMessage.id.desc()))).all()
-        previous = next((row for row in previous_rows if (row.meta or {}).get("retryKey") == retry_key), None)
-        if previous is not None:
-            meta = previous.meta or {}
-            if meta.get("payloadHash") != payload_hash:
-                raise HTTPException(status_code=422, detail="idempotency_key_conflict")
-            if meta.get("status") == "pending":
-                raise HTTPException(status_code=409, detail="coach_request_in_progress")
-            async def replay():
-                yield sse_data_frame({
-                    "type": "coach_meta", "promptVersion": COACH_PROMPT_VERSION,
-                    "requestId": meta["requestId"], "sessionId": session.id,
-                    "userMessageId": meta.get("userMessageId"), "assistantMessageId": previous.id,
-                    "memoryUsed": meta.get("memoryUsed", False), "memoryCount": meta.get("memoryCount", 0),
-                    "contextCache": meta.get("contextCache", {
-                        "hit": False, "useSearch": payload.use_search,
-                    }),
-                    "useSearch": payload.use_search,
-                })
-                for artifact in meta.get("artifacts", []):
-                    yield sse_data_frame({"type": "coach_artifact", "artifact": artifact})
-                if previous.content:
-                    yield sse_data_frame({"choices": [{"delta": {"content": previous.content}}]})
-                if meta.get("errorCode") or meta.get("aborted"):
-                    yield sse_data_frame({"error": {"code": meta.get("errorCode", "COACH_ABORTED"),
-                                                    "message": "previous response interrupted"}})
-                yield DONE_FRAME
-            return StreamingResponse(replay(), media_type="text/event-stream", headers={
-                "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
-                "X-AI-Request-Id": meta["requestId"],
-            })
-    count = await _session_message_count(db, session.id)
-    if count >= COACH_SESSION_MESSAGE_LIMIT:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail="coach_session_full"
-        )
-    model, reasoning_options = await _resolve_chat_controls(db, user, payload)
-    library_context = await build_library_context(db, user, payload.library_item_ids)
-    context_block = await _build_context_block(db, user, payload)
+def _claim_attempt(assistant_id: int, attempt: str) -> None:
+    _attempts[assistant_id] = attempt
+    while len(_attempts) > COACH_ATTEMPT_LIMIT:
+        _attempts.pop(next(iter(_attempts)))
 
-    user_message: CoachMessage | None = None
-    query_text: str = ""
+
+def _attempt_current(assistant_id: int, attempt: str) -> bool:
+    current = _attempts.get(assistant_id)
+    return current is None or current == attempt
+
+
+def _drop_lock_ref(key: tuple[int, int, str], lock: asyncio.Lock) -> None:
+    entry = _locks.get(key)
+    if entry is None or entry[0] is not lock:
+        return
+    if entry[1] <= 1:
+        _locks.pop(key, None)
+    else:
+        _locks[key] = (lock, entry[1] - 1)
+
+
+@asynccontextmanager
+async def _idempotency_lock(key: tuple[int, int, str]):
+    entry = _locks.get(key)
+    lock = entry[0] if entry is not None else asyncio.Lock()
+    _locks[key] = (lock, (entry[1] if entry is not None else 0) + 1)
+    try:
+        await lock.acquire()
+    except BaseException:
+        _drop_lock_ref(key, lock)
+        raise
+    try:
+        yield
+    finally:
+        lock.release()
+        _drop_lock_ref(key, lock)
+
+
+def _elapsed_seconds(value: object) -> float | None:
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    moment = value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - moment).total_seconds()
+
+
+def _retry_state(row: CoachMessage) -> str:
+    meta = row.meta or {}
+    if meta.get("status") == "pending":
+        return "pending"
+    if meta.get("errorCode") or meta.get("aborted"):
+        return "failed"
+    if (row.content or "").strip() or meta.get("artifacts"):
+        return "done"
+    return "failed"
+
+
+def _pending_age(row: CoachMessage) -> float:
+    meta = row.meta or {}
+    elapsed = _elapsed_seconds(meta.get("attemptStartedAt"))
+    if elapsed is None:
+        elapsed = _elapsed_seconds(row.created_at)
+    return elapsed if elapsed is not None else 0.0
+
+
+async def _find_retry_message(db, session_id: int, retry_key: str) -> CoachMessage | None:
+    rows = (await db.execute(
+        select(CoachMessage)
+        .where(CoachMessage.session_id == session_id, CoachMessage.role == "assistant")
+        .order_by(CoachMessage.id.desc())
+        .limit(COACH_RETRY_LOOKBACK)
+    )).scalars().all()
+    return next((row for row in rows if (row.meta or {}).get("retryKey") == retry_key), None)
+
+
+async def _anchor_user_message(
+    db, session_id: int, user_id: int, anchor_id: object
+) -> CoachMessage | None:
+    if not isinstance(anchor_id, int):
+        return None
+    row = await db.get(CoachMessage, anchor_id)
+    if row is None or row.session_id != session_id or row.user_id != user_id or row.role != "user":
+        return None
+    return row
+
+
+async def _last_user_message(db, session_id: int) -> CoachMessage | None:
+    return await db.scalar(
+        select(CoachMessage)
+        .where(CoachMessage.session_id == session_id, CoachMessage.role == "user")
+        .order_by(CoachMessage.id.desc())
+        .limit(1)
+    )
+
+
+async def _resolve_query_text(
+    db, session_id: int, user_id: int, payload: CoachChatIn, anchor: CoachMessage | None
+) -> tuple[str, CoachMessage | None]:
     if payload.content is not None:
         text = payload.content.strip()
         if not text:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="coach_empty_content"
             )
-        query_text = text
-        meta: dict = {"promptVersion": COACH_PROMPT_VERSION}
-        if payload.context_ref is not None:
-            meta["contextRef"] = {"kind": payload.context_ref.kind, "id": payload.context_ref.id}
-        if payload.page_context is not None:
-            meta["pageContext"] = {
-                "subject": payload.page_context.subject,
-                "title": payload.page_context.title,
-                "source": payload.page_context.source,
-            }
-        user_message = CoachMessage(
-            session_id=session.id, user_id=user.id, role="user", content=text, meta=meta
+        return text, anchor
+    if anchor is not None:
+        return anchor.content, anchor
+    last_user = await _last_user_message(db, session_id)
+    if last_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="coach_no_prompt"
         )
-        db.add(user_message)
-        if session.title == DEFAULT_SESSION_TITLE:
-            session.title = text[:20]
-    else:
-        last_user = await db.scalar(
-            select(CoachMessage)
-            .where(CoachMessage.session_id == session.id, CoachMessage.role == "user")
-            .order_by(CoachMessage.id.desc())
-            .limit(1)
-        )
-        if last_user is None:
+    return last_user.content, last_user
+
+
+def _in_progress_response() -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_409_CONFLICT,
+        content=error_body("coach_request_in_progress"),
+        headers={"Retry-After": "2"},
+    )
+
+
+def _replay_response(
+    session: CoachSession, payload: CoachChatIn, previous: CoachMessage
+) -> StreamingResponse:
+    meta = previous.meta or {}
+    request_id = str(meta.get("requestId") or uuid.uuid4().hex)
+
+    async def replay():
+        yield sse_data_frame({
+            "type": "coach_meta", "promptVersion": COACH_PROMPT_VERSION,
+            "requestId": request_id, "sessionId": session.id,
+            "userMessageId": meta.get("userMessageId"), "assistantMessageId": previous.id,
+            "memoryUsed": meta.get("memoryUsed", False), "memoryCount": meta.get("memoryCount", 0),
+            "contextCache": meta.get("contextCache", {"hit": False, "useSearch": payload.use_search}),
+            "useSearch": payload.use_search,
+        })
+        for artifact in meta.get("artifacts", []):
+            yield sse_data_frame({"type": "coach_artifact", "artifact": artifact})
+        if previous.content:
+            yield sse_data_frame({"choices": [{"delta": {"content": previous.content}}]})
+        yield DONE_FRAME
+
+    return StreamingResponse(replay(), media_type="text/event-stream", headers={
+        "Cache-Control": "no-cache", "X-Accel-Buffering": "no", "X-AI-Request-Id": request_id,
+    })
+
+
+def _user_message_meta(payload: CoachChatIn) -> dict:
+    meta: dict = {"promptVersion": COACH_PROMPT_VERSION}
+    if payload.context_ref is not None:
+        meta["contextRef"] = {"kind": payload.context_ref.kind, "id": payload.context_ref.id}
+    if payload.page_context is not None:
+        meta["pageContext"] = {
+            "subject": payload.page_context.subject,
+            "title": payload.page_context.title,
+            "source": payload.page_context.source,
+        }
+    return meta
+
+
+@dataclass(frozen=True)
+class _ChatPlan:
+    model: str
+    reasoning: dict
+    messages: list[dict]
+    request_id: str
+    attempt: str
+    started_at: str
+    retry_key: str | None
+    payload_hash: str
+    assistant_id: int
+    user_message_id: int | None
+    memory_used: bool
+    memory_count: int
+    cache_hit: bool
+
+
+def _pending_meta(
+    *, request_id: str, attempt: str, started_at: str, retry_key: str | None,
+    payload_hash: str, user_message_id: int | None, memory_used: bool, memory_count: int,
+    cache_hit: bool, use_search: bool, artifacts: list[dict], events: list[dict],
+) -> dict:
+    return {
+        "promptVersion": COACH_PROMPT_VERSION,
+        "requestId": request_id,
+        "status": "pending",
+        "retryKey": retry_key,
+        "payloadHash": payload_hash,
+        "attempt": attempt,
+        "attemptStartedAt": started_at,
+        "userMessageId": user_message_id,
+        "memoryUsed": memory_used,
+        "memoryCount": memory_count,
+        "contextCache": {"hit": cache_hit, "useSearch": use_search},
+        "artifacts": copy.deepcopy(artifacts),
+        "toolEvents": copy.deepcopy(events),
+    }
+
+
+async def _prepare_chat(
+    db: AsyncSession,
+    session: CoachSession,
+    user: CurrentUser,
+    payload: CoachChatIn,
+    retry_key: str | None,
+) -> _ChatPlan | JSONResponse | StreamingResponse:
+    previous = await _find_retry_message(db, session.id, retry_key) if retry_key else None
+    anchor_id = (previous.meta or {}).get("userMessageId") if previous is not None else None
+    anchor = await _anchor_user_message(db, session.id, user.id, anchor_id)
+    query_text, anchor = await _resolve_query_text(db, session.id, user.id, payload, anchor)
+    model, reasoning_options = await _resolve_chat_controls(db, user, payload)
+    payload_hash = _canonical_payload_hash(payload, query_text, model, reasoning_options)
+    reuse: CoachMessage | None = None
+    if previous is not None:
+        stored = previous.meta or {}
+        if stored.get("payloadHash") != payload_hash:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="coach_no_prompt"
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="idempotency_key_conflict"
             )
-        query_text = last_user.content
+        state = _retry_state(previous)
+        if state == "pending":
+            if _pending_age(previous) < COACH_PENDING_STALE_SECONDS:
+                return _in_progress_response()
+            _logger.warning(
+                "coach stale pending attempt taken over session=%s message=%s", session.id, previous.id
+            )
+        elif state == "done":
+            return _replay_response(session, payload, previous)
+        reuse = previous
+    if reuse is None:
+        count = await _session_message_count(db, session.id)
+        if count >= COACH_SESSION_MESSAGE_LIMIT:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="coach_session_full"
+            )
+    library_context = await build_library_context(db, user, payload.library_item_ids)
+    context_block = await _build_context_block(db, user, payload)
+    if anchor is None and reuse is not None:
+        anchor = await _last_user_message(db, session.id)
+    request_id = uuid.uuid4().hex
+    attempt = uuid.uuid4().hex
+    started_at = datetime.now(timezone.utc).isoformat()
+    if payload.content is not None and reuse is None:
+        anchor = CoachMessage(
+            session_id=session.id, user_id=user.id, role="user", content=query_text,
+            meta=_user_message_meta(payload),
+        )
+        db.add(anchor)
+        if session.title == DEFAULT_SESSION_TITLE:
+            session.title = query_text[:20]
     session.updated_at = datetime.now(timezone.utc)
+    await db.flush()
+    user_message_id = anchor.id if anchor is not None else None
+    placeholder = _pending_meta(
+        request_id=request_id, attempt=attempt, started_at=started_at, retry_key=retry_key,
+        payload_hash=payload_hash, user_message_id=user_message_id, memory_used=False,
+        memory_count=0, cache_hit=False, use_search=payload.use_search, artifacts=[], events=[],
+    )
+    if reuse is not None:
+        reuse.content = ""
+        reuse.meta = placeholder
+        assistant = reuse
+    else:
+        assistant = CoachMessage(
+            session_id=session.id, user_id=user.id, role="assistant", content="", meta=placeholder
+        )
+        db.add(assistant)
     await db.commit()
-    if user_message is not None:
-        await db.refresh(user_message)
+    await db.refresh(assistant)
+    assistant_id = assistant.id
+    _claim_attempt(assistant_id, attempt)
+
+    cache = get_context_cache()
+    static_key = context_key(
+        user.id, session.id, model, _static_revision(context_block, library_context.revision)
+    )
+    cached_static = await cache.get(static_key)
+    static_prefix = cached_static.get("messages") if isinstance(cached_static, dict) else None
+    cache_hit = isinstance(static_prefix, list)
+    if not cache_hit:
+        static_prefix = [{"role": "system", "content": COACH_SYSTEM_PROMPT}]
+        if context_block is not None:
+            static_prefix.append({"role": "user", "content": context_block})
+        if library_context.block is not None:
+            static_prefix.append({"role": "user", "content": library_context.block})
+        await cache.put(static_key, {"messages": static_prefix})
 
     history_rows = (
         await db.execute(
             select(CoachMessage)
-            .where(CoachMessage.session_id == session.id)
+            .where(
+                CoachMessage.session_id == session.id,
+                CoachMessage.id != assistant_id,
+            )
             .order_by(CoachMessage.id.desc())
             .limit(COACH_HISTORY_LIMIT)
         )
     ).scalars().all()
-    revision = await _context_revision(db, user.id, session.id, payload.use_memory)
-    revision.update({
-        "system": COACH_SYSTEM_PROMPT,
-        "context": context_block,
-        "query": query_text,
-        "model": model,
-        "reasoning": reasoning_options,
-        "library": library_context.revision,
-        "useSearch": payload.use_search,
-    })
-    key = context_key(user.id, session.id, model, revision)
-    cache = get_context_cache()
-    cached = await cache.get(key)
-    cache_hit = cached is not None
-    if cached is None:
-        prefix = [{"role": "system", "content": COACH_SYSTEM_PROMPT}]
-        if context_block is not None:
-            prefix.append({"role": "user", "content": context_block})
-        if library_context.block is not None:
-            prefix.append({"role": "user", "content": library_context.block})
-        memory_block, memory_used, memory_count = None, False, 0
-        if payload.use_memory and query_text.strip():
-            memory_block, memory_used, memory_count = await _memory_context_block(db, user, query_text)
-        if memory_block is not None:
-            prefix.append({"role": "user", "content": memory_block})
-        cached = {"prefix": prefix, "memoryUsed": memory_used, "memoryCount": memory_count}
-        await cache.put(key, cached)
-    messages = [cached["prefix"][0]]
-    memory_used, memory_count = cached["memoryUsed"], cached["memoryCount"]
-    for row in reversed(history_rows):
-        if row.role == "assistant" and not row.content:
-            continue
-        messages.append({"role": row.role, "content": _clip(row.content)})
-    messages.extend(cached["prefix"][1:])
-    principal = Principal(user_id=user.id, role=user.role, plan=user.plan)
-    request_id = uuid.uuid4().hex
-    assistant = CoachMessage(
-        session_id=session.id, user_id=user.id, role="assistant", content="",
-        meta={"promptVersion": COACH_PROMPT_VERSION, "requestId": request_id, "status": "pending",
-              "retryKey": retry_key, "payloadHash": payload_hash,
-              "userMessageId": user_message.id if user_message is not None else None,
-              "memoryUsed": memory_used, "memoryCount": memory_count,
-              "contextCache": {"hit": cache_hit, "useSearch": payload.use_search},
-              "artifacts": []},
+    history = [
+        {"role": row.role, "content": _clip(row.content)}
+        for row in reversed(history_rows)
+        if not (row.role == "assistant" and not row.content)
+    ]
+
+    memory_block: str | None = None
+    memory_used, memory_count = False, 0
+    memory_query = (query_text or "").strip()[:COACH_MEMORY_QUERY_CHAR_LIMIT]
+    if payload.use_memory and memory_query:
+        memory_cache_key = memory_key(
+            user.id, session.id,
+            _memory_revision(memory_query, await _context_revision(db, user.id, True)),
+        )
+        cached_memory = await cache.get(memory_cache_key)
+        if not isinstance(cached_memory, dict) or "block" not in cached_memory:
+            block, used, count = await _memory_context_block(db, user, query_text)
+            cached_memory = {"block": block, "memoryUsed": used, "memoryCount": count}
+            await cache.put(memory_cache_key, cached_memory)
+        memory_block = cached_memory.get("block")
+        memory_used = bool(cached_memory.get("memoryUsed"))
+        memory_count = int(cached_memory.get("memoryCount") or 0)
+
+    messages = _assemble_messages(static_prefix, history, memory_block)
+    return _ChatPlan(
+        model=model,
+        reasoning=reasoning_options,
+        messages=messages,
+        request_id=request_id,
+        attempt=attempt,
+        started_at=started_at,
+        retry_key=retry_key,
+        payload_hash=payload_hash,
+        assistant_id=assistant_id,
+        user_message_id=user_message_id,
+        memory_used=memory_used,
+        memory_count=memory_count,
+        cache_hit=cache_hit,
     )
-    db.add(assistant)
-    await db.commit()
-    await db.refresh(assistant)
-    assistant_id = assistant.id
-    user_message_id = user_message.id if user_message is not None else None
+
+
+class _CoachStreamResponse(StreamingResponse):
+    def __init__(self, stream, close, **kwargs) -> None:
+        super().__init__(stream, **kwargs)
+        self._close = close
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):
+                try:
+                    await self.body_iterator.aclose()
+                except Exception:
+                    _logger.warning("coach stream close failed", exc_info=True)
+                await self._close()
+
+
+async def _stream_chat(
+    db: AsyncSession, session: CoachSession, user: CurrentUser, payload: CoachChatIn, plan: _ChatPlan
+) -> StreamingResponse:
+    principal = Principal(user_id=user.id, role=user.role, plan=user.plan)
     tool_state = ToolState(
         allowed_courseware_ids={
             token for token in payload.library_item_ids if token.partition(":")[0] == "courseware"
@@ -750,35 +1053,71 @@ async def chat(
     )
     try:
         messages, tool_response = await run_tool_rounds(
-            db, user, principal, messages, request_id, use_memory=payload.use_memory,
-            model=model, gateway=handle_chat, state=tool_state, assistant_id=assistant_id,
-            options=reasoning_options, use_search=payload.use_search,
+            db, user, principal, plan.messages, plan.request_id, use_memory=payload.use_memory,
+            model=plan.model, gateway=handle_chat, state=tool_state, assistant_id=plan.assistant_id,
+            options=plan.reasoning, use_search=payload.use_search,
         )
     except asyncio.CancelledError:
         with anyio.CancelScope(shield=True):
-            await _finalize_assistant(db, session_id, assistant_id, b"", True, request_id)
+            await _finalize_assistant(
+                db, session.id, plan.assistant_id, b"", True, plan.request_id, plan.attempt,
+                tool_state.artifacts, tool_state.events,
+            )
         raise
-    session = await _load_session(db, user, session_id)
-    memory_used = memory_used or bool(tool_state.memory_ids)
-    memory_count = max(memory_count, len(tool_state.memory_ids))
-    assistant = await db.get(CoachMessage, assistant_id)
+    session = await _load_session(db, user, session.id)
+    if not _attempt_current(plan.assistant_id, plan.attempt):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="coach_request_superseded")
+    memory_used = plan.memory_used or bool(tool_state.memory_ids)
+    memory_count = max(plan.memory_count, len(tool_state.memory_ids))
+    assistant = await db.get(CoachMessage, plan.assistant_id)
     if assistant is None:
-        raise HTTPException(status_code=409, detail="coach_request_removed")
-    assistant.meta = {"promptVersion": COACH_PROMPT_VERSION, "requestId": request_id, "status": "pending",
-              "memoryUsed": memory_used, "memoryCount": memory_count,
-              "contextCache": {"hit": cache_hit, "useSearch": payload.use_search},
-              "artifacts": copy.deepcopy(tool_state.artifacts),
-              "toolEvents": copy.deepcopy(tool_state.events), "retryKey": retry_key, "payloadHash": payload_hash,
-              "userMessageId": user_message_id}
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="coach_request_removed")
+    assistant.meta = _pending_meta(
+        request_id=plan.request_id, attempt=plan.attempt, started_at=plan.started_at,
+        retry_key=plan.retry_key, payload_hash=plan.payload_hash,
+        user_message_id=plan.user_message_id, memory_used=memory_used,
+        memory_count=memory_count, cache_hit=plan.cache_hit, use_search=payload.use_search,
+        artifacts=tool_state.artifacts, events=tool_state.events,
+    )
     session.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(assistant)
 
     response = tool_response or await handle_chat(
         db, principal,
-        {"messages": messages, "stream": True, "model": model, **reasoning_options},
-        request_id, allow_tools=True,
+        {"messages": messages, "stream": True, "model": plan.model, **plan.reasoning},
+        plan.request_id, allow_tools=True,
     )
+    state = {"finalized": False}
+
+    async def _finalize(raw: bytes, aborted: bool) -> None:
+        if state["finalized"]:
+            return
+        state["finalized"] = True
+        with anyio.CancelScope(shield=True):
+            try:
+                await _finalize_assistant(
+                    db, session.id, plan.assistant_id, raw, aborted, plan.request_id,
+                    plan.attempt, tool_state.artifacts, tool_state.events,
+                )
+            except Exception:
+                _logger.warning("coach assistant persist failed", exc_info=True)
+                try:
+                    await db.rollback()
+                except Exception:
+                    pass
+
+    async def _close_upstream() -> None:
+        with anyio.CancelScope(shield=True):
+            try:
+                if hasattr(response.body_iterator, "aclose"):
+                    await response.body_iterator.aclose()
+            except Exception:
+                _logger.warning("coach upstream stream close failed", exc_info=True)
+
+    async def _close_unstarted() -> None:
+        await _close_upstream()
+        await _finalize(b"", True)
     if not isinstance(response, StreamingResponse) and response.status_code == 200:
         completion = json.loads(response.body)
         async def completed_stream():
@@ -797,20 +1136,20 @@ async def chat(
         response = StreamingResponse(completed_stream(), media_type="text/event-stream")
     if not isinstance(response, StreamingResponse):
         raw = sse_data_frame(json.loads(response.body))
-        await _finalize_assistant(db, session.id, assistant.id, raw, False, request_id)
+        await _finalize(raw, False)
         return response
 
     meta_frame = sse_data_frame(
         {
             "type": "coach_meta",
             "promptVersion": COACH_PROMPT_VERSION,
-            "requestId": request_id,
+            "requestId": plan.request_id,
             "sessionId": session.id,
-            "userMessageId": user_message_id,
-            "assistantMessageId": assistant.id,
+            "userMessageId": plan.user_message_id,
+            "assistantMessageId": plan.assistant_id,
             "memoryUsed": memory_used,
             "memoryCount": memory_count,
-            "contextCache": {"hit": cache_hit},
+            "contextCache": {"hit": plan.cache_hit},
         }
     )
 
@@ -838,41 +1177,36 @@ async def chat(
             aborted = True
             raise
         finally:
-            with anyio.CancelScope(shield=True):
-                try:
-                    if hasattr(response.body_iterator, "aclose"):
-                        await response.body_iterator.aclose()
-                    await _finalize_assistant(
-                        db, session.id, assistant.id, bytes(raw), aborted, request_id
-                    )
-                    next_revision = await _context_revision(db, user.id, session.id, payload.use_memory)
-                    if all(
-                        next_revision[name] == revision[name]
-                        for name in ("memories", "references")
-                    ) and library_context.revision == revision["library"]:
-                        next_revision.update({
-                            "system": COACH_SYSTEM_PROMPT,
-                            "context": context_block,
-                            "query": query_text,
-                            "model": model,
-                            "reasoning": reasoning_options,
-                            "library": library_context.revision,
-                            "useSearch": payload.use_search,
-                        })
-                        await cache.put(context_key(user.id, session.id, model, next_revision), cached)
-                except Exception:
-                    _logger.warning("coach assistant persist failed", exc_info=True)
-                    try:
-                        await db.rollback()
-                    except Exception:
-                        pass
+            await _close_upstream()
+            await _finalize(bytes(raw), aborted)
 
-    return StreamingResponse(
+    return _CoachStreamResponse(
         coach_stream(),
+        _close_unstarted,
         media_type=response.media_type,
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
-            "X-AI-Request-Id": request_id,
+            "X-AI-Request-Id": plan.request_id,
         },
     )
+
+
+@router.post("/sessions/{session_id}/chat")
+async def chat(
+    session_id: int,
+    payload: CoachChatIn,
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", max_length=255),
+):
+    session = await _load_session(db, user, session_id)
+    retry_key = _sha256_text(idempotency_key) if idempotency_key else None
+    if retry_key is None:
+        prepared = await _prepare_chat(db, session, user, payload, None)
+    else:
+        async with _idempotency_lock((user.id, session.id, retry_key)):
+            prepared = await _prepare_chat(db, session, user, payload, retry_key)
+    if not isinstance(prepared, _ChatPlan):
+        return prepared
+    return await _stream_chat(db, session, user, payload, prepared)

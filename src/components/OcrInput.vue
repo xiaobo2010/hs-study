@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onBeforeUnmount, onDeactivated, ref, useId, watch } from 'vue'
 import { routeLocationKey } from 'vue-router'
-import { Camera, ImagePlus, Loader2 } from 'lucide-vue-next'
+import { Camera, ImagePlus, Loader2 } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { readStoredOcr, recognizeOcrImage, uploadOcrImage, type OcrAsset } from '@/api/ocr'
 import { useMock } from '@/lib/mode'

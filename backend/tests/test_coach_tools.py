@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from app.ai import providers
-from app.ai.gateway import Principal, _validate_payload, GatewayError
+from app.ai.gateway import Principal, _validate_payload, GatewayError, drain_settles
 from app.ai.providers import UpstreamError
 from app.core.deps import CurrentUser
 from app.db.engine import SessionLocal
@@ -515,6 +515,7 @@ def test_client_generator_close_keeps_artifacts_aborted_and_settles(client, monk
             assert json.loads((await anext(iterator)).decode()[6:])["type"] == "coach_meta"
             assert json.loads((await anext(iterator)).decode()[6:])["type"] == "coach_artifact"
             await iterator.aclose()
+            assert await drain_settles(timeout=5) is True
             message = (await db.scalars(select(CoachMessage).where(CoachMessage.role == "assistant"))).one()
             await db.refresh(message)
             assert message.meta["aborted"] is True

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { CalendarDays, ChevronLeft, ChevronRight } from '@lucide/vue'
 import type { CalendarDay } from '@/mock/types'
 import { fetchCalendar } from '@/api/profile'
 
@@ -126,8 +126,8 @@ onMounted(() => void load())
         </div>
       </div>
       <div class="mt-4 flex flex-wrap items-center gap-3 text-[13px] text-ink-faint">
-        <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-success/60" />有学习记录</span>
-        <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-ink/15" />暂无学习记录</span>
+        <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-xs bg-success/60" />有学习记录</span>
+        <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-xs bg-ink/15" />暂无学习记录</span>
       </div>
       <p class="mt-3 rounded-xl bg-ink/[0.03] p-3 text-[15px] leading-7 text-ink-soft">{{ summary }}</p>
     </template>

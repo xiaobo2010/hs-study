@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { Cpu, ImagePlus, X } from 'lucide-vue-next'
+import { Cpu, ImagePlus, X } from '@lucide/vue'
 
 const props = withDefaults(defineProps<{
   src?: string | null

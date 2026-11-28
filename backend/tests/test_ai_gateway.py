@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app.ai import gateway, providers, quota
 from app.ai.providers import UpstreamError
+from app.db.engine import SessionLocal
 from app.models.ai import AiUsageLog
 from tests._ai_db import add_user, make_session, prepare, run
 
@@ -58,9 +59,7 @@ def test_non_stream_success_billing():
 
 def test_stream_frames_usage_and_done():
     async def scenario(monkeypatch):
-        engine, Session = make_session()
-        await prepare(engine)
-        async with Session() as db:
+        async with SessionLocal() as db:
             user = await add_user(db)
             user_id, user_role = user.id, user.role
             principal = gateway.Principal(user_id=user_id, role=user_role, plan="free")
@@ -82,13 +81,13 @@ def test_stream_frames_usage_and_done():
             assert text.count("data:") >= 3
             assert text.rstrip().endswith("data: [DONE]")
 
+        async with SessionLocal() as db:
             snap = await quota.snapshot(db, user_id, "free")
             assert snap["fuel"]["used"] == 2
             log = (await db.scalars(select(AiUsageLog))).one()
             assert log.units == 2
             assert log.total_tokens == 1500
             assert log.first_token_ms is not None
-        await engine.dispose()
 
     with pytest.MonkeyPatch.context() as mp:
         run(scenario(mp))
@@ -96,9 +95,7 @@ def test_stream_frames_usage_and_done():
 
 def test_stream_mid_failure_emits_error_frame_and_done():
     async def scenario(monkeypatch):
-        engine, Session = make_session()
-        await prepare(engine)
-        async with Session() as db:
+        async with SessionLocal() as db:
             user = await add_user(db)
             user_id, user_role = user.id, user.role
             principal = gateway.Principal(user_id=user_id, role=user_role, plan="free")
@@ -118,10 +115,10 @@ def test_stream_mid_failure_emits_error_frame_and_done():
             assert "AI_UPSTREAM_UNAVAILABLE" in text
             assert text.rstrip().endswith("data: [DONE]")
 
+        async with SessionLocal() as db:
             log = (await db.scalars(select(AiUsageLog))).one()
             assert log.status == "error"
             assert log.error_code == "AI_UPSTREAM_UNAVAILABLE"
-        await engine.dispose()
 
     with pytest.MonkeyPatch.context() as mp:
         run(scenario(mp))

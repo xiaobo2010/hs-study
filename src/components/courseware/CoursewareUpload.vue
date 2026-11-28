@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { FileCode2, FileUp, LoaderCircle, ShieldCheck } from 'lucide-vue-next'
+import { FileCode2, FileUp, LoaderCircle, ShieldCheck } from '@lucide/vue'
 import { fetchStorage } from '@/api/account'
 import { uploadCourseware, type CoursewareMeta } from '@/api/courseware'
 import { useMock } from '@/lib/mode'
@@ -137,7 +137,7 @@ function drop(event: DragEvent) {
     <input ref="input" type="file" class="sr-only" :accept="accepted" @change="choose" />
     <button
       type="button"
-      class="mt-4 flex min-h-36 w-full flex-col items-center justify-center rounded-xl border border-dashed border-line bg-paper px-4 py-6 text-center transition-colors hover:border-brand/40 hover:bg-brand/[0.03] focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"
+      class="mt-4 flex min-h-36 w-full flex-col items-center justify-center rounded-xl border border-dashed border-line bg-paper px-4 py-6 text-center transition-colors hover:border-brand/40 hover:bg-brand/[0.03] focus-visible:outline-2 focus-visible:outline-brand"
       :class="dragover ? 'border-brand bg-brand/[0.05]' : ''"
       :disabled="!canSubmit"
       :aria-describedby="helpId"

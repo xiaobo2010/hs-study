@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Download, Minus, Plus, RotateCcw, Trash2 } from 'lucide-vue-next'
+import { Download, Minus, Plus, RotateCcw, Trash2 } from '@lucide/vue'
 import { compileMathExpression } from '@/lib/math-expression'
 import type { CoachPlotArtifact } from '@/types/coach'
 
@@ -246,7 +246,7 @@ function exportSvg() {
         <div class="flex min-w-0 items-center gap-1.5">
           <input v-model="row.visible" type="checkbox" class="h-4 w-4 shrink-0 accent-brand" :aria-label="`显示函数 ${index + 1}`" />
           <span class="shrink-0 font-serif text-xs" :style="{ color: colors[index % colors.length] }">y =</span>
-          <input :id="`${clipId}-fn-${row.id}`" v-model="row.draft" :aria-label="`函数 ${index + 1} 表达式`" :aria-invalid="Boolean(row.error)" maxlength="160" spellcheck="false" class="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-xs text-ink focus:border-brand focus:outline-none" />
+          <input :id="`${clipId}-fn-${row.id}`" v-model="row.draft" :aria-label="`函数 ${index + 1} 表达式`" :aria-invalid="Boolean(row.error)" maxlength="160" spellcheck="false" class="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-xs text-ink focus:border-brand focus:outline-hidden" />
           <button type="submit" class="plot-tool shrink-0">应用</button>
           <button v-if="rows.length > 1" type="button" class="plot-tool shrink-0 px-1.5" :aria-label="`删除函数 ${index + 1}`" @click="rows.splice(index, 1)"><Trash2 class="h-3.5 w-3.5" /></button>
         </div>
@@ -261,7 +261,8 @@ function exportSvg() {
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .plot-tool {
-  @apply inline-flex min-h-8 items-center justify-center gap-1 rounded-md border border-transparent px-2 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-40;
+  @apply inline-flex min-h-8 items-center justify-center gap-1 rounded-md border border-transparent px-2 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 focus-visible:outline-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-40;
 }
 </style>

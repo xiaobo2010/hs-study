@@ -1,4 +1,4 @@
-const INLINE_CODE_CLASS = 'rounded bg-ink/[0.06] px-1 py-0.5 font-mono text-[0.85em]'
+const INLINE_CODE_CLASS = 'rounded-sm bg-ink/[0.06] px-1 py-0.5 font-mono text-[0.85em]'
 const PRE_CLASS = 'my-2 overflow-x-auto rounded-lg border border-line bg-ink/[0.03] p-3 font-mono text-[0.85em] leading-6'
 const P_CLASS = 'my-1.5'
 const UL_CLASS = 'my-1.5 list-disc space-y-1 pl-5'

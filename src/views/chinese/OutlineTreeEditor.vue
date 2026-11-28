@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, ChevronUp, Plus, Trash2 } from '@lucide/vue'
 import {
   addChild,
   flattenForEdit,
@@ -116,7 +116,8 @@ function select(id: string) {
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .tree-tool {
-  @apply inline-flex min-h-8 items-center justify-center gap-0.5 rounded-md border border-transparent px-1.5 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 disabled:pointer-events-none disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand;
+  @apply inline-flex min-h-8 items-center justify-center gap-0.5 rounded-md border border-transparent px-1.5 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-brand;
 }
 </style>

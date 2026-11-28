@@ -18,9 +18,9 @@ import {
   Sunrise,
   UserRound,
   Wallet,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import type { MobileNavItem, NavGroup } from 'xiaobo-ui'
-import { Sparkles } from 'lucide-vue-next'
+import { Sparkles } from '@lucide/vue'
 
 export const navGroups: NavGroup[] = [
   {

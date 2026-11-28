@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
-import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, FileText, Lightbulb, LoaderCircle, MessageCircle, PenLine, Sparkles } from 'lucide-vue-next'
+import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, FileText, Lightbulb, LoaderCircle, MessageCircle, PenLine, Sparkles } from '@lucide/vue'
 import type { MathProblem } from '@/mock/types'
 import { ApiError } from '@/api/client'
 import { diagnoseProblem, recognizeProblem, uploadMathImage, type DiagnoseOutcome } from '@/api/math'

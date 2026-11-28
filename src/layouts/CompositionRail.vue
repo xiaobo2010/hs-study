@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ArrowLeft } from 'lucide-vue-next'
+import { ArrowLeft } from '@lucide/vue'
 import { compositionActiveKey, compositionRailGroups } from './compositionRail'
 
 withDefaults(defineProps<{ collapsed?: boolean }>(), { collapsed: true })
@@ -22,9 +22,9 @@ defineEmits<{ toggle: [] }>()
       :title="collapsed ? '拾级首页' : undefined"
     >
       <span class="flex h-8 w-8 shrink-0 items-end justify-center gap-[3px] pb-1.5" aria-hidden="true">
-        <span class="h-2 w-1.5 rounded-sm bg-brand" />
-        <span class="h-4 w-1.5 rounded-sm bg-brand" />
-        <span class="h-6 w-1.5 rounded-sm bg-brand" />
+        <span class="h-2 w-1.5 rounded-xs bg-brand" />
+        <span class="h-4 w-1.5 rounded-xs bg-brand" />
+        <span class="h-6 w-1.5 rounded-xs bg-brand" />
       </span>
       <span class="sr-only">拾</span>
       <span v-if="!collapsed" class="truncate font-display text-[26px] font-medium leading-none text-ink">拾级</span>
