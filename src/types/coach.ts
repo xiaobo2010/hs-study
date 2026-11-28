@@ -181,6 +181,7 @@ export interface CoachSessionStreamOptions {
 
 export interface CoachModelInfo {
   displayName: string | null
+  logoUrl?: string | null
   contextWindow: number | null
   maxOutputTokens: number | null
   capabilities: string[]

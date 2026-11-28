@@ -503,7 +503,15 @@ def test_library_references_owned_extracted_and_isolated(client, monkeypatch):
     )
     assert "喜欢先画图再列式" in joined
     assert "图片识别文字" in joined
-    assert "课件正文一" in joined and "课件正文二" in joined
+    assert "类型：课件（仅目录）" in joined
+    assert f"资料ID：{library['courseware']}" in joined
+    assert "第 1 页：第一页" in joined and "第 2 页：第二页" in joined
+    assert "课件正文一" not in joined and "课件正文二" not in joined
+    tool_names = {
+        entry["function"]["name"] for entry in captured[0].get("tools", [])
+        if isinstance(entry, dict) and isinstance(entry.get("function"), dict)
+    }
+    assert "read_courseware_pages" in tool_names
 
     other = client.get("/api/v1/coach/sessions", headers=OTHER)
     assert other.status_code == 200

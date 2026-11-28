@@ -33,7 +33,9 @@ from app.schemas.chinese import (
     CompositionTopicOut,
     DictationAttemptIn,
     DictationAttemptOut,
+    DictationCatalogEntryOut,
     DictationDueItemOut,
+    DictationGenreClass,
     DictationItemOut,
     FrameworkReviewIn,
     MaterialGenerateIn,
@@ -46,6 +48,7 @@ from app.schemas.chinese import (
     WritingWorkOut,
 )
 from app.schemas.jobs import JobAccepted
+from app.services.dictation_catalog import build_catalog, classify
 from app.services.library import lock_resource_write
 from app.services.memory_sync import (
     MATERIAL_SOURCE_TYPE,
@@ -650,6 +653,7 @@ async def read_work(
 def _dictation_item_out(item: ContentItem) -> DictationItemOut:
     stem = item.stem or {}
     answer = item.answer or {}
+    category = classify(stem)
     return DictationItemOut(
         id=str(item.id),
         source=stem.get("source", ""),
@@ -657,7 +661,79 @@ def _dictation_item_out(item: ContentItem) -> DictationItemOut:
         answer=answer.get("text", "") or _expected_text(item),
         common_errors=answer.get("common_errors", []),
         difficulty=item.difficulty,
+        piece=category.piece,
+        volume=category.volume,
+        module=category.volume,
+        unit=category.unit,
+        lesson=category.lesson,
+        genre_class=category.genre_class,
     )
+
+
+@router.get("/dictation/catalog", response_model=list[DictationCatalogEntryOut])
+async def dictation_catalog(
+    kind: str = Query(default="context"),
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[DictationCatalogEntryOut]:
+    if kind not in DICTATION_KINDS:
+        raise HTTPException(status_code=422, detail="invalid_dictation_kind")
+    stmt = (
+        select(
+            ContentItem.stem["title"].as_string(),
+            ContentItem.stem["module"].as_string(),
+            ContentItem.stem["genre"].as_string(),
+        )
+        .where(
+            ContentItem.subject == "chinese",
+            ContentItem.kind == kind,
+            ContentItem.verification_status != "failed",
+        )
+        .distinct()
+    )
+    rows = (await db.execute(stmt)).all()
+    return [
+        DictationCatalogEntryOut(
+            piece=entry.piece,
+            author=entry.author,
+            volume=entry.volume,
+            module=entry.volume,
+            unit=entry.unit,
+            lesson=entry.lesson,
+            genre_class=entry.genre_class,
+        )
+        for entry in build_catalog((row[0], row[1], row[2]) for row in rows)
+    ]
+
+
+async def _classified_queue_items(
+    db: AsyncSession,
+    stmt,
+    cursor: str | None,
+    limit: int,
+    module: str | None,
+    genre: str | None,
+    piece: str | None,
+) -> list[ContentItem]:
+    selected: list[ContentItem] = []
+    page_cursor = cursor
+    while len(selected) < limit:
+        chunk = (await db.execute(apply_cursor(stmt, ContentItem, page_cursor, 100))).scalars().all()
+        if not chunk:
+            break
+        for item in chunk:
+            category = classify(item.stem)
+            if module is not None and category.volume != module:
+                continue
+            if genre is not None and category.genre_class != genre:
+                continue
+            if piece is not None and category.piece != piece:
+                continue
+            selected.append(item)
+            if len(selected) == limit:
+                break
+        page_cursor = str(chunk[-1].id)
+    return selected
 
 
 @router.get("/dictation/queue", response_model=list[DictationItemOut])
@@ -666,6 +742,10 @@ async def dictation_queue(
     scope: str | None = Query(default=None),
     phenomenon: str | None = Query(default=None),
     difficulty: int | None = Query(default=None, ge=1, le=3),
+    volume: str | None = Query(default=None),
+    module: str | None = Query(default=None),
+    genre: DictationGenreClass | None = Query(default=None),
+    piece: str | None = Query(default=None),
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
     user: CurrentUser = Depends(get_current_user),
@@ -680,12 +760,13 @@ async def dictation_queue(
         stmt = stmt.where(or_(ContentItem.stem["scope"].as_string() == scope, ContentItem.stem["module"].as_string() == scope))
     if phenomenon and kind in PHENOMENON_KINDS:
         stmt = stmt.where(ContentItem.stem["phenomenon"].as_string() == phenomenon)
-    stmt = apply_cursor(stmt, ContentItem, cursor, limit)
-    items = (await db.execute(stmt)).scalars().all()
-    result: list[DictationItemOut] = []
-    for item in items:
-        result.append(_dictation_item_out(item))
-    return result
+    module = volume or module or None
+    piece = piece or None
+    if module is None and genre is None and piece is None:
+        items = (await db.execute(apply_cursor(stmt, ContentItem, cursor, limit))).scalars().all()
+    else:
+        items = await _classified_queue_items(db, stmt, cursor, limit, module, genre, piece)
+    return [_dictation_item_out(item) for item in items]
 
 
 @router.get("/dictation/due", response_model=list[DictationDueItemOut])

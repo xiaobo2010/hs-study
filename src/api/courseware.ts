@@ -14,6 +14,13 @@ export interface CoursewareMeta {
   errorCode: string | null
   createdAt: string
   updatedAt: string
+  formatPreserved: boolean
+  hasFonts: boolean
+}
+
+export interface CoursewareHeading {
+  level: number
+  text: string
 }
 
 export interface CoursewarePage {
@@ -21,6 +28,26 @@ export interface CoursewarePage {
   title: string
   text: string
   html: string
+  readingHtml: string
+  fontFamilies: string[]
+  headings: CoursewareHeading[]
+}
+
+export interface CoursewareOutlineEntry {
+  page: number
+  title: string
+  headings?: CoursewareHeading[]
+}
+
+export interface CoursewareOutline {
+  coursewareId: string
+  title: string
+  pageCount: number
+  pages: CoursewareOutlineEntry[]
+}
+
+export interface CoursewareAskScope {
+  pages?: number[]
 }
 
 export interface CoursewareUploadResult {
@@ -59,6 +86,7 @@ export interface CoursewareAskInput {
   question: string
   page: number
   selectedText?: string
+  scope?: CoursewareAskScope
 }
 
 export async function uploadCourseware(
@@ -86,6 +114,12 @@ export function fetchCourseware(id: string): Promise<CoursewareMeta> {
 export function fetchCoursewarePage(id: string, page: number): Promise<CoursewarePage> {
   return requestJson<CoursewarePage>(
     `${COURSEWARE_PATH}/${encodeURIComponent(id)}/pages/${page}`,
+  )
+}
+
+export function fetchCoursewareOutline(id: string): Promise<CoursewareOutline> {
+  return requestJson<CoursewareOutline>(
+    `${COURSEWARE_PATH}/${encodeURIComponent(id)}/outline`,
   )
 }
 

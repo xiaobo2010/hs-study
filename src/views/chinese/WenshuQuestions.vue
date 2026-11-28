@@ -43,16 +43,7 @@ const years = computed(() => {
   return Array.from(set).sort((a, b) => Number(b) - Number(a))
 })
 
-const groups = computed(() => {
-  const gs = ['真题', '模拟题', '学案练习']
-  const counts: Record<string, number> = {}
-  gs.forEach((g) => { counts[g] = 0 })
-  questions.value.forEach((q) => {
-    const g = qGroup(q.type)
-    counts[g] = (counts[g] || 0) + 1
-  })
-  return gs.map((g) => ({ g, n: counts[g] || 0 }))
-})
+const groups = computed(() => ['真题', '模拟题', '学案练习'])
 
 const list = computed(() => {
   let out = questions.value.slice()
@@ -175,26 +166,15 @@ function removeQuestion(q: WenshuQuestion): void {
   showToast('已删除')
 }
 
-function sendToRewrite(q: WenshuQuestion): void {
+function sendToRecap(q: WenshuQuestion): void {
   const text = draftOf(q.id).trim()
   if (!text) {
     showToast('先写下或贴上一段作答')
     return
   }
-  setHandoff({ target: 'rewrite', text, topicText: q.material })
-  goW(router, 'rewrite', { from: 'question:' + q.id })
-  showToast('已带入片段修改')
-}
-
-function sendToParse(q: WenshuQuestion): void {
-  const text = draftOf(q.id).trim()
-  if (!text) {
-    showToast('先写下或贴上一段作答')
-    return
-  }
-  setHandoff({ target: 'parse', text, topicText: q.material })
-  goW(router, 'parse', { from: 'question:' + q.id })
-  showToast('已带入结构分析')
+  setHandoff({ target: 'recap', text, topicText: q.material })
+  goW(router, 'recap', { from: 'question:' + q.id })
+  showToast('已带入写作复盘')
 }
 
 function sendToPractice(q: WenshuQuestion): void {
@@ -265,15 +245,15 @@ function sendToPractice(q: WenshuQuestion): void {
           class="chip border"
           :class="!groupFilter ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
           @click="groupFilter = ''"
-        >全部 {{ questions.length }}</button>
+        >全部</button>
         <button
           v-for="g in groups"
-          :key="g.g"
+          :key="g"
           type="button"
           class="chip border"
-          :class="groupFilter === g.g ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-          @click="groupFilter = g.g"
-        >{{ g.g }} <span class="opacity-60">{{ g.n }}</span></button>
+          :class="groupFilter === g ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+          @click="groupFilter = g"
+        >{{ g }}</button>
       </div>
       <div class="mb-4 flex flex-wrap items-center gap-1.5">
         <button
@@ -290,7 +270,6 @@ function sendToPractice(q: WenshuQuestion): void {
           :class="yearFilter === y ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
           @click="yearFilter = y"
         >{{ y }}</button>
-        <span class="ml-auto text-xs text-ink-faint">当前显示 {{ list.length }} 道</span>
       </div>
 
       <div class="space-y-3">
@@ -353,12 +332,11 @@ function sendToPractice(q: WenshuQuestion): void {
                 :value="draftOf(q.id)"
                 rows="5"
                 class="input mt-2 block resize-y !text-base"
-                placeholder="贴整篇或片段，写完可送去诊断或结构分析。"
+                placeholder="贴整篇或片段，写完可送去写作复盘。"
                 @input="setDraft(q.id, ($event.target as HTMLTextAreaElement).value)"
               />
               <div class="mt-2.5 flex flex-wrap gap-2">
-                <button type="button" class="btn-ink h-9" :disabled="!draftOf(q.id).trim()" @click="sendToRewrite(q)">诊断这段</button>
-                <button type="button" class="btn-ghost h-9" :disabled="!draftOf(q.id).trim()" @click="sendToParse(q)">解析归档</button>
+                <button type="button" class="btn-ink h-9" :disabled="!draftOf(q.id).trim()" @click="sendToRecap(q)">送去写作复盘</button>
                 <button type="button" class="btn-ghost h-9" :disabled="!draftOf(q.id).trim()" @click="setDraft(q.id, '')">清空</button>
                 <span class="self-center text-xs text-ink-faint">草稿会存进「我的练习」</span>
               </div>

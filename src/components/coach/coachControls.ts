@@ -14,6 +14,7 @@ export { planGateLabel }
 export interface CoachModelOption {
   name: string
   displayName: string
+  logoUrl: string | null
   contextWindow: number | null
   maxOutputTokens: number | null
   capabilities: string[]
@@ -66,6 +67,7 @@ function normalizeModel(name: string, info: CoachModelInfo | undefined, gate: Re
   return {
     name,
     displayName: textOf(info?.displayName, name),
+    logoUrl: textOf(info?.logoUrl, '') || null,
     contextWindow: intOf(info?.contextWindow),
     maxOutputTokens: intOf(info?.maxOutputTokens),
     capabilities: stringList(info?.capabilities),
@@ -90,9 +92,9 @@ function refFromLibrary(item: { id: string; kind: string; title: string; summary
 }
 
 const DEMO_MODELS: CoachModelOption[] = [
-  { name: 'deepseek-flash', displayName: 'DeepSeek Flash', contextWindow: 128000, maxOutputTokens: 8192, capabilities: ['text', 'vision'], reasoningEfforts: [], defaultReasoningEffort: null, minPlan: null },
-  { name: 'demo-reasoner', displayName: '演示推理模型', contextWindow: 200000, maxOutputTokens: 16384, capabilities: ['text', 'reasoning', 'thinking_toggle'], reasoningEfforts: ['low', 'medium', 'high', 'max'], defaultReasoningEffort: 'medium', minPlan: null },
-  { name: 'demo-vision', displayName: '演示视觉模型', contextWindow: 65536, maxOutputTokens: 4096, capabilities: ['text', 'vision', 'thinking_toggle'], reasoningEfforts: [], defaultReasoningEffort: null, minPlan: 'premium' },
+  { name: 'deepseek-flash', displayName: 'DeepSeek Flash', logoUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAATUlEQVR42u3WsQkAMAgEQDdJnQncf7KkThEIQsDi5Cvh4TqNMbNVAggICAgICAgIqNhclwE6Qe97ICAgICCnoxvIPwQEBAQEBAQE9CUbOUMqvM6jEiMAAAAASUVORK5CYII=', contextWindow: 128000, maxOutputTokens: 8192, capabilities: ['text', 'vision'], reasoningEfforts: [], defaultReasoningEffort: null, minPlan: null },
+  { name: 'demo-reasoner', displayName: '演示推理模型', logoUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAVElEQVR42u3WwQkAIAgAwJZpssZviHr3CKIkIk58CcKBKKZc6lOZgICAgICAgICANjvbJIBG0HodCMiWnYwshPI1KJD1Ncgd8g8BAQEBAQEBAV3IDtlSepTHQA1gAAAAAElFTkSuQmCC', contextWindow: 200000, maxOutputTokens: 16384, capabilities: ['text', 'reasoning', 'thinking_toggle'], reasoningEfforts: ['low', 'medium', 'high', 'max'], defaultReasoningEffort: 'medium', minPlan: null },
+  { name: 'demo-vision', displayName: '演示视觉模型', logoUrl: null, contextWindow: 65536, maxOutputTokens: 4096, capabilities: ['text', 'vision', 'thinking_toggle'], reasoningEfforts: [], defaultReasoningEffort: null, minPlan: 'premium' },
 ]
 
 const DEMO_FILES: CoachSourceRef[] = [

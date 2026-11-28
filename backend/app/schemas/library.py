@@ -316,6 +316,8 @@ class CoursewareMetaOut(APIModel):
     size_bytes: int
     converted_bytes: int
     error_code: str | None = None
+    format_preserved: bool = False
+    has_fonts: bool = False
     created_at: str
     updated_at: str
 
@@ -325,17 +327,50 @@ class CoursewareUploadOut(APIModel):
     job_id: str | None = None
 
 
+class CoursewareHeadingOut(APIModel):
+    level: int = Field(ge=1, le=6)
+    text: str = Field(min_length=1, max_length=120)
+
+
 class CoursewarePageOut(APIModel):
     number: int
     title: str
     text: str
     html: str
+    reading_html: str = ""
+    font_families: list[str] = Field(default_factory=list)
+    headings: list[CoursewareHeadingOut] = Field(default_factory=list)
+
+
+class CoursewareOutlinePageOut(APIModel):
+    page: int = Field(ge=1)
+    title: str
+    headings: list[CoursewareHeadingOut] | None = None
+
+
+class CoursewareOutlineOut(APIModel):
+    courseware_id: str
+    title: str
+    page_count: int
+    pages: list[CoursewareOutlinePageOut]
+
+
+class CoursewareAskScopeIn(StrictAPIModel):
+    pages: list[Annotated[int, Field(ge=1, strict=True)]] = Field(
+        default_factory=list, max_length=10
+    )
+
+    @field_validator("pages")
+    @classmethod
+    def unique_pages(cls, value: list[int]) -> list[int]:
+        return list(dict.fromkeys(value))
 
 
 class CoursewareAskIn(StrictAPIModel):
     question: QuestionText
     page: int = Field(ge=1, strict=True)
     selected_text: str | None = Field(default=None, max_length=4000, strict=True)
+    scope: CoursewareAskScopeIn | None = None
 
     @field_validator("selected_text")
     @classmethod

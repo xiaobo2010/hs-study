@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Brain, ChevronDown, Cpu, Globe, Sparkles } from 'lucide-vue-next'
+import { Brain, ChevronDown, Globe, Sparkles } from 'lucide-vue-next'
+import ModelLogo from '@/components/ModelLogo.vue'
 import {
   coachControls,
   currentModel,
@@ -92,7 +93,7 @@ onBeforeUnmount(() => {
         :aria-expanded="listOpen"
         @click="toggleList"
       >
-        <Cpu class="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />
+        <ModelLogo :src="currentModel?.logoUrl ?? null" :name="modelButtonLabel" size="xs" />
         <span
           class="min-w-0 truncate text-xs font-medium"
           :class="modelReady ? 'text-ink' : 'text-warn'"
@@ -137,6 +138,7 @@ onBeforeUnmount(() => {
               :disabled="modelBlocked(model)"
               @click="choose(model)"
             >
+              <ModelLogo :src="model.logoUrl" :name="model.displayName || model.name" size="sm" class="mt-0.5" />
               <span class="min-w-0 flex-1">
                 <span class="flex flex-wrap items-center gap-2">
                   <span class="min-w-0 break-words text-sm font-medium text-ink">{{ model.displayName || model.name }}</span>

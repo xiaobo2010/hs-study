@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router'
-import { BookOpenText, ChevronLeft, ChevronRight, FileText, ListTree, PenLine, X } from 'lucide-vue-next'
+import { BookOpenText, ChevronLeft, ChevronRight, FileText, ListTree, PenLine } from 'lucide-vue-next'
 import { fetchWritingPractice } from '@/api/writingPractice'
 import { useAuthStore } from '@/stores/auth'
 import type { EssayReviewData } from '@/mock/types'
@@ -34,6 +34,7 @@ import OutlineWorkspace from './OutlineWorkspace.vue'
 import FlowTopicBanner from './FlowTopicBanner.vue'
 import FlowWritePanel from './FlowWritePanel.vue'
 import FlowReviewPanel from './FlowReviewPanel.vue'
+import CompositionExitHeader from './CompositionExitHeader.vue'
 import type { FeedbackState, MindmapDoc } from './outlineMindmap'
 
 const route = useRoute()
@@ -441,34 +442,30 @@ onMounted(() => {
 
 <template>
   <div class="fixed inset-0 z-[45] overflow-y-auto bg-paper" data-testid="composition-flow" aria-label="作文全流程工作台">
-    <header class="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur">
-      <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 py-2.5 sm:px-6">
-        <h1 class="font-display text-lg font-medium text-ink">作文修改 · 全流程</h1>
-        <span v-if="currentQ" class="chip border border-chinese/25 text-chinese">{{ currentQ.year }} · {{ currentQ.region }}</span>
-        <span v-else class="chip border border-line text-ink-soft">自拟题目</span>
-        <nav class="order-3 flex w-full flex-wrap items-center gap-1 sm:order-none sm:ml-4 sm:w-auto" aria-label="写作流程步骤">
-          <template v-for="key in FLOW_STEPS" :key="key">
-            <button
-              type="button"
-              class="chip border"
-              :class="step === key ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : stepDone(key) ? 'border-success/30 bg-success/[0.06] text-success' : 'border-line text-ink-soft'"
-              :aria-current="step === key ? 'step' : undefined"
-              @click="setStep(key)"
-            >{{ STEP_META[key].n }} {{ STEP_META[key].label }}</button>
-            <ChevronRight v-if="key !== 'review'" class="h-3 w-3 shrink-0 text-ink-faint" aria-hidden="true" />
-          </template>
-        </nav>
-        <div class="ml-auto flex items-center gap-2">
-          <span class="text-xs tabular-nums text-ink-faint">{{ wordCount }} 字</span>
-          <span v-if="meStatus.saving" class="chip bg-ink/[0.06] text-ink-soft">草稿存档中</span>
-          <span v-else-if="meStatus.error" class="chip bg-danger/10 text-danger">云端保存失败</span>
-          <span v-else-if="meStatus.conflict" class="chip bg-warn/10 text-warn">保存冲突</span>
-          <span v-else-if="meStatus.dirty" class="chip bg-warn/10 text-warn">草稿待存</span>
-          <span v-else-if="meStatus.loaded" class="chip bg-ink/[0.06] text-ink-faint">草稿已同步</span>
-          <button type="button" class="btn-ghost h-8 px-2" :disabled="exiting" @click="exitFlow"><X class="h-4 w-4" aria-hidden="true" />退出</button>
-        </div>
-      </div>
-    </header>
+    <CompositionExitHeader title="作文修改 · 全流程" :busy="exiting" :exit="exitFlow">
+      <span v-if="currentQ" class="chip border border-chinese/25 text-chinese">{{ currentQ.year }} · {{ currentQ.region }}</span>
+      <span v-else class="chip border border-line text-ink-soft">自拟题目</span>
+      <nav class="order-3 flex w-full flex-wrap items-center gap-1 sm:order-none sm:ml-4 sm:w-auto" aria-label="写作流程步骤">
+        <template v-for="key in FLOW_STEPS" :key="key">
+          <button
+            type="button"
+            class="chip border"
+            :class="step === key ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : stepDone(key) ? 'border-success/30 bg-success/[0.06] text-success' : 'border-line text-ink-soft'"
+            :aria-current="step === key ? 'step' : undefined"
+            @click="setStep(key)"
+          >{{ STEP_META[key].n }} {{ STEP_META[key].label }}</button>
+          <ChevronRight v-if="key !== 'review'" class="h-3 w-3 shrink-0 text-ink-faint" aria-hidden="true" />
+        </template>
+      </nav>
+      <template #actions>
+        <span class="text-xs tabular-nums text-ink-faint">{{ wordCount }} 字</span>
+        <span v-if="meStatus.saving" class="chip bg-ink/[0.06] text-ink-soft">草稿存档中</span>
+        <span v-else-if="meStatus.error" class="chip bg-danger/10 text-danger">云端保存失败</span>
+        <span v-else-if="meStatus.conflict" class="chip bg-warn/10 text-warn">保存冲突</span>
+        <span v-else-if="meStatus.dirty" class="chip bg-warn/10 text-warn">草稿待存</span>
+        <span v-else-if="meStatus.loaded" class="chip bg-ink/[0.06] text-ink-faint">草稿已同步</span>
+      </template>
+    </CompositionExitHeader>
 
     <main class="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
       <p v-if="meStatus.conflict" class="rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="alert">
@@ -510,7 +507,7 @@ onMounted(() => {
                 class="chip border"
                 :class="!motherFilter ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
                 @click="mutate((m) => { m.practice.mother = '' })"
-              >全部 {{ questions.length }}</button>
+              >全部</button>
               <button
                 v-for="mo in lib.data?.mothers ?? []"
                 :key="mo.id"

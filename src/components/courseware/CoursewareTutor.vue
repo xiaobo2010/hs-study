@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
-import { BookOpenText, LoaderCircle, MessageCircleQuestion, Quote, Sparkles } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { BookOpenText, Crosshair, ListTree, LoaderCircle, MessageCircleQuestion, Quote, Sparkles, Target } from 'lucide-vue-next'
 import type { TeachingBoard } from './TeachingBlackboard.vue'
+import type { CoursewareAskScope, CoursewareOutlineEntry } from '@/api/courseware'
 import { useMock } from '@/lib/mode'
 import { askCourseware } from '@/api/courseware'
 
@@ -11,7 +12,16 @@ export interface CoursewareAnswer {
   blackboard: TeachingBoard
 }
 
-const props = defineProps<{ page: number; pageText: string; courseTitle: string; coursewareId: string }>()
+const SCOPE_BUDGET = 10
+
+const props = defineProps<{
+  page: number
+  pageText: string
+  courseTitle: string
+  coursewareId: string
+  pageCount: number
+  outline: CoursewareOutlineEntry[]
+}>()
 const emit = defineEmits<{ answer: [answer: CoursewareAnswer] }>()
 const question = ref('')
 const selectedText = ref('')
@@ -20,13 +30,63 @@ const response = ref<CoursewareAnswer | null>(null)
 const transcript = ref<HTMLDivElement | null>(null)
 const selectionHint = ref('')
 const askError = ref('')
+const extraPages = ref<number[]>([])
+const scopeHint = ref('')
 let controller: AbortController | null = null
+let generation = 0
 
-watch(() => props.page, () => {
+const total = computed(() => Math.max(props.pageCount, props.outline.length || props.pageCount))
+const outlineRows = computed<CoursewareOutlineEntry[]>(() => (
+  props.outline.length
+    ? props.outline
+    : Array.from({ length: total.value }, (_, index) => ({ page: index + 1, title: `第 ${index + 1} 页` }))
+))
+const scopeLabel = computed(() => `${1 + extraPages.value.length} / ${total.value} 页`)
+
+watch(() => [props.page, props.coursewareId], ([nextPage, nextId], previous) => {
+  generation += 1
+  controller?.abort()
+  controller = null
+  asking.value = false
   selectedText.value = ''
   selectionHint.value = ''
+  askError.value = ''
   response.value = null
+  if (previous && previous[1] !== nextId) {
+    extraPages.value = []
+  } else {
+    extraPages.value = extraPages.value.filter((item) => item !== nextPage && item >= 1 && item <= total.value)
+  }
+  if (!extraPages.value.length) scopeHint.value = ''
 })
+
+function togglePage(pageNo: number) {
+  if (pageNo === props.page) {
+    scopeHint.value = '当前页固定纳入读取，不用再选。'
+    return
+  }
+  if (extraPages.value.includes(pageNo)) {
+    extraPages.value = extraPages.value.filter((item) => item !== pageNo)
+    scopeHint.value = ''
+    return
+  }
+  if (1 + extraPages.value.length >= SCOPE_BUDGET) {
+    scopeHint.value = `读取范围最多 ${SCOPE_BUDGET} 页（含当前页），先去掉一页再加。`
+    return
+  }
+  extraPages.value = [...extraPages.value, pageNo].sort((a, b) => a - b)
+  scopeHint.value = ''
+}
+
+function scopeCurrentOnly() {
+  extraPages.value = []
+  scopeHint.value = ''
+}
+
+function buildScope(): CoursewareAskScope | undefined {
+  const pages = [...new Set([props.page, ...extraPages.value])].sort((a, b) => a - b).slice(0, SCOPE_BUDGET)
+  return pages.length > 1 ? { pages } : undefined
+}
 
 function captureSelection() {
   const selection = window.getSelection()
@@ -45,18 +105,27 @@ async function ask() {
     askError.value = '摘录必须与当前页原文完全一致，请重新选取或粘贴。'
     return
   }
+  const gen = generation
   asking.value = true
   askError.value = ''
   controller?.abort()
-  controller = new AbortController()
+  const ctl = new AbortController()
+  controller = ctl
+  const scope = buildScope()
   try {
+    let result: CoursewareAnswer | null = null
     if (!useMock) {
-      response.value = await askCourseware(props.coursewareId, { question: text, page: props.page, ...(excerpt ? { selectedText: excerpt } : {}) }, { signal: controller.signal, idempotencyKey: crypto.randomUUID() })
+      result = await askCourseware(
+        props.coursewareId,
+        { question: text, page: props.page, ...(excerpt ? { selectedText: excerpt } : {}), ...(scope ? { scope } : {}) },
+        { signal: ctl.signal, idempotencyKey: crypto.randomUUID() },
+      )
     } else {
       await new Promise((resolve) => setTimeout(resolve, 450))
       const quote = excerpt || props.pageText.trim().slice(0, 72) || '本页核心内容'
-      response.value = {
-        answer: `这是围绕《${props.courseTitle}》第 ${props.page} 页的演示讲解。你问的是“${text}”。先看定义，再回到摘录对应的例子，避免只记结论。`,
+      const scopeNote = scope ? `（读取范围：第 ${scope.pages?.join('、')} 页）` : ''
+      result = {
+        answer: `这是围绕《${props.courseTitle}》第 ${props.page} 页的演示讲解${scopeNote}。你问的是“${text}”。先看定义，再回到摘录对应的例子，避免只记结论。`,
         references: [{ page: props.page, quote }],
         blackboard: {
           title: '从原文到理解，分两步走',
@@ -68,11 +137,13 @@ async function ask() {
         },
       }
     }
-    if (response.value) emit('answer', response.value)
+    if (gen !== generation || ctl.signal.aborted || !result) return
+    response.value = result
+    emit('answer', result)
   } catch (cause) {
-    if (!controller.signal.aborted) askError.value = cause instanceof Error ? cause.message : '课件问答失败，请重试。'
+    if (gen === generation && !ctl.signal.aborted) askError.value = cause instanceof Error ? cause.message : '课件问答失败，请重试。'
   } finally {
-    asking.value = false
+    if (gen === generation) asking.value = false
   }
 }
 
@@ -83,10 +154,45 @@ onBeforeUnmount(() => controller?.abort())
   <aside class="card min-w-0 p-4 sm:p-5" aria-labelledby="courseware-tutor-title" data-od-id="courseware-tutor">
     <div class="flex items-center gap-2">
       <span class="grid size-9 place-items-center rounded-xl bg-brand/[0.07] text-brand"><MessageCircleQuestion class="size-4" aria-hidden="true" /></span>
-      <div><h2 id="courseware-tutor-title" class="font-display text-xl font-medium text-ink">问这页课件</h2><p class="text-xs text-ink-faint">{{ useMock ? '演示回复 · 不消耗 AF' : '只引用当前页课件内容' }}</p></div>
+      <div><h2 id="courseware-tutor-title" class="font-display text-xl font-medium text-ink">问这页课件</h2><p class="text-xs text-ink-faint">{{ useMock ? '演示回复 · 不消耗 AF' : '只读取选中范围的课件内容' }}</p></div>
     </div>
 
-    <details class="mt-4 rounded-xl border border-line bg-paper p-3">
+    <section class="mt-4 rounded-xl border border-line bg-paper p-3" aria-labelledby="courseware-scope-title">
+      <div class="flex flex-wrap items-center gap-2">
+        <h3 id="courseware-scope-title" class="flex items-center gap-2 text-xs font-medium leading-6 text-ink"><Target class="size-4 text-brand" aria-hidden="true" />AI 读取范围</h3>
+        <span class="text-2xs text-ink-faint">已选 {{ scopeLabel }} · 最多 {{ SCOPE_BUDGET }} 页</span>
+        <button type="button" class="chip ml-auto border border-line text-ink-soft" :disabled="!extraPages.length" @click="scopeCurrentOnly"><Crosshair class="size-3.5" aria-hidden="true" />只读当前页</button>
+      </div>
+      <div class="mt-2 flex flex-wrap gap-1.5">
+        <button
+          v-for="entry in outlineRows"
+          :key="entry.page"
+          type="button"
+          class="chip max-w-full border"
+          :class="entry.page === page || extraPages.includes(entry.page) ? 'border-brand/30 bg-brand/[0.06] text-brand' : 'border-line text-ink-soft'"
+          :aria-pressed="entry.page === page || extraPages.includes(entry.page)"
+          :title="entry.title"
+          @click="togglePage(entry.page)"
+        ><span class="tabular-nums">p{{ entry.page }}</span><span class="max-w-[11rem] truncate">{{ entry.title }}</span><span v-if="entry.page === page" class="rounded-full bg-brand/15 px-1.5 text-2xs">当前</span></button>
+      </div>
+      <p class="mt-2 text-2xs leading-5 text-ink-faint">当前页固定读取；再点选其他页一起读，总共不超过 {{ SCOPE_BUDGET }} 页。</p>
+      <p v-if="scopeHint" class="mt-1 text-2xs leading-5 text-warn" role="status">{{ scopeHint }}</p>
+    </section>
+
+    <details class="mt-3 rounded-xl border border-line bg-paper p-3">
+      <summary class="flex cursor-pointer items-center gap-2 text-xs font-medium leading-6 text-ink"><ListTree class="size-4 text-ink-soft" aria-hidden="true" />看大纲和标题</summary>
+      <ol class="mt-2 max-h-56 overflow-y-auto text-xs leading-6">
+        <li v-for="entry in outlineRows" :key="`outline-${entry.page}`" class="py-0.5">
+          <span class="text-ink"><b class="tabular-nums font-normal text-ink-faint">p{{ entry.page }}</b> {{ entry.title }}</span>
+          <ul v-if="entry.headings?.length" class="ml-6 mt-0.5 space-y-0.5 border-l border-line pl-2 text-ink-soft">
+            <li v-for="(heading, hIndex) in entry.headings" :key="`${entry.page}-${hIndex}-${heading.text}`" :style="{ paddingLeft: `${Math.max(0, (heading.level || 1) - 1) * 0.5}rem` }" class="truncate" :title="heading.text">{{ heading.text }}</li>
+          </ul>
+        </li>
+      </ol>
+      <p class="mt-2 text-2xs leading-5 text-ink-faint">AI 按大纲和标题定位后再精读正文，减少整篇灌入。</p>
+    </details>
+
+    <details class="mt-3 rounded-xl border border-line bg-paper p-3">
       <summary class="cursor-pointer text-xs font-medium leading-6 text-ink">选择本页文字作为摘录</summary>
       <div ref="transcript" class="mt-2 max-h-48 select-text overflow-y-auto whitespace-pre-wrap text-sm leading-7 text-ink-soft" tabindex="0" @mouseup="captureSelection" @keyup.shift="captureSelection">{{ pageText || '本页没有可提取的文字。' }}</div>
       <p class="mt-2 text-2xs leading-5 text-ink-faint">隔离课件不能跨画布读取，可从上方文字稿选文或直接粘贴。</p>

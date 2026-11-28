@@ -18,7 +18,9 @@ from app.models.ai import AiUsageLog
 from app.models.library import Courseware, LibraryResource
 from app.models.user import User
 from app.services import courseware as courseware_service
+from app.services import courseware_ask
 from app.services.courseware import CoursewareError
+from app.services.courseware_html import sanitize_font_style, sanitize_html
 from tests import _resource_app  # noqa: F401
 from tests.conftest import auth_headers
 
@@ -199,6 +201,41 @@ def _user_id(uid: str = "uid-student") -> int:
             return (
                 await db.execute(select(User.id).where(User.authentik_uid == uid))
             ).scalar_one()
+
+    return _run(run())
+
+
+def _seed_pages(title: str, pages: list[dict]) -> str:
+    async def run():
+        async with SessionLocal() as db:
+            user_id = (
+                await db.execute(select(User.id).where(User.authentik_uid == "uid-student"))
+            ).scalar_one()
+            resource = LibraryResource(
+                user_id=user_id,
+                kind="courseware",
+                title=title,
+                summary="课件",
+                status="ready",
+                size_bytes=100,
+                source_type="pptx",
+            )
+            db.add(resource)
+            await db.flush()
+            db.add(
+                Courseware(
+                    resource_id=resource.id,
+                    user_id=user_id,
+                    source_type="pptx",
+                    original_name=f"{title}.pptx",
+                    status="ready",
+                    page_count=len(pages),
+                    converted_bytes=100,
+                    pages=pages,
+                )
+            )
+            await db.commit()
+            return f"courseware:{resource.id}"
 
     return _run(run())
 
@@ -705,3 +742,242 @@ def test_printer_settings_pptx_real_sandbox_conversion(client, printer_pptx_byte
     stored = _stored_courseware(meta["id"])
     assert stored is not None
     assert stored[0] == printer_pptx_bytes
+
+
+def test_outline_lists_page_titles_and_headings_without_body(client):
+    html = (
+        "<html><body><h1>光合作用</h1><p>正文段落一</p>"
+        "<h2>条件</h2><p>正文段落二</p></body></html>"
+    ).encode("utf-8")
+    meta = _upload(client, html, "outline.html", "text/html", "目录课件").json()["courseware"]
+    response = client.get(f"{API}/{meta['id']}/outline", headers=STUDENT)
+    assert response.status_code == 200, response.text
+    outline = response.json()
+    assert outline["coursewareId"] == meta["id"]
+    assert outline["title"] == "目录课件"
+    assert outline["pageCount"] == 1
+    assert outline["pages"] == [{
+        "page": 1,
+        "title": "光合作用",
+        "headings": [
+            {"level": 1, "text": "光合作用"},
+            {"level": 2, "text": "条件"},
+        ],
+    }]
+    assert "text" not in outline["pages"][0]
+    assert "正文段落" not in response.text
+
+    assert client.get(f"{API}/{meta['id']}/outline", headers=OTHER).status_code == 404
+
+
+def test_page_reading_mode_and_safe_font_metadata(client):
+    html = (
+        "<html><body>"
+        '<h1 style="font-family: 宋体; font-size: 24px; color: red; background-image: url(https://evil/x)">'
+        "标题文字</h1>"
+        "<p style=\"font-family: 'Microsoft YaHei'; font-weight: 700; text-align: center; line-height: 1.5\">"
+        "正文内容</p>"
+        '<p style="font-family: url(https://evil/font)">危险字体</p>'
+        "</body></html>"
+    ).encode("utf-8")
+    meta = _upload(client, html, "fonts.html", "text/html", "字体课件").json()["courseware"]
+    page = client.get(f"{API}/{meta['id']}/pages/1", headers=STUDENT).json()
+    assert page["fontFamilies"] == ["宋体", "Microsoft YaHei"]
+    assert "font-family: 宋体" in page["html"]
+    assert "font-size: 24px" in page["html"]
+    assert "color: red" in page["html"]
+    assert "background-image" not in page["html"]
+    assert "url(" not in page["html"]
+    assert "readingHtml" in page
+    assert "<h1 style=" not in page["readingHtml"]
+    assert "<h2>标题文字</h2>" in page["readingHtml"]
+    assert "<p>正文内容</p>" in page["readingHtml"]
+    assert page["headings"][0] == {"level": 1, "text": "标题文字"}
+
+
+def test_font_style_sanitizer_keeps_mixed_safe_declarations_and_drops_escapes():
+    safe = sanitize_font_style(
+        "font-family:宋体;font-size:24px;font-weight:700;color:red;"
+        "background-color:#fff;text-align:center;line-height:1.5"
+    )
+    assert safe == (
+        "font-family: 宋体; font-size: 24px; font-weight: 700; color: red; "
+        "background-color: #fff; text-align: center; line-height: 1.5"
+    )
+    assert sanitize_font_style("font-family:宋体;background-image:url(https://evil/x)") == "font-family: 宋体"
+    for hostile in (
+        "font-family:url(https://evil/x)",
+        "font-family:expression(alert(1))",
+        "font-family:宋体;behavior:url(x.htc)",
+        "font-family:宋体;color:expression(alert(1))",
+        "font-family:宋体;background-color:url(javascript:alert(1))",
+    ):
+        value = sanitize_font_style(hostile)
+        assert value is None or "url(" not in value and "expression" not in value and "javascript" not in value
+    sanitized = sanitize_html('<p style="font-family:微软雅黑;font-size:20px">正文</p>')
+    assert 'style="font-family: 微软雅黑; font-size: 20px"' in sanitized
+    assert "url(" not in sanitized
+
+
+def test_pptx_font_metadata_does_not_install_embedded_fonts():
+    theme = (
+        b'<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        b"<a:fontScheme><a:majorFont><a:latin typeface=\"Source Han Sans\"/>"
+        b"<a:ea typeface=\"\xe5\xbe\xae\xe8\xbd\xaf\xe9\x9b\x85\xe9\xbb\x91\"/></a:majorFont>"
+        b"<a:minorFont><a:latin typeface=\"Arial\"/></a:minorFont></a:fontScheme></a:theme>"
+    )
+    payload = _minimal_pptx({
+        "ppt/theme/theme1.xml": theme,
+        "ppt/fonts/font1.fntdata": b"embedded-font-placeholder",
+    })
+    courseware_service.validate_pptx(payload)
+    assert courseware_service.pptx_font_families(payload) == ["Source Han Sans", "微软雅黑", "Arial"]
+
+
+def test_ask_sends_only_scope_pages_and_validates_quotes_against_sent_fragments(client, monkeypatch):
+    client.get("/api/v1/coach/sessions", headers=STUDENT)
+    current = "当前页开头" + "甲" * 6000 + "结尾标记"
+    token = _seed_pages("多页课件", [
+        {"number": 1, "title": "第一页", "text": current},
+        {"number": 2, "title": "第二页", "text": "第二页正文内容"},
+        {"number": 3, "title": "第三页", "text": "第三页正文内容"},
+    ])
+    calls: list[dict] = []
+
+    answer = {
+        "answer": "结合第二页回答。",
+        "references": [
+            {"page": 2, "quote": "第二页正文内容"},
+            {"page": 1, "quote": "结尾标记"},
+            {"page": 3, "quote": "第三页正文内容"},
+        ],
+        "blackboard": {
+            "title": "多页",
+            "steps": [{"heading": "步骤", "body": "内容"}],
+            "pointers": [{"page": 3, "quote": "第三页"}],
+        },
+    }
+
+    async def fake_completion(payload):
+        calls.append(payload)
+        content = payload["messages"][1]["content"]
+        assert "第一页" in content and "第二页" in content and "第三页" in content
+        if len(calls) == 1:
+            assert "第二页正文内容" in content
+            assert "第三页正文内容" in content
+            assert "其余内容未发送" in content
+        else:
+            assert "第二页正文内容" not in content
+            assert "第三页正文内容" not in content
+        return {
+            "choices": [{"message": {"content": json.dumps(answer, ensure_ascii=False)}}],
+            "usage": {"prompt_tokens": 800, "completion_tokens": 700, "total_tokens": 1500},
+        }
+
+    monkeypatch.setattr(providers, "chat_completion", fake_completion)
+    response = _ask_body(client, token, scope={"pages": [2, 3]})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [item["quote"] for item in body["references"]] == ["第二页正文内容", "第三页正文内容"]
+    assert [item["quote"] for item in body["blackboard"]["pointers"]] == ["第三页"]
+    assert len(calls[0]["messages"][1]["content"]) <= courseware_ask.MAX_CONTEXT_CHARS + 1000
+
+    no_scope = client.post(f"{API}/{token}/ask", headers=STUDENT, json={"question": "只看当前页", "page": 1})
+    assert no_scope.status_code == 200
+    no_scope_content = calls[1]["messages"][1]["content"]
+    assert "第二页正文内容" not in no_scope_content
+    assert "第三页正文内容" not in no_scope_content
+
+    invalid = _ask_body(client, token, scope={"pages": [4]})
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "courseware_scope_invalid"
+
+
+def test_ask_scope_union_maximum_ten_pages(client, monkeypatch):
+    client.get("/api/v1/coach/sessions", headers=STUDENT)
+    token = _seed_pages("十一页课件", [
+        {"number": number, "title": f"第{number}页", "text": f"第{number}页正文"}
+        for number in range(1, 12)
+    ])
+
+    async def fake_completion(payload):
+        return {
+            "choices": [{"message": {"content": json.dumps({
+                "answer": "好的",
+                "references": [],
+                "blackboard": {"title": "标题", "steps": [], "pointers": []},
+            }, ensure_ascii=False)}}],
+        }
+
+    monkeypatch.setattr(providers, "chat_completion", fake_completion)
+    valid = client.post(
+        f"{API}/{token}/ask", headers=STUDENT,
+        json={"question": "看十页", "page": 1, "scope": {"pages": list(range(2, 11))}},
+    )
+    assert valid.status_code == 200, valid.text
+
+    invalid = client.post(
+        f"{API}/{token}/ask", headers=STUDENT,
+        json={"question": "看十一页", "page": 1, "scope": {"pages": list(range(2, 12))}},
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "courseware_scope_invalid"
+
+
+def test_ask_payload_hard_cap_with_long_titles_and_selection():
+    pages = [
+        {
+            "number": number,
+            "title": "长标题" * 40,
+            "text": ("正文内容" * 5000) + f"末页结尾秘密{number}",
+        }
+        for number in range(1, 11)
+    ]
+    outline = [{"page": page["number"], "title": page["title"]} for page in pages]
+    payload, sent = courseware_ask.build_payload(
+        "model",
+        "课件标题" * 60,
+        pages[0],
+        "问题" * 1000,
+        "选文" * 2000,
+        outline=outline,
+        extra_pages=pages[1:],
+    )
+    content = payload["messages"][1]["content"]
+    assert len(content) <= courseware_ask.MAX_CONTEXT_CHARS
+    assert "用户问题：" in content
+    assert len(sent) <= 10
+    assert all(value in content for value in sent.values())
+    last = pages[-1]
+    assert f"末页结尾秘密{last['number']}" not in sent[last["number"]]
+    parsed = courseware_ask.parse_answer(
+        json.dumps({
+            "answer": "引用末页尾部",
+            "references": [{"page": last["number"], "quote": f"末页结尾秘密{last['number']}"}],
+            "blackboard": {"title": "标题", "steps": [], "pointers": []},
+        }, ensure_ascii=False),
+        pages,
+        set(sent),
+        sent,
+    )
+    assert parsed.references == []
+
+
+def test_ask_payload_bounds_title_and_keeps_sent_text_synced_at_one_char_boundary():
+    page = {"number": 1, "title": "第一页", "text": "正文两个字符"}
+    found = None
+    for length in range(14000, 15001):
+        payload, sent = courseware_ask.build_payload(
+            "model", "标" * 1000, page, "问" * length, None, outline=[]
+        )
+        content = payload["messages"][1]["content"]
+        assert ("标" * 256) not in content
+        if len(sent.get(1, "")) == 1:
+            found = (payload, sent)
+            break
+    assert found is not None
+    payload, sent = found
+    content = payload["messages"][1]["content"]
+    assert sent[1] in content
+    assert len(content) <= courseware_ask.MAX_CONTEXT_CHARS
+    assert "标" * 255 in content

@@ -6,8 +6,6 @@ import {
   BookOpenText,
   Download,
   FileText,
-  Layers,
-  PenLine,
   Quote,
   ScanLine,
   Search,
@@ -19,6 +17,7 @@ import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vu
 import { useWenshuLibrary } from './wenshuApi'
 import { goMaterials, goW } from './wenshuNav'
 import { copyText, meState, mergeBackup, showToast, useWenshuMe } from './wenshuStore'
+import { dailyText, dailyTextClipped, DAILY_NOTE_MAX, DAILY_TEXT_MAX } from './workbenchDaily'
 import WenshuState from './WenshuState.vue'
 
 const router = useRouter()
@@ -47,17 +46,18 @@ const dailyCard = computed(() => {
   return list.length ? list[daySeed.value % list.length]! : null
 })
 
+const quoteExpanded = ref(false)
+const cardExpanded = ref(false)
+
 const query = ref('')
 const searchOpen = ref(false)
 
 const quickLinks = [
   { key: 'essays', title: '范文库', desc: '整篇精读，逐段看功能', icon: BookOpenText, go: () => goW(router, 'essays') },
   { key: 'passages', title: '语段赏析', desc: '精彩语段的骨架与仿写', icon: Quote, go: () => goW(router, 'passages') },
-  { key: 'cards', title: '素材库', desc: '人物、金句、事例随取随用', icon: Layers, go: () => goMaterials(router) },
   { key: 'questions', title: '真题题库', desc: '真题、母题分类与可写角度', icon: FileText, go: () => goW(router, 'questions') },
   { key: 'langup', title: '语言升格', desc: '观点句与论证表达训练', icon: Sparkles, go: () => goW(router, 'langup') },
-  { key: 'rewrite', title: '片段修改', desc: '形式体检与片段改写', icon: PenLine, go: () => goW(router, 'rewrite') },
-  { key: 'parse', title: '结构分析', desc: '拆解段落范式与形式要素', icon: ScanLine, go: () => goW(router, 'parse') },
+  { key: 'recap', title: '写作复盘', desc: '结构与语言的 AI 体检和改写', icon: ScanLine, go: () => goW(router, 'recap') },
   { key: 'history', title: '习作库', desc: '历次习作、批注与导出', icon: BookMarked, go: () => void router.push('/chinese/composition/essay?tab=history') },
 ]
 
@@ -192,7 +192,7 @@ function importBackup(event: Event): void {
             <UserRound class="h-4 w-4" aria-hidden="true" />我的练习
           </RouterLink>
         </div>
-        <div class="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="mt-5 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           <button
             v-for="item in quickLinks"
             :key="item.key"
@@ -209,29 +209,47 @@ function importBackup(event: Event): void {
         </div>
       </section>
 
-      <div class="mt-5 grid items-start gap-4 lg:grid-cols-2">
-        <section v-if="quote" class="card min-w-0 border-l-2 border-chinese p-5" aria-label="每日一言">
+      <div class="mt-5 grid items-stretch gap-4 lg:grid-cols-2">
+        <section v-if="quote" class="card flex min-w-0 flex-col border-l-2 border-chinese p-5" aria-label="每日一言">
           <div class="flex items-baseline gap-2">
             <p class="text-xs font-medium tracking-[0.18em] text-chinese">每 日 一 言</p>
             <span class="chip border border-line text-ink-soft">{{ quote.k }}</span>
           </div>
-          <p class="mt-3 break-words font-display text-lg leading-8 text-ink">{{ quote.t }}</p>
-          <p class="mt-1.5 text-xs text-ink-faint">{{ quote.a }}　{{ quote.s }}</p>
-          <p class="mt-2.5 break-words text-sm leading-7 text-ink-soft">怎么用：{{ quote.n }}</p>
+          <div class="flex flex-1 flex-col">
+            <p class="mt-3 min-h-[10rem] break-words font-display text-lg leading-8 text-ink">{{ dailyText(quote.t, quoteExpanded, DAILY_TEXT_MAX) }}</p>
+            <p class="mt-1.5 text-xs text-ink-faint">{{ quote.a }}　{{ quote.s }}</p>
+            <p class="mt-1.5 break-words text-xs leading-6 text-ink-faint">怎么用：{{ dailyText(quote.n, quoteExpanded, DAILY_NOTE_MAX) }}</p>
+          </div>
           <div class="mt-3 flex flex-wrap gap-2">
             <button type="button" class="btn-ghost h-8" @click="dailyOffset++">换一句</button>
             <button type="button" class="btn-ghost h-8" @click="copyText(`${quote.t}——${quote.a}，${quote.s}`)">复制</button>
+            <button
+              v-if="dailyTextClipped(quote.t, DAILY_TEXT_MAX) || dailyTextClipped(quote.n, DAILY_NOTE_MAX)"
+              type="button"
+              class="btn-ghost h-8"
+              :aria-expanded="quoteExpanded"
+              @click="quoteExpanded = !quoteExpanded"
+            >{{ quoteExpanded ? '收起' : '展开' }}</button>
           </div>
         </section>
 
-        <section v-if="dailyCard" class="card min-w-0 border-l-2 border-warn p-5" aria-label="今日素材">
+        <section v-if="dailyCard" class="card flex min-w-0 flex-col border-l-2 border-warn p-5" aria-label="今日素材">
           <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">今 日 素 材</p>
-          <p class="mt-3 break-words font-display text-lg font-medium text-ink">{{ dailyCard.title }}</p>
-          <p class="mt-2 break-words text-sm leading-7 text-ink-soft">{{ dailyCard.text.slice(0, 110) }}{{ dailyCard.text.length > 110 ? '……' : '' }}</p>
-          <p v-if="dailyCard.usage" class="mt-2 break-words text-xs leading-6 text-ink-faint">适用：{{ dailyCard.usage.split('；')[0] }}</p>
+          <div class="flex flex-1 flex-col">
+            <p class="mt-3 break-words font-display text-lg font-medium leading-8 text-ink">{{ dailyCard.title }}</p>
+            <p class="mt-2 min-h-[10rem] break-words font-display text-lg leading-8 text-ink">{{ dailyText(dailyCard.text, cardExpanded, DAILY_TEXT_MAX) }}</p>
+            <p v-if="dailyCard.usage" class="mt-1.5 break-words text-xs leading-6 text-ink-faint">适用：{{ dailyText(dailyCard.usage, cardExpanded, DAILY_NOTE_MAX) }}</p>
+          </div>
           <div class="mt-3 flex flex-wrap gap-2">
             <button type="button" class="btn-ghost h-8" @click="goMaterials(router, dailyCard.id)">看这张卡</button>
             <button type="button" class="btn-ghost h-8" @click="goW(router, 'practice', { card: dailyCard.id })">试配一段</button>
+            <button
+              v-if="dailyTextClipped(dailyCard.text, DAILY_TEXT_MAX) || (dailyCard.usage && dailyTextClipped(dailyCard.usage, DAILY_NOTE_MAX))"
+              type="button"
+              class="btn-ghost h-8"
+              :aria-expanded="cardExpanded"
+              @click="cardExpanded = !cardExpanded"
+            >{{ cardExpanded ? '收起' : '展开' }}</button>
           </div>
         </section>
       </div>
@@ -244,7 +262,7 @@ function importBackup(event: Event): void {
         <input type="file" accept=".json,application/json" class="hidden" @change="importBackup" />
       </label>
       <RouterLink to="/chinese/composition/essay?tab=history" class="btn-ghost"><BookMarked class="h-4 w-4" aria-hidden="true" />查看习作库</RouterLink>
-      <button type="button" class="btn-ghost" @click="goW(router, 'parse')"><ScanLine class="h-4 w-4" aria-hidden="true" />结构分析</button>
+      <button type="button" class="btn-ghost" @click="goW(router, 'recap')"><ScanLine class="h-4 w-4" aria-hidden="true" />写作复盘</button>
       <button type="button" class="btn-ghost" @click="goW(router, 'passages')"><Quote class="h-4 w-4" aria-hidden="true" />语段赏析</button>
     </div>
   </div>

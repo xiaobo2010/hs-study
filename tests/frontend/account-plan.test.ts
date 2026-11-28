@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   accountPlanBadgeClass,
   accountPlanLabel,
+  accountPlanTagline,
   afLimitText,
   formatBytes,
   formatDate,
@@ -37,6 +38,14 @@ test('档位主题：basic 白色中性、plus/ultra 橙色主题，数据键仅
   assert.match(accountPlanBadgeClass('premium'), /var\(--plan-wash\)/)
   assert.match(accountPlanBadgeClass('ultra'), /var\(--plan-wash\)/)
   assert.match(accountPlanBadgeClass('owner'), /bg-ink/)
+})
+
+test('套餐描述：Basic 快速开始、Plus 良好进阶、Pro 卷王必备，未知键不乱给文案', () => {
+  assert.equal(accountPlanTagline('free'), '快速开始')
+  assert.equal(accountPlanTagline('premium'), '良好进阶')
+  assert.equal(accountPlanTagline('ultra'), '卷王必备')
+  assert.equal(accountPlanTagline('owner'), '')
+  assert.equal(accountPlanTagline('pro'), '')
 })
 
 test('台阶数：Basic 1 级、Plus 2 级、Pro 3 级', () => {

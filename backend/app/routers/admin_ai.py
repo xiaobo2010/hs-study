@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import math
 import re
 import uuid
@@ -7,7 +9,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +20,7 @@ from app.ai.keys import ApiKeyError
 from app.ai.ocr import OcrError, resolve_engine_for
 from app.ai.provider_crypto import ProviderKeyError, encrypt_key, provider_key_hint
 from app.ai.providers import UpstreamError
+from app.core.admin_audit import record_audit
 from app.core.deps import require_owner
 from app.db.engine import get_db
 from app.models.ai import AiApiKey, AiModel, AiProvider, AiUsageLog
@@ -67,6 +70,7 @@ def _model_view(
         "id": row.id,
         "name": row.name,
         "displayName": row.display_name,
+        "logoUrl": row.logo_url,
         "providerId": row.provider_id,
         "providerName": provider.name if provider is not None else None,
         "upstreamName": row.upstream_name,
@@ -83,6 +87,23 @@ def _model_view(
         "updatedAt": _iso(row.updated_at),
         "usage": usage,
     }
+
+
+def _logo_audit_value(value: str | None) -> str | None:
+    if value is None:
+        return None
+    header, _, payload = value.partition(",")
+    try:
+        size = len(base64.b64decode(payload, validate=True))
+    except (binascii.Error, ValueError):
+        size = 0
+    return f"{header},<{size} bytes>"
+
+
+def _audit_model_view(row: AiModel, provider: AiProvider | None = None) -> dict:
+    view = _model_view(row, provider=provider)
+    view["logoUrl"] = _logo_audit_value(row.logo_url)
+    return view
 
 
 def _provider_view(row: AiProvider) -> dict:
@@ -269,6 +290,7 @@ async def list_models(
 @router.post("/models", status_code=201)
 async def create_model(
     body: AiModelCreate,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
@@ -278,6 +300,16 @@ async def create_model(
     row = AiModel(**body.model_dump(), updated_by=owner.id)
     db.add(row)
     try:
+        await db.flush()
+        record_audit(
+            db,
+            request,
+            owner,
+            "ai_model.create",
+            "ai_model",
+            row.id,
+            after=_audit_model_view(row, provider),
+        )
         await db.commit()
     except IntegrityError:
         await db.rollback()
@@ -309,6 +341,7 @@ def _validate_model_state(
 async def update_model(
     model_id: int,
     body: AiModelPatch,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
@@ -335,10 +368,24 @@ async def update_model(
         provider = await db.get(AiProvider, provider_id)
         if provider is None:
             raise HTTPException(status_code=422, detail="provider_not_found")
+    before_provider = (
+        await db.get(AiProvider, row.provider_id) if row.provider_id is not None else None
+    )
+    before = _audit_model_view(row, before_provider)
     for key, value in fields.items():
         setattr(row, key, value)
     row.updated_by = owner.id
     row.updated_at = datetime.now(timezone.utc)
+    record_audit(
+        db,
+        request,
+        owner,
+        "ai_model.patch",
+        "ai_model",
+        row.id,
+        before=before,
+        after=_audit_model_view(row, provider),
+    )
     await db.commit()
     await db.refresh(row)
     return {"model": _model_view(row, provider=provider)}

@@ -11,13 +11,25 @@ import { RouterLink } from 'vue-router'
 import { AlarmClock, CheckCircle2, RefreshCw, ScrollText, Sparkles } from 'lucide-vue-next'
 import type { DictationCard, DictationDueCard } from '@/api/chinese'
 import {
+  fetchDictationCatalog,
   fetchDictationDueItems,
   fetchDictationItems,
   submitDictationAttempt,
   type DictationAttemptResult,
-  type DictationDifficulty,
   type DictationKind,
 } from '@/api/chinese'
+import {
+  catalogVolumes,
+  filterCatalogEntries,
+  genreClassLabel,
+  genreOrder,
+  groupCatalogEntries,
+  lessonGroupLabel,
+  namedCatalogPieces,
+  placementLabel,
+  type DictationCatalogEntry,
+  type DictationGenreClass,
+} from '@/lib/dictationCategories'
 import { countDiffKinds, diffChars, type DiffChar } from '@/lib/diff'
 import { useMock } from '@/lib/mode'
 import OcrInput from '@/components/OcrInput.vue'
@@ -26,7 +38,6 @@ import { useCoachStore } from '@/stores/coach'
 
 type KindTab = 'dictation' | 'word_meaning' | 'translation'
 type MainTab = 'answer' | 'review' | 'due'
-type DifficultyOption = 'all' | DictationDifficulty
 
 const props = defineProps<{ mode?: MainTab }>()
 const coach = useCoachStore()
@@ -61,17 +72,6 @@ const KIND_META: Record<KindTab, { promptLabel: string; placeholder: string; emp
   },
 }
 
-const DIFFICULTY_OPTIONS: { key: DifficultyOption; label: string }[] = [
-  { key: 'all', label: '全部' },
-  { key: 1, label: '一档' },
-  { key: 2, label: '二档' },
-  { key: 3, label: '三档' },
-]
-
-function difficultyLabel(difficulty: number): string {
-  return DIFFICULTY_OPTIONS.find((o) => o.key === difficulty)?.label ?? `难度 ${difficulty}`
-}
-
 function dueLabel(dueAt: string): string {
   const due = new Date(dueAt)
   const now = new Date()
@@ -92,9 +92,15 @@ const ERROR_TYPE_LABELS: Record<string, string> = {
 
 const kindTab = ref<KindTab>('dictation')
 const allItems = ref<DictationCard[]>([])
-const sourceFilter = ref('all')
 const phenomenonFilter = ref('all')
-const difficultyFilter = ref<DifficultyOption>('all')
+const volumeFilter = ref('all')
+const genreFilter = ref<DictationGenreClass | 'all'>('all')
+const pieceFilter = ref('all')
+const catalog = ref<DictationCatalogEntry[]>([])
+const catalogLoading = ref(true)
+const catalogError = ref('')
+let catalogLoaded = false
+let catalogSequence = 0
 const loading = ref(true)
 const loadError = ref('')
 let loaded = false
@@ -125,10 +131,15 @@ const dueAttempt = ref<DictationAttemptResult | null>(null)
 const dueSubmitting = ref(false)
 const dueSubmitError = ref('')
 
-const sources = computed(() => {
-  const set = new Set(allItems.value.map((i) => i.source))
-  return ['all', ...Array.from(set)]
-})
+const volumeOptions = computed(() => catalogVolumes(catalog.value))
+const genreOptions = computed(() => genreOrder().filter((g) => catalog.value.some((e) => e.genreClass === g)))
+const pickerPieces = computed(() =>
+  filterCatalogEntries(namedCatalogPieces(catalog.value), { volume: volumeFilter.value, genre: genreFilter.value }),
+)
+const pieceGroups = computed(() => groupCatalogEntries(pickerPieces.value))
+const showPiecePicker = computed(
+  () => namedCatalogPieces(catalog.value).length > 0 && genreFilter.value !== 'composite',
+)
 
 // phenomenon 过滤仅在题卡携带 phenomenon 类目时提供（mock 演示数据）；
 // 真实模式 queue 响应不含 phenomenon 字段，后端也没有类目列表端点，故不显示。
@@ -137,9 +148,7 @@ const knownPhenomena = ref<string[]>([])
 
 const phenomena = computed(() => ['all', ...knownPhenomena.value])
 
-const items = computed(() =>
-  sourceFilter.value === 'all' ? allItems.value : allItems.value.filter((i) => i.source === sourceFilter.value),
-)
+const items = computed(() => allItems.value)
 
 const current = computed(() => items.value[idx.value])
 const reviewItems = computed(() => roundReviewItems.value)
@@ -192,8 +201,10 @@ async function load() {
     const tabConf = KIND_TABS.find((t) => t.key === kindTab.value)
     const queueKind = tabConf?.queueKind
     const phenomenon = phenomenaSupported(tabConf) && phenomenonFilter.value !== 'all' ? phenomenonFilter.value : undefined
-    const difficulty = difficultyFilter.value === 'all' ? undefined : difficultyFilter.value
-    const fetched = await fetchDictationItems({ kind: queueKind, phenomenon, difficulty })
+    const volume = volumeFilter.value === 'all' ? undefined : volumeFilter.value
+    const genre = genreFilter.value === 'all' ? undefined : genreFilter.value
+    const piece = pieceFilter.value === 'all' ? undefined : pieceFilter.value
+    const fetched = await fetchDictationItems({ kind: queueKind, phenomenon, volume, genre, piece })
     if (!attemptActive || sequence !== loadSequence) return
     allItems.value = fetched
     for (const item of fetched) {
@@ -201,7 +212,6 @@ async function load() {
         knownPhenomena.value.push(item.phenomenon)
       }
     }
-    sourceFilter.value = 'all'
   } catch (error) {
     if (!attemptActive || sequence !== loadSequence) return
     allItems.value = []
@@ -227,13 +237,38 @@ async function loadDue() {
   }
 }
 
+async function loadCatalog() {
+  const sequence = ++catalogSequence
+  catalogLoading.value = true
+  catalogError.value = ''
+  try {
+    const tabConf = KIND_TABS.find((t) => t.key === kindTab.value)
+    const entries = await fetchDictationCatalog(tabConf?.queueKind ?? 'context')
+    if (!attemptActive || sequence !== catalogSequence) return
+    catalog.value = entries
+  } catch (error) {
+    if (!attemptActive || sequence !== catalogSequence) return
+    catalog.value = []
+    catalogError.value = error instanceof Error ? error.message : '加载篇目目录失败'
+  } finally {
+    if (attemptActive && sequence === catalogSequence) {
+      catalogLoaded = true
+      catalogLoading.value = false
+    }
+  }
+}
+
 function switchKind(key: KindTab) {
   if (kindTab.value === key) return
   kindTab.value = key
   phenomenonFilter.value = 'all'
+  volumeFilter.value = 'all'
+  genreFilter.value = 'all'
+  pieceFilter.value = 'all'
   knownPhenomena.value = []
   reset()
   wrongIds.value = []
+  loadCatalog()
   load()
 }
 
@@ -243,16 +278,39 @@ function switchPhenomenon() {
   load()
 }
 
-function switchDifficulty(key: DifficultyOption) {
-  if (difficultyFilter.value === key) return
-  difficultyFilter.value = key
+function ensurePieceVisible() {
+  if (pieceFilter.value === 'all') return
+  if (!pickerPieces.value.some((entry) => entry.piece === pieceFilter.value)) pieceFilter.value = 'all'
+}
+
+function applyCategoryFilter() {
+  ensurePieceVisible()
   reset()
   wrongIds.value = []
   load()
 }
 
+function switchVolume(volume: string) {
+  if (volumeFilter.value === volume) return
+  volumeFilter.value = volume
+  applyCategoryFilter()
+}
+
+function switchGenre(genre: DictationGenreClass | 'all') {
+  if (genreFilter.value === genre) return
+  genreFilter.value = genre
+  applyCategoryFilter()
+}
+
+function selectPiece(piece: string) {
+  if (pieceFilter.value === piece) return
+  pieceFilter.value = piece
+  applyCategoryFilter()
+}
+
 watch(tab, (mode) => {
   if (mode === 'answer' && !loaded) void load()
+  if (mode === 'answer' && !catalogLoaded) void loadCatalog()
   if (!dueStarted.value && mode !== 'review') void loadDue()
 }, { immediate: true })
 
@@ -452,7 +510,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
       </RouterLink>
     </nav>
 
-    <div v-if="loading && tab === 'answer'" class="card p-8 text-center text-sm text-ink-faint" role="status">正在加载题库…</div>
+    <div v-if="loading && !loaded && tab === 'answer'" class="card p-8 text-center text-sm text-ink-faint" role="status">正在加载题库…</div>
 
     <template v-else-if="tab === 'answer'">
       <div v-if="loadError" class="card p-6 text-center">
@@ -462,7 +520,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
 
       <div v-else-if="!started" class="card p-5 md:p-6">
         <h2 class="font-display text-xl font-medium text-ink">出题设置</h2>
-        <p class="mt-2 text-sm leading-6 text-ink-soft">选好题型和篇目，按自己的节奏完成这一轮。</p>
+        <p class="mt-2 text-sm leading-6 text-ink-soft">按教材册次和古文 / 古诗词圈定范围，也可以直接挑篇目，然后开始这一轮。</p>
         <div class="mt-5 flex flex-wrap gap-2">
           <button
             v-for="k in KIND_TABS"
@@ -472,38 +530,96 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
             @click="switchKind(k.key)"
           >{{ k.label }}</button>
         </div>
-        <div class="mt-4">
-          <label class="label">难度</label>
-          <div class="flex flex-wrap gap-1.5">
-            <button
-              v-for="d in DIFFICULTY_OPTIONS"
-              :key="d.key"
-              class="chip min-h-11 border px-4 transition-colors"
-              :class="difficultyFilter === d.key ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
-              @click="switchDifficulty(d.key)"
-            >{{ d.label }}</button>
-          </div>
-          <p v-if="useMock && difficultyFilter !== 'all'" class="mt-2 text-xs text-ink-faint">
-            演示题库未标注难度，此筛选暂不生效；真实环境下将只出所选档位的题。
-          </p>
+        <div v-if="catalogLoading" class="mt-4 text-xs text-ink-faint" role="status">正在加载篇目目录…</div>
+        <div v-else-if="catalogError" class="mt-4 flex flex-wrap items-center gap-2 text-xs text-danger">
+          <span>篇目目录加载失败：{{ catalogError }}</span>
+          <button class="btn-ghost min-h-11" @click="loadCatalog"><RefreshCw class="h-4 w-4" />重试</button>
         </div>
-        <div class="mt-4 flex max-w-sm flex-col gap-4">
-          <div>
+        <template v-else>
+          <div class="mt-4">
+            <label class="label">册次</label>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                class="chip min-h-11 border px-4 transition-colors"
+                :class="volumeFilter === 'all' ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
+                :aria-pressed="volumeFilter === 'all'"
+                @click="switchVolume('all')"
+              >全部</button>
+              <button
+                v-for="volume in volumeOptions"
+                :key="volume"
+                class="chip min-h-11 border px-4 transition-colors"
+                :class="volumeFilter === volume ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
+                :aria-pressed="volumeFilter === volume"
+                @click="switchVolume(volume)"
+              >{{ volume }}</button>
+            </div>
+          </div>
+          <div v-if="genreOptions.length" class="mt-4">
+            <label class="label">古文 / 古诗词</label>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                class="chip min-h-11 border px-4 transition-colors"
+                :class="genreFilter === 'all' ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
+                :aria-pressed="genreFilter === 'all'"
+                @click="switchGenre('all')"
+              >全部</button>
+              <button
+                v-for="genre in genreOptions"
+                :key="genre"
+                class="chip min-h-11 border px-4 transition-colors"
+                :class="genreFilter === genre ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
+                :aria-pressed="genreFilter === genre"
+                @click="switchGenre(genre)"
+              >{{ genreClassLabel(genre) }}</button>
+            </div>
+          </div>
+          <div v-if="showPiecePicker" class="mt-4">
             <label class="label">篇目</label>
-            <select v-model="sourceFilter" class="input" aria-label="篇目">
-              <option v-for="s in sources" :key="s" :value="s">{{ s === 'all' ? '全部篇目' : s === '' ? '未标注来源' : s }}</option>
-            </select>
+            <div class="max-h-72 overflow-y-auto rounded-xl border border-line bg-ink/[0.02] p-2">
+              <div class="flex flex-wrap gap-1.5">
+                <button
+                  class="chip min-h-10 border px-3 text-sm transition-colors"
+                  :class="pieceFilter === 'all' ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
+                  :aria-pressed="pieceFilter === 'all'"
+                  @click="selectPiece('all')"
+                >全部篇目</button>
+              </div>
+              <TransitionGroup name="catalog" tag="div">
+                <div v-for="volumeGroup in pieceGroups" :key="volumeGroup.volume" class="mt-1.5">
+                  <p class="px-1 pb-0.5 pt-1.5 text-[11px] font-medium tracking-[0.22em] text-ink-faint">{{ volumeGroup.volume }}</p>
+                  <div
+                    v-for="lesson in volumeGroup.lessons"
+                    :key="`${volumeGroup.volume}-${lesson.unit}-${lesson.lesson}`"
+                    class="mt-1"
+                  >
+                    <p class="px-1 pb-1 text-[11px] text-ink-faint/80">{{ lessonGroupLabel(lesson) }}</p>
+                    <div class="flex flex-wrap gap-1.5">
+                      <button
+                        v-for="entry in lesson.entries"
+                        :key="entry.piece"
+                        class="chip min-h-10 border px-3 text-sm transition-colors"
+                        :class="pieceFilter === entry.piece ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
+                        :aria-pressed="pieceFilter === entry.piece"
+                        @click="selectPiece(entry.piece)"
+                      >{{ entry.piece }}<span v-if="entry.author" class="ml-1 text-[11px] opacity-70">{{ entry.author }}</span></button>
+                    </div>
+                  </div>
+                </div>
+              </TransitionGroup>
+              <p v-if="!pieceGroups.length" class="px-1 py-2 text-xs text-ink-faint">当前分类下没有具体篇目，可改选其他册次或体裁。</p>
+            </div>
           </div>
-          <div v-if="phenomenaVisible">
-            <label class="label">文言现象</label>
-            <select v-model="phenomenonFilter" class="input" aria-label="文言现象" @change="switchPhenomenon">
-              <option v-for="p in phenomena" :key="p" :value="p">{{ p === 'all' ? '全部现象' : p }}</option>
-            </select>
-          </div>
+        </template>
+        <div v-if="phenomenaVisible" class="mt-4 max-w-sm">
+          <label class="label">文言现象</label>
+          <select v-model="phenomenonFilter" class="input" aria-label="文言现象" @change="switchPhenomenon">
+            <option v-for="p in phenomena" :key="p" :value="p">{{ p === 'all' ? '全部现象' : p }}</option>
+          </select>
         </div>
-        <p class="mt-3 text-xs text-ink-faint">题库已载入 {{ allItems.length }} 题，当前篇目可练 {{ items.length }} 题。</p>
-        <button class="btn-ink mt-4" :disabled="items.length === 0" @click="start"><RefreshCw class="h-4 w-4" />开始默写</button>
-        <p v-if="items.length === 0" class="mt-2 text-xs text-ink-faint">当前筛选下暂无题目，可切换题型、难度或现象类目。</p>
+        <button class="btn-ink mt-4" :disabled="items.length === 0 || loading" @click="start"><RefreshCw class="h-4 w-4" />开始默写</button>
+        <p v-if="items.length === 0" class="mt-2 text-xs text-ink-faint">当前筛选下暂无题目，可切换册次、体裁或篇目。</p>
+        <p v-else-if="loading" class="mt-2 text-xs text-ink-faint">正在更新题目…</p>
       </div>
 
       <div v-else-if="finished" class="card p-6 text-center">
@@ -523,7 +639,8 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="text-[15px] font-medium text-ink-soft">第 {{ idx + 1 }} / {{ items.length }} 题</p>
           <div class="flex flex-wrap items-center gap-2">
-            <span v-if="current?.difficulty" class="chip border border-line text-ink-faint">{{ difficultyLabel(current.difficulty) }}</span>
+            <span v-if="current?.piece" class="chip border border-chinese/20 text-chinese/80">{{ placementLabel(current ?? {}) }}</span>
+            <span v-if="current?.genreClass" class="chip border border-line text-ink-faint">{{ genreClassLabel(current.genreClass) }}</span>
             <span class="chip bg-chinese/[0.06] text-chinese">{{ current?.source || '未标注来源' }}</span>
           </div>
         </div>
@@ -602,7 +719,8 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
             <div class="flex flex-wrap items-center gap-2">
               <span class="chip bg-chinese/[0.06] text-chinese">{{ item.source || '未标注来源' }}</span>
               <span v-if="item.phenomenon" class="chip border border-chinese/20 text-chinese/80">{{ item.phenomenon }}</span>
-              <span v-if="item.difficulty" class="chip border border-line text-ink-faint">{{ difficultyLabel(item.difficulty) }}</span>
+              <span v-if="item.piece" class="chip border border-line text-ink-faint">{{ placementLabel(item) }}</span>
+              <span v-if="item.genreClass" class="chip border border-line text-ink-faint">{{ genreClassLabel(item.genreClass) }}</span>
             </div>
             <span class="chip bg-danger/10 text-danger">本轮有误</span>
           </div>
@@ -646,7 +764,8 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
             <div v-for="item in dueItems" :key="item.taskId" class="card p-4">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="chip bg-chinese/[0.06] text-chinese">{{ item.source || '未标注来源' }}</span>
-                <span v-if="item.difficulty" class="chip border border-line text-ink-faint">{{ difficultyLabel(item.difficulty) }}</span>
+                <span v-if="item.piece" class="chip border border-line text-ink-faint">{{ placementLabel(item) }}</span>
+                <span v-if="item.genreClass" class="chip border border-line text-ink-faint">{{ genreClassLabel(item.genreClass) }}</span>
                 <span class="chip bg-warn/[0.07] text-warn">{{ dueLabel(item.dueAt) }}</span>
               </div>
               <p class="mt-2.5 text-[15px] leading-7 text-ink-soft">{{ item.hint || '（该题未提供题面提示）' }}</p>
@@ -669,7 +788,8 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="text-[15px] font-medium text-ink-soft">到期复习 · 第 {{ dueTotal - dueItems.length + 1 }} / {{ dueTotal }} 题</p>
           <div class="flex flex-wrap items-center gap-2">
-            <span v-if="dueCurrent?.difficulty" class="chip border border-line text-ink-faint">{{ difficultyLabel(dueCurrent.difficulty) }}</span>
+            <span v-if="dueCurrent?.piece" class="chip border border-chinese/20 text-chinese/80">{{ placementLabel(dueCurrent ?? {}) }}</span>
+            <span v-if="dueCurrent?.genreClass" class="chip border border-line text-ink-faint">{{ genreClassLabel(dueCurrent.genreClass) }}</span>
             <span class="chip bg-chinese/[0.06] text-chinese">{{ dueCurrent?.source || '未标注来源' }}</span>
           </div>
         </div>
@@ -731,3 +851,28 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
     </template>
   </div>
 </template>
+
+<style scoped>
+.catalog-enter-active,
+.catalog-leave-active {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.catalog-enter-from,
+.catalog-leave-to {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.catalog-move {
+  transition: transform 0.2s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .catalog-enter-active,
+  .catalog-leave-active,
+  .catalog-move {
+    transition: none;
+  }
+}
+</style>

@@ -37,6 +37,16 @@ export function accountPlanLabel(plan: string): string {
   return accountPlanLabels[String(plan)] ?? 'Basic'
 }
 
+export const accountPlanTaglines: Record<string, string> = {
+  free: '快速开始',
+  premium: '良好进阶',
+  ultra: '卷王必备',
+}
+
+export function accountPlanTagline(plan: string): string {
+  return accountPlanTaglines[String(plan)] ?? ''
+}
+
 export function accountPlanBadgeClass(plan: string): string {
   switch (planToneOf(String(plan))) {
     case 'owner':

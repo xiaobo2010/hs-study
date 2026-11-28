@@ -1,16 +1,43 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { ArrowUpRight, Download, MapPin, PenLine, Presentation } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { ArrowUpRight, Download, MapPin, PenLine, Presentation, RotateCcw, SkipForward } from 'lucide-vue-next'
 import InkCanvas from '@/components/ink/InkCanvas.vue'
+import { prefersReducedMotion } from './writingReveal'
+import { useWritingReveal } from './useWritingReveal'
 
 export interface BlackboardStep { heading: string; body: string }
 export interface BlackboardPointer { page: number; quote: string }
 export interface TeachingBoard { title: string; steps: BlackboardStep[]; pointers: BlackboardPointer[] }
 
-defineProps<{ board: TeachingBoard }>()
+const props = defineProps<{ board: TeachingBoard }>()
 const emit = defineEmits<{ locate: [pointer: BlackboardPointer] }>()
 const ink = ref<InstanceType<typeof InkCanvas> | null>(null)
 const exportMessage = ref('')
+const reduced = ref(prefersReducedMotion())
+
+const pieces = computed(() => [
+  props.board.title,
+  ...props.board.steps.flatMap((step) => [step.heading, step.body]),
+])
+const reveal = useWritingReveal(() => pieces.value, { reduced: () => reduced.value })
+
+function headingIndex(step: number) {
+  return 1 + step * 2
+}
+
+function bodyIndex(step: number) {
+  return 2 + step * 2
+}
+
+const media = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-reduced-motion: reduce)')
+  : null
+function onMotionChange(event: MediaQueryListEvent) {
+  reduced.value = event.matches
+  if (event.matches) reveal.skip()
+}
+media?.addEventListener('change', onMotionChange)
+onBeforeUnmount(() => media?.removeEventListener('change', onMotionChange))
 
 async function exportNotes() {
   try {
@@ -30,17 +57,35 @@ async function exportNotes() {
 
 <template>
   <section class="overflow-hidden rounded-2xl border border-ink bg-ink text-paper shadow-card" aria-labelledby="blackboard-title" data-od-id="teaching-blackboard">
-    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-paper/20 px-4 py-3 sm:px-6">
+    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-paper/20 px-4 py-3 sm:px-5">
       <div class="flex items-center gap-2"><Presentation class="size-5 text-paper/80" aria-hidden="true" /><h2 id="blackboard-title" class="font-display text-xl font-medium leading-[1.4]">课堂黑板</h2></div>
-      <span class="text-xs tracking-[0.02em] text-paper/70">跟着指示回到课件原文</span>
+      <div class="flex items-center gap-2">
+        <span class="hidden text-xs tracking-[0.02em] text-paper/70 sm:inline">跟着指示回到课件原文</span>
+        <button v-if="!reduced && reveal.playing.value" type="button" class="chip border border-paper/25 text-paper/85 transition-colors hover:bg-paper/10" @click="reveal.skip()"><SkipForward class="size-3.5" aria-hidden="true" />跳过</button>
+        <button v-else-if="!reduced" type="button" class="chip border border-paper/25 text-paper/85 transition-colors hover:bg-paper/10" @click="reveal.replay()"><RotateCcw class="size-3.5" aria-hidden="true" />重播</button>
+      </div>
     </header>
-    <div class="grid gap-6 px-4 py-5 sm:px-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
+    <div class="grid gap-6 px-4 py-5 sm:px-5 lg:grid-cols-[minmax(0,1fr)_15rem]">
       <div>
-        <h3 class="font-display text-2xl font-medium leading-[1.4] text-paper">{{ board.title }}</h3>
+        <div class="relative">
+          <h3 class="font-display text-2xl font-medium leading-[1.4] text-paper" :style="reveal.clipStyle(0)">{{ board.title }}</h3>
+          <span v-if="reveal.cursor.value === 0" class="pointer-events-none absolute top-0.5 animate-pulse text-paper/70" :style="{ left: `${reveal.lineProgress(0) * 100}%` }" aria-hidden="true">▍</span>
+        </div>
+        <span class="mt-2 block h-px bg-paper/40" :style="{ width: `${Math.round(reveal.lineProgress(0) * 64)}px`, maxWidth: '4rem' }" aria-hidden="true" />
         <ol class="mt-5 space-y-5">
           <li v-for="(step, index) in board.steps" :key="`${index}-${step.heading}`" class="grid grid-cols-[2rem_minmax(0,1fr)] gap-3">
-            <span class="grid size-8 place-items-center rounded-full border border-paper/30 font-display text-lg">{{ index + 1 }}</span>
-            <div><h4 class="font-display text-lg font-medium leading-[1.5] text-paper">{{ step.heading }}</h4><p class="mt-1 whitespace-pre-wrap text-sm leading-7 text-paper/80">{{ step.body }}</p></div>
+            <span class="grid size-8 place-items-center rounded-full border border-paper/30 font-display text-lg" :style="{ opacity: reveal.visible(headingIndex(index)) ? 1 : 0, transition: 'opacity 300ms' }">{{ index + 1 }}</span>
+            <div>
+              <div class="relative">
+                <h4 class="font-display text-lg font-medium leading-[1.5] text-paper" :style="reveal.clipStyle(headingIndex(index))">{{ step.heading }}</h4>
+                <span v-if="reveal.cursor.value === headingIndex(index)" class="pointer-events-none absolute top-0.5 animate-pulse text-paper/70" :style="{ left: `${reveal.lineProgress(headingIndex(index)) * 100}%` }" aria-hidden="true">▍</span>
+              </div>
+              <span class="mt-1 block h-px bg-paper/30" :style="{ width: `${Math.round(reveal.lineProgress(headingIndex(index)) * 40)}px`, maxWidth: '2.5rem' }" aria-hidden="true" />
+              <div class="relative mt-1.5">
+                <p class="whitespace-pre-wrap text-sm leading-7 text-paper/80" :style="reveal.clipStyle(bodyIndex(index))">{{ step.body }}</p>
+                <span v-if="reveal.cursor.value === bodyIndex(index)" class="pointer-events-none absolute top-0.5 animate-pulse text-paper/70" :style="{ left: `${reveal.lineProgress(bodyIndex(index)) * 100}%` }" aria-hidden="true">▍</span>
+              </div>
+            </div>
           </li>
         </ol>
       </div>
@@ -54,7 +99,7 @@ async function exportNotes() {
         </div>
       </aside>
     </div>
-    <details class="border-t border-paper/20 bg-paper p-3 text-ink sm:p-4" open>
+    <details class="border-t border-paper/20 bg-paper p-3 text-ink sm:p-4">
       <summary class="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium"><PenLine class="size-4 text-brand" aria-hidden="true" />手写黑板 <span class="font-normal text-ink-faint">与数学解答共用笔记组件</span></summary>
       <div class="mt-3 flex flex-wrap items-center justify-between gap-2"><p class="text-xs leading-6 text-ink-soft">可用压感笔、图形和二维 / 极坐标系继续推导。</p><button type="button" class="btn-ghost min-h-10" @click="exportNotes"><Download class="size-4" aria-hidden="true" />下载手写 PNG</button></div>
       <InkCanvas ref="ink" class="mt-2" :document-width="1100" :document-height="650" label="课件课堂手写黑板" />

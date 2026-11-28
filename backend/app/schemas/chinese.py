@@ -14,6 +14,9 @@ class CompositionTopicOut(APIModel):
     ai_generated: bool = False
 
 
+DictationGenreClass = Literal["prose", "poetry", "composite"]
+
+
 class DictationItemOut(APIModel):
     id: str
     source: str
@@ -21,6 +24,22 @@ class DictationItemOut(APIModel):
     answer: str
     common_errors: list[str]
     difficulty: int = 1
+    piece: str = ""
+    volume: str = "综合"
+    module: str = "综合"
+    unit: str = ""
+    lesson: str = ""
+    genre_class: DictationGenreClass = "composite"
+
+
+class DictationCatalogEntryOut(APIModel):
+    piece: str = ""
+    author: str = ""
+    volume: str = "综合"
+    module: str = "综合"
+    unit: str = ""
+    lesson: str = ""
+    genre_class: DictationGenreClass = "composite"
 
 
 class DictationDueItemOut(DictationItemOut):

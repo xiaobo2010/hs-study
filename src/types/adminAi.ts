@@ -11,6 +11,7 @@ export interface AdminAiModel {
   id: number
   name: string
   displayName: string | null
+  logoUrl?: string | null
   providerId?: number | null
   providerName?: string | null
   upstreamName?: string | null

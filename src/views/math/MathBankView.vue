@@ -38,18 +38,12 @@ const availablePapers = computed(() => {
 
 const availableYears = computed(() => [...new Set(papers.value.map((paper) => paper.year))].sort((a, b) => b - a))
 
-const totalQuestions = computed(() =>
-  papers.value.reduce(
-    (sum, paper) => sum + Object.values(paper.counts).reduce((count, value) => count + value, 0),
-    0,
-  ),
-)
 const bankEmpty = computed(() => papers.value.length === 0)
 const summaryDescription = computed(() => {
   if (bankEmpty.value) return '题库尚未导入，导入后可挑题'
   const years = availableYears.value
   const span = years.length > 1 ? `${years[years.length - 1]}–${years[0]}` : String(years[0] ?? '')
-  return `${span} 共 ${papers.value.length} 套、${totalQuestions.value} 题 · 答案解析提交后可见，未审核有标注`
+  return `${span} · 答案解析提交后可见，未审核有标注`
 })
 
 const hasFilters = computed(

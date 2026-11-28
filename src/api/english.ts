@@ -1,7 +1,9 @@
 import { ApiError, delay, requestJson, requestJsonCached } from './client'
 import { invalidateTodayBundle } from './today'
+import { fetchProfile, fetchStats } from './profile'
 import { useMock } from '@/lib/mode'
-import { continuationTask, letterTask, practiceSet, words } from '@/mock/english'
+import { continuationTask, letterTask, mockWordBooks, practiceSet, words } from '@/mock/english'
+import { parseWordPlan, type WordPlanPrefs } from '@/lib/wordStudy'
 import type { JobAcceptedWire } from '@/lib/job'
 import { pollJob } from '@/lib/job'
 import type { EssayReviewData, PracticeSet, WordItem } from '@/mock/types'
@@ -68,12 +70,32 @@ export async function submitWordAttempt(input: WordAttemptInput): Promise<WordAt
   return result
 }
 
-export async function fetchWordSession(): Promise<WordItem[]> {
+const WORDS_BOOKS_PATH = '/api/v1/english/words/books'
+const WORDS_BOOK_PATH = '/api/v1/english/words/book'
+const WORD_PLAN_STORAGE_KEY = 'hs-word-plan'
+
+export interface WordBookOption {
+  id: string
+  name: string
+  wordCount: number
+  current: boolean
+}
+
+export interface WordBookProgress {
+  mastered: number
+  target: number
+}
+
+export async function fetchWordSession(options: { limit?: number } = {}): Promise<WordItem[]> {
+  const limit =
+    options.limit !== undefined && Number.isFinite(options.limit)
+      ? Math.min(Math.max(Math.round(options.limit), 1), 100)
+      : null
   if (useMock) {
     await delay()
-    return words
+    return limit === null ? words : words.slice(0, limit)
   }
-  const items = await requestJson<WordWire[]>(WORDS_QUEUE_PATH)
+  const items = await requestJson<WordWire[]>(limit === null ? WORDS_QUEUE_PATH : `${WORDS_QUEUE_PATH}?limit=${limit}`)
   return items.map((w) => ({
     id: w.id,
     word: w.word,
@@ -85,6 +107,56 @@ export async function fetchWordSession(): Promise<WordItem[]> {
     collocation: w.collocation ?? '',
     isNew: w.isNew,
   }))
+}
+
+export async function fetchWordBooks(): Promise<WordBookOption[]> {
+  if (useMock) {
+    await delay()
+    const plan = readMockWordPlan()
+    return mockWordBooks.map((book) => ({ ...book, current: book.id === plan.bookId }))
+  }
+  return requestJson<WordBookOption[]>(WORDS_BOOKS_PATH)
+}
+
+export async function fetchWordBookProgress(): Promise<WordBookProgress> {
+  const stats = await fetchStats()
+  return { mastered: stats.wordsMastered, target: stats.wordsTarget }
+}
+
+function readMockWordPlan(): WordPlanPrefs {
+  try {
+    const raw = localStorage.getItem(WORD_PLAN_STORAGE_KEY)
+    if (raw) return parseWordPlan({ english: JSON.parse(raw) })
+  } catch {
+  }
+  return parseWordPlan(null)
+}
+
+export async function fetchWordPlan(): Promise<WordPlanPrefs> {
+  if (useMock) {
+    await delay()
+    return readMockWordPlan()
+  }
+  const profile = await fetchProfile()
+  return parseWordPlan(profile.subjectScopes)
+}
+
+export async function updateWordPlan(input: { bookId: string; dailyNewWords: number }): Promise<WordPlanPrefs> {
+  const next = parseWordPlan({ english: { wordBook: input.bookId, dailyNewWords: input.dailyNewWords } })
+  if (useMock) {
+    await delay(240)
+    localStorage.setItem(
+      WORD_PLAN_STORAGE_KEY,
+      JSON.stringify({ wordBook: next.bookId, dailyNewWords: next.dailyNewWords }),
+    )
+    return next
+  }
+  const saved = await requestJson<{ bookId: string; dailyNewWords: number | null }>(WORDS_BOOK_PATH, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ bookId: input.bookId, dailyNewWords: input.dailyNewWords }),
+  })
+  return parseWordPlan({ english: { wordBook: saved.bookId, dailyNewWords: saved.dailyNewWords } })
 }
 
 export async function fetchPracticeSet(): Promise<PracticeSet> {

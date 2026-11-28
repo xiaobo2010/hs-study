@@ -237,7 +237,7 @@ export interface WenshuHandoff {
   title?: string
   text: string
   topicText?: string
-  target: 'essay' | 'rewrite' | 'parse' | 'practice'
+  target: 'essay' | 'recap' | 'practice' | 'rewrite' | 'parse'
 }
 
 export interface WenshuThemeHit {

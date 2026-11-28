@@ -4,6 +4,12 @@ import { useMock } from '@/lib/mode'
 import { pollJob, type JobAcceptedWire } from '@/lib/job'
 import { countDiffKinds, diffChars, type DiffChar } from '@/lib/diff'
 import {
+  demoCategoryOfSource,
+  demoDictationCatalog,
+  type DictationCatalogEntry,
+  type DictationGenreClass,
+} from '@/lib/dictationCategories'
+import {
   addMockMaterial,
   compositionTopics,
   dictationItems,
@@ -45,6 +51,22 @@ interface DictationItemWire {
   answer: string
   commonErrors: string[]
   difficulty: number
+  piece: string
+  volume: string
+  module: string
+  unit: string
+  lesson: string
+  genreClass: DictationGenreClass
+}
+
+interface DictationCatalogEntryWire {
+  piece: string
+  author: string
+  volume: string
+  module: string
+  unit: string
+  lesson: string
+  genreClass: DictationGenreClass
 }
 
 interface DictationDueItemWire extends DictationItemWire {
@@ -194,18 +216,26 @@ export interface MaterialVerifyResult {
 // 四种题型对应 backend DICTATION_KINDS；学生端情境默写显式请求 kind=context，dictation 仅保留旧数据兼容
 export type DictationKind = 'dictation' | 'context' | 'word_meaning' | 'translation'
 
-// 难度档位对应 backend dictation/queue 的 difficulty（int 1..3）
-export type DictationDifficulty = 1 | 2 | 3
-
 export interface DictationQueueQuery {
   kind?: DictationKind
   phenomenon?: string
-  difficulty?: DictationDifficulty
+  volume?: string
+  genre?: DictationGenreClass
+  piece?: string
 }
 
 // 题卡 = DictationItem + 可选 phenomenon（mock 演示数据携带；真实模式 queue 响应无该字段）
 // difficulty 真实模式必回（backend DictationItemOut）；mock 演示数据未标注难度
-export type DictationCard = DictationItem & { phenomenon?: string; difficulty?: number }
+export type DictationCard = DictationItem & {
+  phenomenon?: string
+  difficulty?: number
+  piece?: string
+  volume?: string
+  module?: string
+  unit?: string
+  lesson?: string
+  genreClass?: DictationGenreClass
+}
 
 // 到期复习卡：本人 pending 到期 ReviewTask 去重后的题卡 + 任务信息（DictationDueItemOut）
 export type DictationDueCard = DictationCard & { taskId: number; dueAt: string }
@@ -228,6 +258,7 @@ export interface DictationAttemptResult {
 
 const COMPOSITION_TOPICS_PATH = '/api/v1/chinese/composition/topics'
 const DICTATION_QUEUE_PATH = '/api/v1/chinese/dictation/queue'
+const DICTATION_CATALOG_PATH = '/api/v1/chinese/dictation/catalog'
 const DICTATION_DUE_PATH = '/api/v1/chinese/dictation/due'
 const DICTATION_ATTEMPT_PATH = '/api/v1/chinese/dictation/attempt'
 const OUTLINE_PATH = '/api/v1/chinese/composition/outline'
@@ -450,6 +481,26 @@ export async function verifyWritingMaterial(id: number): Promise<MaterialVerifyR
   return { verification: result.verification, note: result.note }
 }
 
+export async function fetchDictationCatalog(kind: DictationKind = 'context'): Promise<DictationCatalogEntry[]> {
+  if (useMock) {
+    await delay()
+    return demoDictationCatalog(kind)
+  }
+  const entries = await requestJsonCached<DictationCatalogEntryWire[]>(`${DICTATION_CATALOG_PATH}?kind=${kind}`, {
+    ttlMs: 10 * 60_000,
+    fallbackToCache: true,
+  })
+  return entries.map((entry) => ({
+    piece: entry.piece,
+    author: entry.author,
+    volume: entry.volume,
+    module: entry.module,
+    unit: entry.unit,
+    lesson: entry.lesson,
+    genreClass: entry.genreClass,
+  }))
+}
+
 export async function fetchDictationItems(query: DictationQueueQuery = {}): Promise<DictationCard[]> {
   if (useMock) {
     await delay()
@@ -458,12 +509,35 @@ export async function fetchDictationItems(query: DictationQueueQuery = {}): Prom
     else if (query.kind === 'translation') items = translationItems
     else items = dictationItems
     if (query.phenomenon) items = items.filter((item) => item.phenomenon === query.phenomenon)
-    return [...items]
+    if (query.volume || query.genre || query.piece) {
+      items = items.filter((item) => {
+        const category = demoCategoryOfSource(item.source ?? '')
+        if (!category) return false
+        if (query.volume && category.volume !== query.volume) return false
+        if (query.genre && category.genreClass !== query.genre) return false
+        if (query.piece && category.piece !== query.piece) return false
+        return true
+      })
+    }
+    return [...items].map((item) => {
+      const category = demoCategoryOfSource(item.source ?? '')
+      return {
+        ...item,
+        piece: category?.piece ?? '',
+        volume: category?.volume ?? '综合',
+        module: category?.module ?? '综合',
+        unit: category?.unit ?? '',
+        lesson: category?.lesson ?? '',
+        genreClass: category?.genreClass ?? 'composite',
+      }
+    })
   }
   const params = new URLSearchParams()
   if (query.kind) params.set('kind', query.kind)
   if (query.phenomenon) params.set('phenomenon', query.phenomenon)
-  if (query.difficulty) params.set('difficulty', String(query.difficulty))
+  if (query.volume) params.set('volume', query.volume)
+  if (query.genre) params.set('genre', query.genre)
+  if (query.piece) params.set('piece', query.piece)
   params.set('limit', '100')
   const items: DictationItemWire[] = []
   let lastId: string | undefined
@@ -483,6 +557,12 @@ export async function fetchDictationItems(query: DictationQueueQuery = {}): Prom
     answer: item.answer,
     commonErrors: item.commonErrors,
     difficulty: item.difficulty,
+    piece: item.piece,
+    volume: item.volume,
+    module: item.module,
+    unit: item.unit,
+    lesson: item.lesson,
+    genreClass: item.genreClass,
   }))
 }
 
@@ -504,6 +584,12 @@ export async function fetchDictationDueItems(query: { cursor?: string; limit?: n
     answer: item.answer,
     commonErrors: item.commonErrors,
     difficulty: item.difficulty,
+    piece: item.piece,
+    volume: item.volume,
+    module: item.module,
+    unit: item.unit,
+    lesson: item.lesson,
+    genreClass: item.genreClass,
     taskId: item.taskId,
     dueAt: item.dueAt,
   }))

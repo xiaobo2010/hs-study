@@ -403,11 +403,11 @@ function save(): void {
             <button
               ref="closeBtnRef"
               type="button"
-              class="grid h-11 w-11 place-items-center rounded-lg text-ink-soft transition-colors hover:bg-ink/[0.04] hover:text-ink"
-              aria-label="关闭 AI 评审"
+              class="btn-ghost h-8 px-2"
+              aria-label="退出 AI 评审"
               @click="close"
             >
-              <X class="h-5 w-5" />
+              <X class="h-4 w-4" aria-hidden="true" />退出
             </button>
           </header>
 

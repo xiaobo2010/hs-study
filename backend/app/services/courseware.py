@@ -13,14 +13,20 @@ from pathlib import Path
 
 from app.services.courseware_html import (
     SanitizeError,
+    font_families_from_html,
+    html_headings,
     html_to_text,
     page_html_from_image,
+    sanitize_font_family,
     sanitize_html,
 )
 
 MAX_COURSEWARE_PAGES = 80
 MAX_CONVERTED_BYTES = 48 * 1024 * 1024
 MAX_RENDERED_PAGE_BYTES = 4 * 1024 * 1024
+MAX_FONT_FAMILIES = 12
+MAX_FONT_NAME_CHARS = 80
+MAX_FONT_XML_BYTES = 2 * 1024 * 1024
 CONVERSION_TIMEOUT_S = 90.0
 COMMAND_TIMEOUT_S = 60.0
 
@@ -82,6 +88,8 @@ def _html_courseware(content: bytes, title: str) -> dict:
         "title": _page_title(text, title),
         "text": text,
         "html": sanitized,
+        "headings": html_headings(sanitized),
+        "fontFamilies": font_families_from_html(decoded),
     }
     converted_bytes = len(json.dumps([page], ensure_ascii=False).encode("utf-8"))
     if converted_bytes > MAX_CONVERTED_BYTES:
@@ -188,6 +196,59 @@ def validate_pptx(content: bytes) -> None:
                 _validate_relationships(raw)
     finally:
         archive.close()
+
+
+def _safe_font_name(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    safe = sanitize_font_family(value)
+    if not safe:
+        return None
+    name = safe
+    if len(name) >= 2 and name[0] == name[-1] and name[0] in {"'", '"'}:
+        name = name[1:-1]
+    name = " ".join(name.split())[:MAX_FONT_NAME_CHARS]
+    return name or None
+
+
+def pptx_font_families(content: bytes) -> list[str]:
+    families: list[str] = []
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(content))
+    except zipfile.BadZipFile:
+        return families
+    try:
+        for entry in archive.infolist():
+            lower = entry.filename.replace("\\", "/").lower()
+            if not (
+                lower.startswith("ppt/theme/")
+                or (lower.startswith("ppt/slides/") and lower.endswith(".xml"))
+            ):
+                continue
+            if entry.file_size <= 0 or entry.file_size > MAX_FONT_XML_BYTES:
+                continue
+            raw = archive.read(entry)
+            lowered = raw.lower()
+            if b"<!doctype" in lowered or b"<!entity" in lowered:
+                continue
+            try:
+                root = ET.fromstring(raw)
+            except ET.ParseError:
+                continue
+            for element in root.iter():
+                for name, value in element.attrib.items():
+                    if _local_name(name).lower() != "typeface":
+                        continue
+                    family = _safe_font_name(value)
+                    if family and family not in families:
+                        families.append(family)
+                        if len(families) >= MAX_FONT_FAMILIES:
+                            return families
+    except (OSError, KeyError, zipfile.BadZipFile, RuntimeError):
+        return families
+    finally:
+        archive.close()
+    return families
 
 
 def _profile_dir(root: Path) -> Path:
@@ -432,7 +493,12 @@ def _required_tool(name: str) -> str:
     return found
 
 
-def _convert_ppt(content: bytes, suffix: str, original_name: str) -> dict:
+def _convert_ppt(
+    content: bytes,
+    suffix: str,
+    original_name: str,
+    font_families: list[str] | None = None,
+) -> dict:
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     if not soffice:
         raise CoursewareError(
@@ -555,6 +621,8 @@ def _convert_ppt(content: bytes, suffix: str, original_name: str) -> dict:
                 "title": title,
                 "text": text,
                 "html": page_html_from_image(number, title, image),
+                "headings": [],
+                "fontFamilies": list(font_families or []),
             }
             converted_bytes += len(json.dumps(page, ensure_ascii=False).encode("utf-8"))
             if converted_bytes > MAX_CONVERTED_BYTES:
@@ -583,9 +651,11 @@ def convert_courseware(filename: str | None, content: bytes, title: str) -> dict
     if suffix in _PPT_SUFFIXES:
         if suffix == ".pptx":
             validate_pptx(content)
+            fonts = pptx_font_families(content)
         else:
             validate_legacy_ppt(content)
-        return _convert_ppt(content, suffix, name[:255])
+            fonts = []
+        return _convert_ppt(content, suffix, name[:255], fonts)
     raise CoursewareError(
         "courseware_unsupported_type", "only html, ppt and pptx are supported", 400
     )

@@ -6,6 +6,7 @@ import html as html_lib
 import re
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
+from typing import Any
 
 ET.register_namespace("", "http://www.w3.org/2000/svg")
 ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
@@ -143,6 +144,12 @@ _CLASS_RE = re.compile(r"^[A-Za-z0-9 _-]{0,120}$")
 _DATA_IMAGE_RE = re.compile(
     r"^data:image/(?:png|jpe?g|gif|webp);base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE
 )
+_FONT_FAMILY_DECL_RE = re.compile(r"^\s*font-family\s*:\s*(.+?)\s*$", re.IGNORECASE)
+_FONT_NAME_RE = re.compile(r"^[A-Za-z0-9\u3400-\u9fff\uf900-\ufaff][A-Za-z0-9\u3400-\u9fff\uf900-\ufaff ._-]{0,79}$")
+_FONT_FORBIDDEN_RE = re.compile(
+    r"url\s*\(|@|expression|javascript|vbscript|\\|[<>{};:!]|/\*", re.IGNORECASE
+)
+_MAX_FONT_FAMILIES = 12
 _SVG_TAGS = frozenset(
     {
         "a",
@@ -179,6 +186,106 @@ class SanitizeError(Exception):
     pass
 
 
+def sanitize_font_family(value: str) -> str | None:
+    if not isinstance(value, str):
+        return None
+    family = value.strip()
+    if not family or len(family) > 200 or _FONT_FORBIDDEN_RE.search(family):
+        return None
+    names: list[str] = []
+    for raw in family.split(","):
+        name = raw.strip()
+        if len(name) >= 2 and name[0] == name[-1] and name[0] in {"'", '"'}:
+            name = name[1:-1].strip()
+        if not name or not _FONT_NAME_RE.fullmatch(name):
+            return None
+        names.append(f'"{name}"' if " " in name else name)
+    if not names or len(names) > _MAX_FONT_FAMILIES:
+        return None
+    return ", ".join(names)
+
+
+_COLOR_VALUE_RE = re.compile(
+    r"^(?:#[0-9a-fA-F]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}"
+    r"(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)|[a-zA-Z]{1,20})$"
+)
+_FONT_SIZE_RE = re.compile(
+    r"^(?:\d{1,3}(?:\.\d+)?(?:px|pt|em|rem|%)|xx-small|x-small|small|medium|large|x-large|xx-large|smaller|larger)$"
+)
+_LINE_HEIGHT_RE = re.compile(r"^(?:normal|\d{1,2}(?:\.\d+)?(?:px|pt|em|rem|%)?)$")
+_TEXT_ALIGN_RE = re.compile(r"^(?:left|right|center|justify|start|end)$")
+_SAFE_STYLE_MARKERS_RE = re.compile(
+    r"url\s*\(|expression|javascript|vbscript|@import|@font-face|behavior\s*:|-moz-binding|/\*|\\|[<>{}]",
+    re.IGNORECASE,
+)
+
+
+def _safe_style_value(prop: str, value: str) -> str | None:
+    candidate = " ".join(value.split()).strip()
+    if not candidate or len(candidate) > 120:
+        return None
+    if _SAFE_STYLE_MARKERS_RE.search(candidate) or "!" in candidate:
+        return None
+    if prop == "font-family":
+        return sanitize_font_family(candidate)
+    if prop == "font-size":
+        return candidate if _FONT_SIZE_RE.fullmatch(candidate) else None
+    if prop == "font-weight":
+        return candidate if re.fullmatch(r"(?:normal|bold|bolder|lighter|[1-9]00)", candidate) else None
+    if prop == "font-style":
+        return candidate if re.fullmatch(r"(?:normal|italic|oblique)", candidate) else None
+    if prop in {"color", "background-color"}:
+        return candidate if _COLOR_VALUE_RE.fullmatch(candidate) else None
+    if prop == "text-align":
+        return candidate if _TEXT_ALIGN_RE.fullmatch(candidate) else None
+    if prop == "line-height":
+        return candidate if _LINE_HEIGHT_RE.fullmatch(candidate) else None
+    return None
+
+
+def sanitize_font_style(value: str) -> str | None:
+    if not isinstance(value, str) or len(value) > 600:
+        return None
+    allowed = {
+        "font-family",
+        "font-size",
+        "font-weight",
+        "font-style",
+        "color",
+        "background-color",
+        "text-align",
+        "line-height",
+    }
+    kept: list[str] = []
+    for raw in value.split(";"):
+        if ":" not in raw:
+            continue
+        prop, _, raw_value = raw.partition(":")
+        prop = prop.strip().lower()
+        if prop not in allowed:
+            continue
+        safe = _safe_style_value(prop, raw_value)
+        if safe is not None:
+            kept.append(f"{prop}: {safe}")
+        if len(kept) >= 8:
+            break
+    return "; ".join(kept) or None
+
+
+def _font_names(value: str) -> list[str]:
+    safe = sanitize_font_family(value)
+    if not safe:
+        return []
+    names: list[str] = []
+    for raw in safe.split(","):
+        name = raw.strip()
+        if len(name) >= 2 and name[0] == name[-1] and name[0] in {"'", '"'}:
+            name = name[1:-1]
+        if name:
+            names.append(name)
+    return names
+
+
 def _safe_attrs(tag: str, attrs: list[tuple[str, str | None]]) -> list[tuple[str, str]]:
     result: list[tuple[str, str]] = []
     for raw_name, raw_value in attrs:
@@ -188,6 +295,10 @@ def _safe_attrs(tag: str, attrs: list[tuple[str, str | None]]) -> list[tuple[str
             if name == "class" and not _CLASS_RE.fullmatch(value):
                 continue
             result.append((name, value[:200]))
+        elif name == "style":
+            style = sanitize_font_style(value)
+            if style is not None:
+                result.append((name, style))
         elif name in {"colspan", "rowspan"} and tag in {"td", "th"}:
             if value.isdigit() and 1 <= int(value) <= 20:
                 result.append((name, value))
@@ -363,6 +474,95 @@ def html_to_text(value: str) -> str:
     text = "".join(parser.parts)
     lines = [line.strip() for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     return "\n".join(line for line in lines if line)
+
+
+class _FontCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.families: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, value in attrs:
+            if name.lower() != "style" or not value:
+                continue
+            for declaration in value.split(";"):
+                match = _FONT_FAMILY_DECL_RE.fullmatch(declaration)
+                if match is None:
+                    continue
+                for family in _font_names(match.group(1)):
+                    if family not in self.families and len(self.families) < _MAX_FONT_FAMILIES:
+                        self.families.append(family)
+
+    handle_startendtag = handle_starttag
+
+
+def font_families_from_html(value: str) -> list[str]:
+    if not isinstance(value, str) or not value:
+        return []
+    parser = _FontCollector()
+    try:
+        parser.feed(value)
+        parser.close()
+    except Exception:
+        return parser.families
+    return parser.families
+
+
+class _HeadingCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.headings: list[dict[str, Any]] = []
+        self._level = 0
+        self._parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lowered = tag.lower()
+        if self._level:
+            return
+        if len(lowered) == 2 and lowered[0] == "h" and lowered[1].isdigit() and 1 <= int(lowered[1]) <= 6:
+            self._level = int(lowered[1])
+            self._parts = []
+
+    def handle_endtag(self, tag: str) -> None:
+        lowered = tag.lower()
+        if self._level and lowered == f"h{self._level}":
+            text = " ".join("".join(self._parts).split())[:120]
+            if text and len(self.headings) < 20:
+                self.headings.append({"level": self._level, "text": text})
+            self._level = 0
+            self._parts = []
+
+    def handle_data(self, data: str) -> None:
+        if self._level:
+            self._parts.append(data)
+
+
+def html_headings(value: str) -> list[dict[str, Any]]:
+    if not isinstance(value, str) or not value:
+        return []
+    parser = _HeadingCollector()
+    try:
+        parser.feed(value)
+        parser.close()
+    except Exception:
+        return parser.headings
+    return parser.headings
+
+
+def text_to_reading_html(title: str, text: str) -> str:
+    parts = ['<div class="courseware-reading">']
+    heading = " ".join((title or "").split())[:120]
+    if heading:
+        parts.append(f"<h2>{html_lib.escape(heading)}</h2>")
+    for line in (text or "").splitlines():
+        value = line.strip()
+        if value:
+            parts.append(f"<p>{html_lib.escape(value)}</p>")
+    if len(parts) == 1:
+        parts.append("<p>本页没有可提取的文字。</p>")
+    parts.append("</div>")
+    rendered = "".join(parts)
+    return rendered[:MAX_HTML_CHARS]
 
 
 def page_html_from_image(number: int, alt: str, image: bytes) -> str:
