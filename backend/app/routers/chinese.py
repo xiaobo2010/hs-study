@@ -55,6 +55,7 @@ from app.services.memory_sync import (
     delete_source_memory,
     sync_material_memory,
 )
+from app.services.today_cache import invalidate as invalidate_today_cache
 from app.services.web_search import WebSearchError, validate_public_url
 
 router = APIRouter(prefix="/chinese", tags=["chinese"])
@@ -901,6 +902,7 @@ async def dictation_attempt(
             .values(status="done")
         )
     await db.commit()
+    invalidate_today_cache(user.id)
     return DictationAttemptOut(
         item_id=item.id,
         correct=correct,

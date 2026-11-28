@@ -1,5 +1,5 @@
 <script setup lang="ts" generic="T">
-import { ChevronDown } from 'lucide-vue-next'
+import { ChevronDown } from '@lucide/vue'
 import type { AdminTableColumn } from './table'
 
 const props = withDefaults(

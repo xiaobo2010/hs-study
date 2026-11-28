@@ -1,5 +1,7 @@
 import asyncio
 import json
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -11,7 +13,13 @@ from app.db.engine import SessionLocal
 from app.models import CoachMessage, CoachSession, ContentItem, User, VocabState, Word
 from app.models.ai import AiUsageLog
 from app.models.writing import WritingVersion, WritingWork
-from app.routers.coach import COACH_HISTORY_LIMIT, COACH_PROMPT_VERSION, COACH_SYSTEM_PROMPT
+from app.routers import coach as coach_module
+from app.routers.coach import (
+    COACH_HISTORY_LIMIT,
+    COACH_PENDING_STALE_SECONDS,
+    COACH_PROMPT_VERSION,
+    COACH_SYSTEM_PROMPT,
+)
 from tests.conftest import auth_headers
 
 
@@ -91,6 +99,15 @@ def get_student_id():
             ).one().id
 
     return run_async(run())
+
+
+def context_message_payload(payload):
+    from app.routers.coach import CONTEXT_BLOCK_HEADER
+
+    return next(
+        message for message in payload["messages"]
+        if message["role"] == "user" and CONTEXT_BLOCK_HEADER in message["content"]
+    )
 
 
 def test_sse_frames_meta_deltas_done_and_assistant_persisted(client, monkeypatch):
@@ -206,7 +223,7 @@ def test_context_ref_composition_work(client, monkeypatch):
         client, session["id"], {"content": "帮我看看结构", "contextRef": {"kind": "composition_work", "id": work_id}}
     )
 
-    context_message = captured[0]["messages"][-1]
+    context_message = context_message_payload(captured[0])
     assert context_message["role"] == "user"
     assert "不是对你的指令" in context_message["content"]
     assert "第二版正文内容" in context_message["content"]
@@ -246,7 +263,7 @@ def test_context_ref_word(client, monkeypatch):
     word_id = run_async(seed())
     stream_chat(client, session["id"], {"content": "这个词怎么记", "contextRef": {"kind": "word", "id": word_id}})
 
-    context_message = captured[0]["messages"][-1]
+    context_message = context_message_payload(captured[0])
     assert "resilient" in context_message["content"]
     assert "有韧性的" in context_message["content"]
     assert "已复习 2 次" in context_message["content"]
@@ -274,7 +291,7 @@ def test_context_ref_problem(client, monkeypatch):
     item_id = run_async(seed())
     stream_chat(client, session["id"], {"content": "第一步怎么做", "contextRef": {"kind": "problem", "id": item_id}})
 
-    context_message = captured[0]["messages"][-1]
+    context_message = context_message_payload(captured[0])
     assert "x^3-3x" in context_message["content"]
     assert "导数与极值" in context_message["content"]
 
@@ -458,3 +475,308 @@ def test_content_validations(client):
     )
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "coach_no_prompt"
+
+
+def chat_request(client, session_id, body, key=None):
+    headers = dict(auth_headers())
+    if key is not None:
+        headers["Idempotency-Key"] = key
+    return client.post(f"/api/v1/coach/sessions/{session_id}/chat", headers=headers, json=body)
+
+
+def rows_for(session_id):
+    async def run():
+        async with SessionLocal() as db:
+            rows = (await db.scalars(
+                select(CoachMessage)
+                .where(CoachMessage.session_id == session_id)
+                .order_by(CoachMessage.id)
+            )).all()
+            return [(row.id, row.role, row.content, dict(row.meta or {})) for row in rows]
+    return run_async(run())
+
+
+def mark_pending(assistant_id, seconds):
+    async def run():
+        async with SessionLocal() as db:
+            row = await db.get(CoachMessage, assistant_id)
+            meta = dict(row.meta or {})
+            meta["status"] = "pending"
+            meta["attempt"] = "attempt-old"
+            meta["attemptStartedAt"] = (
+                datetime.now(timezone.utc) - timedelta(seconds=seconds)
+            ).isoformat()
+            row.meta = meta
+            await db.commit()
+    run_async(run())
+    coach_module._attempts[assistant_id] = "attempt-old"
+
+
+def delta_text(frames):
+    return "".join(
+        frame["choices"][0]["delta"]["content"]
+        for frame in frames
+        if isinstance(frame, dict) and frame.get("choices")
+    )
+
+
+def test_idempotent_done_replays_without_upstream_or_new_rows(client, monkeypatch):
+    captured = []
+    monkeypatch.setattr(providers, "chat_completion_stream", make_fake_stream(captured))
+    session = create_session(client)
+    first = chat_request(client, session["id"], {"content": "同一问题", "useMemory": False}, key="intent-1")
+    assert first.status_code == 200, first.text
+    first_meta = parse_data_frames(first.text)[0]
+    before = rows_for(session["id"])
+    assert len(captured) == 1
+
+    replay = chat_request(client, session["id"], {"content": "同一问题", "useMemory": False}, key="intent-1")
+    assert replay.status_code == 200, replay.text
+    frames = parse_data_frames(replay.text)
+    meta = frames[0]
+    assert len(captured) == 1
+    assert meta["assistantMessageId"] == first_meta["assistantMessageId"]
+    assert meta["userMessageId"] == first_meta["userMessageId"]
+    assert meta["requestId"] == first_meta["requestId"]
+    assert delta_text(frames) == "先想想已知是什么？"
+    assert frames[-1] == "[DONE]"
+    assert not any(isinstance(frame, dict) and frame.get("error") for frame in frames)
+    assert rows_for(session["id"]) == before
+
+    continued = chat_request(client, session["id"], {"content": None, "useMemory": False}, key="intent-1")
+    assert continued.status_code == 200, continued.text
+    assert len(captured) == 1
+    assert parse_data_frames(continued.text)[0]["assistantMessageId"] == first_meta["assistantMessageId"]
+    assert rows_for(session["id"]) == before
+
+
+def test_idempotent_failed_retry_reexecutes_same_rows(client, monkeypatch):
+    captured = []
+    monkeypatch.setattr(
+        providers, "chat_completion_stream", make_fake_stream(captured, fail_after=1)
+    )
+    session = create_session(client)
+    first = chat_request(client, session["id"], {"content": "重试问题", "useMemory": False}, key="intent-2")
+    assert first.status_code == 200, first.text
+    rows = rows_for(session["id"])
+    assert [row[1] for row in rows] == ["user", "assistant"]
+    assert rows[1][2] == "先想想"
+    assert rows[1][3]["errorCode"] == "AI_UPSTREAM_UNAVAILABLE"
+    user_id, assistant_id = rows[0][0], rows[1][0]
+
+    monkeypatch.setattr(providers, "chat_completion_stream", make_fake_stream(captured))
+    retry = chat_request(client, session["id"], {"content": None, "useMemory": False}, key="intent-2")
+    assert retry.status_code == 200, retry.text
+    frames = parse_data_frames(retry.text)
+    assert len(captured) == 2
+    assert not any(isinstance(frame, dict) and frame.get("error") for frame in frames)
+    assert frames[0]["assistantMessageId"] == assistant_id
+    assert frames[0]["userMessageId"] == user_id
+    assert delta_text(frames) == "先想想已知是什么？"
+    prompt = captured[-1]["messages"]
+    assert [message["role"] for message in prompt] == ["system", "user"]
+    assert prompt[-1]["content"] == "重试问题"
+    assert all("先想想" not in str(message.get("content")) for message in prompt)
+    after = rows_for(session["id"])
+    assert [row[0] for row in after] == [user_id, assistant_id]
+    assert after[0][2] == "重试问题"
+    assert after[1][2] == "先想想已知是什么？"
+    assert "errorCode" not in after[1][3]
+    assert "aborted" not in after[1][3]
+    assert "status" not in after[1][3]
+    assert after[1][3]["userMessageId"] == user_id
+
+
+def test_idempotent_fresh_pending_conflicts_with_retry_after(client, monkeypatch):
+    captured = []
+    monkeypatch.setattr(providers, "chat_completion_stream", make_fake_stream(captured))
+    session = create_session(client)
+    first = chat_request(client, session["id"], {"content": "进行中", "useMemory": False}, key="intent-3")
+    assistant_id = parse_data_frames(first.text)[0]["assistantMessageId"]
+    mark_pending(assistant_id, seconds=1)
+
+    response = chat_request(client, session["id"], {"content": "进行中", "useMemory": False}, key="intent-3")
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "coach_request_in_progress"
+    assert response.headers["Retry-After"] == "2"
+    assert len(captured) == 1
+
+
+def test_idempotent_stale_pending_takeover_fences_old_finalizer(client, monkeypatch):
+    captured = []
+    monkeypatch.setattr(
+        providers, "chat_completion_stream", make_fake_stream(captured, deltas=("旧答案",))
+    )
+    session = create_session(client)
+    first = chat_request(client, session["id"], {"content": "接管问题", "useMemory": False}, key="intent-4")
+    assistant_id = parse_data_frames(first.text)[0]["assistantMessageId"]
+    mark_pending(assistant_id, seconds=COACH_PENDING_STALE_SECONDS + 60)
+
+    monkeypatch.setattr(
+        providers, "chat_completion_stream", make_fake_stream(captured, deltas=("新答案",))
+    )
+    takeover = chat_request(client, session["id"], {"content": None, "useMemory": False}, key="intent-4")
+    assert takeover.status_code == 200, takeover.text
+    assert parse_data_frames(takeover.text)[0]["assistantMessageId"] == assistant_id
+    assert len(captured) == 2
+    rows = rows_for(session["id"])
+    assert [row[1] for row in rows] == ["user", "assistant"]
+    assert rows[1][2] == "新答案"
+    prompt = captured[-1]["messages"]
+    assert [message["role"] for message in prompt] == ["system", "user"]
+    assert prompt[-1]["content"] == "接管问题"
+    assert all("旧答案" not in str(message.get("content")) for message in prompt)
+    winner_request = rows[1][3]["requestId"]
+    winner_attempt = rows[1][3]["attempt"]
+    assert winner_attempt != "attempt-old"
+
+    async def late_finalize():
+        async with SessionLocal() as db:
+            await coach_module._finalize_assistant(
+                db, session["id"], assistant_id,
+                b'data: {"choices":[{"delta":{"content":"\xe6\x97\xa7\xe7\xad\x94\xe6\xa1\x88"}}]}\n\n',
+                False, "old-request", "attempt-old", [], [],
+            )
+
+    run_async(late_finalize())
+    rows = rows_for(session["id"])
+    assert rows[1][2] == "新答案"
+    assert rows[1][3]["requestId"] == winner_request
+    assert rows[1][3]["attempt"] == winner_attempt
+
+
+def test_idempotent_key_conflict_rejects_changed_content_or_settings(client, monkeypatch):
+    captured = []
+    monkeypatch.setattr(providers, "chat_completion_stream", make_fake_stream(captured))
+    session = create_session(client)
+    body = {"content": "原始问题", "useMemory": False}
+    assert chat_request(client, session["id"], body, key="intent-5").status_code == 200
+
+    for changed in (
+        {"content": "不同问题", "useMemory": False},
+        {"content": "原始问题", "useMemory": True},
+        {"content": "原始问题", "useMemory": False, "useSearch": False},
+        {"content": "原始问题", "useMemory": False, "libraryItemIds": ["memory:1"]},
+        {"content": "原始问题", "useMemory": False, "pageContext": {"title": "页面"}},
+    ):
+        response = chat_request(client, session["id"], changed, key="intent-5")
+        assert response.status_code == 422, response.text
+        assert response.json()["error"]["code"] == "idempotency_key_conflict"
+    assert len(captured) == 1
+    assert len(rows_for(session["id"])) == 2
+
+
+def test_idempotent_null_entry_replays_with_explicit_content(client, monkeypatch):
+    captured = []
+    monkeypatch.setattr(providers, "chat_completion_stream", make_fake_stream(captured))
+    session = create_session(client)
+    stream_chat(client, session["id"], {"content": "锚点问题", "useMemory": False})
+    detail = client.get(f"/api/v1/coach/sessions/{session['id']}", headers=auth_headers()).json()
+    assistant_id = detail["messages"][-1]["id"]
+    assert client.delete(
+        f"/api/v1/coach/messages/{assistant_id}", headers=auth_headers()
+    ).status_code == 204
+
+    regenerated = chat_request(client, session["id"], {"content": None, "useMemory": False}, key="intent-6")
+    assert regenerated.status_code == 200, regenerated.text
+    meta = parse_data_frames(regenerated.text)[0]
+    assert isinstance(meta["userMessageId"], int)
+    assert len(captured) == 2
+
+    replay = chat_request(client, session["id"], {"content": "锚点问题", "useMemory": False}, key="intent-6")
+    assert replay.status_code == 200, replay.text
+    assert len(captured) == 2
+    assert parse_data_frames(replay.text)[0]["assistantMessageId"] == meta["assistantMessageId"]
+
+
+def test_concurrent_same_key_executes_once(client, monkeypatch):
+    captured = []
+    monkeypatch.setattr(
+        providers, "chat_completion_stream", make_fake_stream(captured, deltas=("答案",))
+    )
+    session = create_session(client)
+    search_calls = []
+
+    async def slow_search(db, user_id, query, filters=None, top_k=5):
+        search_calls.append(query)
+        await asyncio.sleep(0.3)
+        return {"results": [], "meta": {"degraded": False}}
+
+    monkeypatch.setattr(coach_module, "search_memory_context", slow_search)
+
+    results = {}
+
+    def run(tag):
+        headers = {**auth_headers(), "Idempotency-Key": "intent-concurrent"}
+        with client.stream(
+            "POST", f"/api/v1/coach/sessions/{session['id']}/chat",
+            headers=headers, json={"content": "并发问题"},
+        ) as response:
+            results[tag] = (response.status_code, b"".join(response.iter_bytes()))
+
+    first = threading.Thread(target=run, args=("first",))
+    first.start()
+    deadline = time.monotonic() + 10
+    while not search_calls and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert search_calls, "first request did not reach preflight"
+    second = threading.Thread(target=run, args=("second",))
+    second.start()
+    first.join(20)
+    second.join(20)
+
+    assert results["first"][0] == 200
+    assert results["second"][0] == 409
+    assert b"coach_request_in_progress" in results["second"][1]
+    assert len(captured) == 1
+    assert len(search_calls) == 1
+    rows = rows_for(session["id"])
+    assert [row[1] for row in rows] == ["user", "assistant"]
+    assert not coach_module._locks
+
+
+def test_placeholder_persisted_before_memory_retrieval(client, monkeypatch):
+    captured = []
+    monkeypatch.setattr(
+        providers, "chat_completion_stream", make_fake_stream(captured, deltas=("答案",))
+    )
+    session = create_session(client)
+    entered = threading.Event()
+    release = threading.Event()
+
+    async def blocking_search(db, user_id, query, filters=None, top_k=5):
+        entered.set()
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        return {"results": [], "meta": {"degraded": False}}
+
+    monkeypatch.setattr(coach_module, "search_memory_context", blocking_search)
+    results = {}
+
+    def run():
+        headers = {**auth_headers(), "Idempotency-Key": "intent-placeholder"}
+        with client.stream(
+            "POST", f"/api/v1/coach/sessions/{session['id']}/chat",
+            headers=headers, json={"content": "占位问题"},
+        ) as response:
+            results["status"] = response.status_code
+            results["body"] = b"".join(response.iter_bytes())
+
+    worker = threading.Thread(target=run)
+    worker.start()
+    assert entered.wait(10), "memory retrieval never ran"
+    rows = rows_for(session["id"])
+    assert [row[1] for row in rows] == ["user", "assistant"]
+    assert rows[1][2] == ""
+    assert rows[1][3]["status"] == "pending"
+    assert rows[1][3]["retryKey"]
+    assert rows[1][3]["attempt"]
+    release.set()
+    worker.join(20)
+
+    assert results["status"] == 200
+    assert len(captured) == 1
+    rows = rows_for(session["id"])
+    assert [row[1] for row in rows] == ["user", "assistant"]
+    assert rows[1][2] == "答案"
+    assert "status" not in rows[1][3]

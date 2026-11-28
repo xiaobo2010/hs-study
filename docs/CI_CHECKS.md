@@ -6,9 +6,9 @@
 
 | 环节 | 命令 | 说明 |
 |---|---|---|
-| 后端测试 | `python -m pytest`（cwd `backend/`） | Python 3.12；SQLite 隔离库；根目录 Node 20 + pnpm 依赖；`fonts-arphic-uming` |
+| 后端测试 | `python -m pytest`（cwd `backend/`） | Python 3.12；SQLite 隔离库；根目录 Node 22 + pnpm 依赖；`fonts-arphic-uming` |
 | 前端类型检查 | `pnpm exec vue-tsc --noEmit` | 覆盖 `src/**` |
-| 前端纯逻辑测试 | `bash scripts/test-frontend.sh` | 42 个 `tests/frontend/*.test.ts` |
+| 前端纯逻辑测试 | `bash scripts/test-frontend.sh` | 自动发现 `tests/frontend/*.test.ts`；支持按文件名定向运行 |
 | 前端生产构建 | `VITE_USE_MOCK=false pnpm build` | 含 vue-tsc 与 Vite build，禁止 mock |
 | 部署审批契约 | `bash scripts/release/tests/test-deploy-workflow.sh` | fake SSH/SCP 验证门禁、顺序和失败即停；无生产访问 |
 
@@ -43,7 +43,7 @@ bash scripts/ci.sh   # 后端 + 类型 + 前端测试 + 构建
 
 证据采集日期：2026-11-28（本机 pnpm 10.34.5、PyPI registry）。
 
-- **pnpm**：`pnpm-lock.yaml` 为 `lockfileVersion: '9.0'`；本机 `pnpm --version` 为 `10.34.5`，`pnpm install --frozen-lockfile --lockfile-only --ignore-scripts --offline` 退出 0 且 lock 未变（证明该版本接受当前 lock）。CI 通过 `pnpm/action-setup@v4` 固定 `pnpm@10.34.5`，Node 20；registry 中 `pnpm@10.34.5` 的 `engines.node` 为 `>=18.12`。未在 CI 的 Node 20 上实跑过本脚本（本地为 Node v22.22.1，42 文件/382 用例通过）。
+- **pnpm / Node**：`pnpm-lock.yaml` 为 `lockfileVersion: '9.0'`；CI 通过 `pnpm/action-setup@v4` 固定 `pnpm@10.34.5`，Node 22。Vite 8 要求 Node `>=22.12`（Node 22 线）；本地升级验证使用 Node v22.22.1，冻结安装、类型检查、382 项前端用例和生产构建通过。新增缓存与生命周期测试及 Tailwind 迁移的最终验收另行记录；本轮升级尚未在远端 CI 运行。
 - **Python**：CI 使用 3.12，本机 venv 为 3.14.4。对 `backend/requirements.lock.txt` 全部 51 个包逐一查询 PyPI JSON，`requires_python` 均包含 3.12（0 个不兼容、0 个查询失败）。其中：
   - `pillow==13.0.0`：`requires_python >= 3.11`，PyPI 提供 `pillow-13.0.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl`；
   - `sqlalchemy==2.1.9`、`starlette==1.10.0`、`fastapi==0.165.0`：`requires_python >= 3.11`。
@@ -70,7 +70,7 @@ bash scripts/ci.sh   # 后端 + 类型 + 前端测试 + 构建
 
 其他说明：
 
-- `test_coach_tools` 的 `require('typescript')` 从 `cwd=仓库根` 解析，因此必须是根 `node_modules`（`pnpm install` 后 `node_modules/.pnpm/typescript@5.6.3/.../typescript.js`）。
+- `test_coach_tools` 的 `require('typescript')` 从 `cwd=仓库根` 解析，因此必须安装根目录 `node_modules`；当前依赖使用 TypeScript 5.9.3。
 - 本地证据（2026-11-28）：`dpkg -S /usr/share/fonts/truetype/arphic/uming.ttc` → `fonts-arphic-uming`；`test -r` 通过。
 - 该 job 的 `pnpm install` 与前端 job 使用同一 lock（`pnpm-lock.yaml`，`lockfileVersion 9.0`）与同一 pnpm 版本。
 - `fonts-arphic-uming` 在 Ubuntu noble(24.04)/jammy 的 packages.ubuntu.com 索引中存在（2026-11-28 查询 HTTP 200），本地 dpkg 证明该包安装后路径正是 `/usr/share/fonts/truetype/arphic/uming.ttc`。

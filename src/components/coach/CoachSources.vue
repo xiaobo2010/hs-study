@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { Check, FileText, FolderOpen, LoaderCircle, Plus, RefreshCw, X } from 'lucide-vue-next'
+import { Check, FileText, FolderOpen, LoaderCircle, Plus, RefreshCw, X } from '@lucide/vue'
 import { SegmentedTabs } from 'xiaobo-ui'
 import type { TabItem } from 'xiaobo-ui'
 import { useCoachStore } from '@/stores/coach'
@@ -100,7 +100,7 @@ function kindLabel(kind: string): string {
             aria-hidden="true"
           >
             <span
-              class="h-4 w-4 rounded-full bg-surface shadow-sm transition-transform"
+              class="h-4 w-4 rounded-full bg-surface shadow-card transition-transform"
               :class="store.memoryEnabled ? 'translate-x-4' : 'translate-x-0'"
             />
           </span>

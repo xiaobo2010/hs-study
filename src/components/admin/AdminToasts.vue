@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Component } from 'vue'
-import { Check, Info, TriangleAlert, X } from 'lucide-vue-next'
+import { Check, Info, TriangleAlert, X } from '@lucide/vue'
 import { dismissToast, useToasts, type ToastTone } from './toast'
 
 const toasts = useToasts()
@@ -49,7 +49,7 @@ const iconCls: Record<ToastTone, string> = {
 <style>
 .adm-toast-enter-active,
 .adm-toast-leave-active {
-  transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
+  transition: opacity var(--dur-base) var(--ease-soft), transform var(--dur-base) var(--ease-soft);
 }
 
 .adm-toast-enter-from {

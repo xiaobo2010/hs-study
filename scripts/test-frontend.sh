@@ -16,7 +16,16 @@ fail() {
 [ -x "$TSC_BIN" ] || fail "未找到 tsc（$TSC_BIN），请先执行 pnpm install --frozen-lockfile"
 [ -f "$SHIM" ] || fail "缺少 .vue 类型声明（$SHIM）"
 
-mapfile -t TEST_FILES < <(find "$TEST_DIR" -maxdepth 1 -type f -name '*.test.ts' | LC_ALL=C sort)
+if [ "$#" -gt 0 ]; then
+  TEST_FILES=()
+  for name in "$@"; do
+    candidate="$TEST_DIR/$(basename "$name")"
+    [ -f "$candidate" ] || fail "未找到测试文件：$name"
+    TEST_FILES+=("$candidate")
+  done
+else
+  mapfile -t TEST_FILES < <(find "$TEST_DIR" -maxdepth 1 -type f -name '*.test.ts' | LC_ALL=C sort)
+fi
 TEST_COUNT=${#TEST_FILES[@]}
 [ "$TEST_COUNT" -gt 0 ] || fail "未找到任何 tests/frontend/*.test.ts"
 

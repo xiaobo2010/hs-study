@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, useId } from 'vue'
-import { ArrowDown, X } from 'lucide-vue-next'
+import { ArrowDown, X } from '@lucide/vue'
 import OcrInput from '@/components/OcrInput.vue'
 
 const props = defineProps<{
@@ -49,7 +49,7 @@ onBeforeUnmount(() => { disposed = true })
         :value="modelValue"
         rows="2"
         :disabled="disabled"
-        class="w-full resize-y rounded-lg border border-line bg-paper px-3 py-2 text-sm leading-7 text-ink outline-none focus-visible:border-ink-soft focus-visible:ring-1 focus-visible:ring-ink-soft"
+        class="w-full resize-y rounded-lg border border-line bg-paper px-3 py-2 text-sm leading-7 text-ink outline-hidden focus-visible:border-ink-soft focus-visible:ring-1 focus-visible:ring-ink-soft"
         @input="emit('update:modelValue', ($event.target as HTMLTextAreaElement).value, scopeId, scopeVersion)"
       />
       <div class="flex flex-wrap items-center justify-between gap-2">

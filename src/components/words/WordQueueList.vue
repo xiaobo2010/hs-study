@@ -8,7 +8,7 @@ export interface QueueItemView {
 </script>
 
 <script setup lang="ts">
-import { Check } from 'lucide-vue-next'
+import { Check } from '@lucide/vue'
 
 defineProps<{
   items: QueueItemView[]
@@ -45,6 +45,7 @@ const emit = defineEmits<{ jump: [id: string] }>()
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .queue-card {
   padding: 16px 16px 14px;
 }
@@ -54,7 +55,7 @@ const emit = defineEmits<{ jump: [id: string] }>()
 }
 
 .queue-title {
-  font-family: theme('fontFamily.display');
+  font-family: var(--font-display);
   font-size: 16px;
   color: rgb(var(--c-ink));
 }

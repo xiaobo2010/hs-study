@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Copy, Code2, Minus, Plus } from 'lucide-vue-next'
+import { Copy, Code2, Minus, Plus } from '@lucide/vue'
 import { isSafeMermaidSource } from '@/api/coach'
 
 const props = defineProps<{ source: string; title?: string }>()
@@ -163,7 +163,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .diagram-tool {
-  @apply inline-flex min-h-8 items-center justify-center gap-1 rounded-md border border-transparent px-2 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand;
+  @apply inline-flex min-h-8 items-center justify-center gap-1 rounded-md border border-transparent px-2 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 focus-visible:outline-2 focus-visible:outline-brand;
 }
 </style>

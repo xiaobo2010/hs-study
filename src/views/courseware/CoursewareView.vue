@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ArrowLeft, ArrowRight, ChevronLeft, FileWarning, RotateCcw, SkipForward, Sparkles } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, ChevronLeft, FileWarning, RotateCcw, SkipForward, Sparkles } from '@lucide/vue'
 import { EmptyState, StatusChip } from 'xiaobo-ui'
 import CoursewareTutor, { type CoursewareAnswer } from '@/components/courseware/CoursewareTutor.vue'
 import TeachingBlackboard, { type BlackboardPointer, type TeachingBoard } from '@/components/courseware/TeachingBlackboard.vue'
@@ -333,7 +333,7 @@ onBeforeUnmount(() => {
             <button v-for="item in doc.pages" :key="item.number" type="button" role="tab" class="min-h-9 shrink-0 rounded-lg border px-3 text-xs" :class="page === item.number ? 'border-brand/30 bg-brand/[0.06] font-medium text-brand' : 'border-transparent text-ink-soft hover:bg-sand/50'" :aria-selected="page === item.number" @click="page = item.number">{{ item.number }}. {{ item.title }}</button>
           </div>
           <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-3 py-2 sm:px-4">
-            <div class="flex min-w-0 items-center gap-2"><h2 id="courseware-frame-title" tabindex="-1" class="truncate text-sm font-medium text-ink focus:outline-none">{{ current.title }}</h2></div>
+            <div class="flex min-w-0 items-center gap-2"><h2 id="courseware-frame-title" tabindex="-1" class="truncate text-sm font-medium text-ink focus:outline-hidden">{{ current.title }}</h2></div>
             <div class="flex items-center gap-1.5">
               <button v-if="!reducedMotion && drawPlaying" type="button" class="chip border border-line text-ink-soft" @click="skipDraw"><SkipForward class="size-3.5" aria-hidden="true" />跳过动画</button>
               <button v-else-if="!reducedMotion" type="button" class="chip border border-line text-ink-soft" @click="replayDraw"><RotateCcw class="size-3.5" aria-hidden="true" />重播</button>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CircleAlert, FlaskConical } from 'lucide-vue-next'
+import { CircleAlert, FlaskConical } from '@lucide/vue'
 import { useMock } from '@/lib/mode'
 import { unwired } from '@/lib/unwired'
 </script>

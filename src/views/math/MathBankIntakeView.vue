@@ -14,7 +14,7 @@ import {
   Save,
   Sparkles,
   Upload,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { ApiError, isSessionExpired, loginAgain } from '@/api/client'
 import { useMock } from '@/lib/mode'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowDown, BookmarkPlus, Copy, RefreshCw, Wand2 } from 'lucide-vue-next'
+import { ArrowDown, BookmarkPlus, Copy, RefreshCw, Wand2 } from '@lucide/vue'
 import { ChatMessage, TypingIndicator } from 'xiaobo-ui'
 import { useCoachStore, type CoachMessage } from '@/stores/coach'
 import { saveWritingPractice } from '@/api/writingPractice'

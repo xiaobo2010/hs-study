@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { toRef } from 'vue'
-import { X } from 'lucide-vue-next'
+import { X } from '@lucide/vue'
 import { useOverlay } from './overlay'
 
 const props = defineProps<{
@@ -26,7 +26,7 @@ const panel = useOverlay(open, () => emit('close'))
           role="dialog"
           aria-modal="true"
           :aria-label="title"
-          class="adm-drawer-panel absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-line bg-surface shadow-pop outline-none"
+          class="adm-drawer-panel absolute inset-y-0 right-0 flex w-full max-w-md flex-col border-l border-line bg-surface shadow-pop outline-hidden"
         >
           <header class="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
             <div class="min-w-0">
@@ -53,12 +53,12 @@ const panel = useOverlay(open, () => emit('close'))
 <style>
 .adm-drawer-enter-active,
 .adm-drawer-leave-active {
-  transition: opacity var(--dur-base) var(--ease-out);
+  transition: opacity var(--dur-base) var(--ease-soft);
 }
 
 .adm-drawer-enter-active .adm-drawer-panel,
 .adm-drawer-leave-active .adm-drawer-panel {
-  transition: transform var(--dur-slow) var(--ease-out);
+  transition: transform var(--dur-slow) var(--ease-soft);
 }
 
 .adm-drawer-enter-from,

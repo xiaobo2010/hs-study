@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ArrowLeft, ArrowRight, Boxes, Check, ChevronRight, CircleDollarSign, LoaderCircle, Plus, ScanSearch, Server, Settings2 } from 'lucide-vue-next'
+import { ArrowLeft, ArrowRight, Boxes, Check, ChevronRight, CircleDollarSign, LoaderCircle, Plus, ScanSearch, Server, Settings2 } from '@lucide/vue'
 import { EmptyState, StatusChip } from 'xiaobo-ui'
 import ModelLogo from '@/components/ModelLogo.vue'
 import type { AdminAiModel, AdminAiPlanGate, AdminAiProvider } from '@/types/adminAi'

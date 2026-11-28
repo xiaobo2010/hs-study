@@ -8,7 +8,7 @@ const roundReviewItems = shallowRef<(ReviewCard & { response: string })[]>([])
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { AlarmClock, CheckCircle2, RefreshCw, ScrollText, Sparkles } from 'lucide-vue-next'
+import { AlarmClock, CheckCircle2, RefreshCw, ScrollText, Sparkles } from '@lucide/vue'
 import type { DictationCard, DictationDueCard } from '@/api/chinese'
 import {
   fetchDictationCatalog,
@@ -466,9 +466,9 @@ const dueWrongTotal = computed(() => dueCounts.value.wrong + dueCounts.value.mis
 
 const diffCharCls: Record<DiffChar['kind'], string> = {
   ok: 'text-ink',
-  wrong: 'rounded bg-danger/10 text-danger',
-  miss: 'rounded border border-dashed border-danger/60 text-danger/70',
-  extra: 'rounded bg-warn/10 text-warn line-through',
+  wrong: 'rounded-sm bg-danger/10 text-danger',
+  miss: 'rounded-sm border border-dashed border-danger/60 text-danger/70',
+  extra: 'rounded-sm bg-warn/10 text-warn line-through',
 }
 
 const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts.value.miss + currentCounts.value.extra)
@@ -677,9 +677,9 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
           </div>
           <div class="mt-2.5 flex flex-wrap items-center gap-3 text-xs">
             <template v-if="wrongCountTotal > 0">
-              <span class="flex items-center gap-1.5"><span class="rounded bg-danger/10 px-1 text-danger">字</span>错字 {{ currentCounts.wrong }} 个</span>
-              <span class="flex items-center gap-1.5"><span class="rounded border border-dashed border-danger/60 px-1 text-danger/70">字</span>漏字 {{ currentCounts.miss }} 个</span>
-              <span class="flex items-center gap-1.5"><span class="rounded bg-warn/10 px-1 text-warn line-through">字</span>多字 {{ currentCounts.extra }} 个</span>
+              <span class="flex items-center gap-1.5"><span class="rounded-sm bg-danger/10 px-1 text-danger">字</span>错字 {{ currentCounts.wrong }} 个</span>
+              <span class="flex items-center gap-1.5"><span class="rounded-sm border border-dashed border-danger/60 px-1 text-danger/70">字</span>漏字 {{ currentCounts.miss }} 个</span>
+              <span class="flex items-center gap-1.5"><span class="rounded-sm bg-warn/10 px-1 text-warn line-through">字</span>多字 {{ currentCounts.extra }} 个</span>
             </template>
             <span v-else class="font-medium text-success">本题全对</span>
             <span v-if="attempt?.errorType" class="chip bg-danger/10 text-danger">{{ ERROR_TYPE_LABELS[attempt.errorType] ?? attempt.errorType }}</span>
@@ -826,9 +826,9 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
           </div>
           <div class="mt-2.5 flex flex-wrap items-center gap-3 text-xs">
             <template v-if="dueWrongTotal > 0">
-              <span class="flex items-center gap-1.5"><span class="rounded bg-danger/10 px-1 text-danger">字</span>错字 {{ dueCounts.wrong }} 个</span>
-              <span class="flex items-center gap-1.5"><span class="rounded border border-dashed border-danger/60 px-1 text-danger/70">字</span>漏字 {{ dueCounts.miss }} 个</span>
-              <span class="flex items-center gap-1.5"><span class="rounded bg-warn/10 px-1 text-warn line-through">字</span>多字 {{ dueCounts.extra }} 个</span>
+              <span class="flex items-center gap-1.5"><span class="rounded-sm bg-danger/10 px-1 text-danger">字</span>错字 {{ dueCounts.wrong }} 个</span>
+              <span class="flex items-center gap-1.5"><span class="rounded-sm border border-dashed border-danger/60 px-1 text-danger/70">字</span>漏字 {{ dueCounts.miss }} 个</span>
+              <span class="flex items-center gap-1.5"><span class="rounded-sm bg-warn/10 px-1 text-warn line-through">字</span>多字 {{ dueCounts.extra }} 个</span>
             </template>
             <span v-else class="font-medium text-success">本题全对</span>
             <span v-if="dueAttempt?.errorType" class="chip bg-danger/10 text-danger">{{ ERROR_TYPE_LABELS[dueAttempt.errorType] ?? dueAttempt.errorType }}</span>

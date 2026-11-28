@@ -120,7 +120,7 @@ jobs:
           conclusions = {job.get("name"): job.get("conclusion") for job in jobs}
           required = [
               "Backend (Python 3.12)",
-              "Frontend (Node 20 + pnpm)",
+              "Frontend (Node 22 + pnpm)",
               "Deployment approval contract",
           ]
           missing = [name for name in required if conclusions.get(name) != "success"]
@@ -181,7 +181,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 

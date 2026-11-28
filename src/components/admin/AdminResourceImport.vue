@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { Upload } from 'lucide-vue-next'
+import { Upload } from '@lucide/vue'
 import { AdminResourceImportError, importAdminResources } from '@/api/adminResources'
 import type { AdminResource, ImportResult } from '@/types/adminResources'
 import AdminDrawer from './AdminDrawer.vue'

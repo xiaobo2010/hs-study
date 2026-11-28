@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ChevronLeft, ChevronRight, Fuel, Hash } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Fuel, Hash } from '@lucide/vue'
 import type { AdminUsageSummary, AdminUsageUserRow } from '@/types/admin'
 import { fetchAdminUsage } from '@/api/admin'
 import { EmptyState, ErrorState, PageHeader, Skeleton } from 'xiaobo-ui'

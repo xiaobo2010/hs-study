@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ChevronDown, FileText } from 'lucide-vue-next'
+import { ChevronDown, FileText } from '@lucide/vue'
 
 const props = withDefaults(
   defineProps<{ topicText: string; claim?: string; label?: string; meta?: string; stepLabel?: string }>(),
@@ -41,7 +41,8 @@ const open = ref(true)
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .tree-tool {
-  @apply inline-flex min-h-8 items-center justify-center gap-0.5 rounded-md border border-transparent px-1.5 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand;
+  @apply inline-flex min-h-8 items-center justify-center gap-0.5 rounded-md border border-transparent px-1.5 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 focus-visible:outline-2 focus-visible:outline-brand;
 }
 </style>

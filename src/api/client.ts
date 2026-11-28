@@ -138,10 +138,19 @@ export async function parseApiError(response: Response, rawText?: string): Promi
   return new ApiError('invalid_response', INVALID_RESPONSE_MESSAGE, 502)
 }
 
-import { readLocalCache, writeLocalCache } from '../lib/local-cache'
+import {
+  DEFAULT_MAX_AGE_MS,
+  cacheScopeStatus,
+  captureCacheScope,
+  localCacheKeyFor,
+  readLocalCacheAt,
+  writeLocalCacheAt,
+  type CacheScopeToken,
+} from '../lib/local-cache'
 
 export interface LocalCachePolicy {
   ttlMs: number
+  maxAgeMs?: number
   fallbackToCache?: boolean
   key?: string
   /** Called only when a confirmed-offline browser reuses its local copy. */
@@ -169,23 +178,135 @@ export async function requestJson<T>(path: string, init?: RequestInit): Promise<
   }
 }
 
+const sharedGets = new Map<string, Promise<unknown>>()
+
+function cacheScopeChangedError(): DOMException {
+  return new DOMException('账号已切换，已丢弃过期响应', 'AbortError')
+}
+
+function canShareGet(init?: RequestInit): boolean {
+  if (!init) return true
+  for (const key of Object.keys(init)) {
+    if (key !== 'method' && key !== 'credentials' && key !== 'redirect' && key !== 'headers') return false
+  }
+  if ((init.method ?? 'GET').toUpperCase() !== 'GET') return false
+  if (init.credentials !== undefined && init.credentials !== 'include') return false
+  if (init.redirect !== undefined && init.redirect !== 'manual') return false
+  if (init.headers !== undefined) {
+    let hasCustom = false
+    new Headers(init.headers).forEach(() => {
+      hasCustom = true
+    })
+    if (hasCustom) return false
+  }
+  return true
+}
+
+const MAX_PROMOTION_RETRIES = 2
+
+function loadSharedGet<T>(
+  token: CacheScopeToken,
+  path: string,
+  init: RequestInit | undefined,
+  keyPath: string,
+): Promise<T> {
+  const cacheKey = localCacheKeyFor(token.scope, keyPath)
+  const dedupeKey = `${token.generation}:${cacheKey}:${path}`
+  const existing = sharedGets.get(dedupeKey) as Promise<T> | undefined
+  if (existing) return existing
+  let shared: Promise<T>
+  shared = (async () => {
+    const value = await requestJson<T>(path, init)
+    const status = cacheScopeStatus(token)
+    if (status === 'stale') throw cacheScopeChangedError()
+    if (status === 'current') await writeLocalCacheAt(cacheKey, value, token)
+    return value
+  })().finally(() => {
+    if (sharedGets.get(dedupeKey) === shared) sharedGets.delete(dedupeKey)
+  })
+  sharedGets.set(dedupeKey, shared)
+  return shared
+}
+
+interface ScopedRequest {
+  token: CacheScopeToken
+}
+
+async function fetchScoped<T>(
+  ref: ScopedRequest,
+  path: string,
+  init: RequestInit | undefined,
+  keyPath: string,
+): Promise<T> {
+  const shareable = canShareGet(init)
+  let current = ref.token
+  let promotions = 0
+  for (;;) {
+    ref.token = current
+    let value: T
+    try {
+      value = shareable
+        ? await loadSharedGet<T>(current, path, init, keyPath)
+        : await requestJson<T>(path, init)
+    } catch (error) {
+      const status = cacheScopeStatus(current)
+      if (status === 'promoted' && promotions < MAX_PROMOTION_RETRIES) {
+        promotions += 1
+        current = captureCacheScope()
+        continue
+      }
+      if (status === 'stale') throw cacheScopeChangedError()
+      throw error
+    }
+    const status = cacheScopeStatus(current)
+    if (status === 'current') {
+      if (!shareable) {
+        await writeLocalCacheAt(localCacheKeyFor(current.scope, keyPath), value, current)
+        if (cacheScopeStatus(current) !== 'current') throw cacheScopeChangedError()
+      }
+      return value
+    }
+    if (status === 'promoted' && promotions < MAX_PROMOTION_RETRIES) {
+      promotions += 1
+      current = captureCacheScope()
+      continue
+    }
+    throw cacheScopeChangedError()
+  }
+}
+
 export async function requestJsonCached<T>(
   path: string,
   policy: LocalCachePolicy,
   init?: RequestInit,
 ): Promise<T> {
   const method = (init?.method ?? 'GET').toUpperCase()
-  const cacheable = method === 'GET'
-  const cacheKey = policy.key ?? path
-  const entry = cacheable ? await readLocalCache<T>(cacheKey) : undefined
-  if (entry && Date.now() - entry.storedAt < policy.ttlMs) return entry.value
+  if (method !== 'GET') return requestJson<T>(path, init)
+
+  const keyPath = policy.key ?? path
+  const readOptions = { maxAgeMs: policy.maxAgeMs ?? DEFAULT_MAX_AGE_MS }
+  const ref: ScopedRequest = { token: captureCacheScope() }
+  let entryToken = ref.token
+  let entry = await readLocalCacheAt<T>(localCacheKeyFor(ref.token.scope, keyPath), readOptions)
+  let status = cacheScopeStatus(ref.token)
+  if (status === 'promoted') {
+    ref.token = captureCacheScope()
+    entryToken = ref.token
+    entry = await readLocalCacheAt<T>(localCacheKeyFor(ref.token.scope, keyPath), readOptions)
+    status = cacheScopeStatus(ref.token)
+  }
+  if (status === 'stale') throw cacheScopeChangedError()
+  if (entry && status === 'current' && Date.now() - entry.storedAt < policy.ttlMs) return entry.value
+
   try {
-    const value = await requestJson<T>(path, init)
-    if (cacheable) await writeLocalCache(cacheKey, value)
-    return value
+    return await fetchScoped<T>(ref, path, init, keyPath)
   } catch (error) {
+    status = cacheScopeStatus(ref.token)
+    if (status === 'stale') throw cacheScopeChangedError()
+    const sameEntryScope =
+      entryToken.scope === ref.token.scope && entryToken.generation === ref.token.generation
     const reason = cacheFallbackReason(error)
-    if (cacheable && policy.fallbackToCache && entry && reason !== null) {
+    if (policy.fallbackToCache && entry && sameEntryScope && reason !== null && status === 'current') {
       policy.onCacheFallback?.({ storedAt: entry.storedAt, reason })
       return entry.value
     }

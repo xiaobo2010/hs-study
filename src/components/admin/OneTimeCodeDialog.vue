@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, toRef, watch } from 'vue'
-import { BadgeCheck, Copy, TriangleAlert } from 'lucide-vue-next'
+import { BadgeCheck, Copy, TriangleAlert } from '@lucide/vue'
 import { useOverlay } from './overlay'
 
 const props = defineProps<{
@@ -53,7 +53,7 @@ async function copyCode() {
           role="alertdialog"
           aria-modal="true"
           aria-label="兑换码已生成"
-          class="adm-modal-panel card relative w-full max-w-md p-6 shadow-pop outline-none"
+          class="adm-modal-panel card relative w-full max-w-md p-6 shadow-pop outline-hidden"
         >
           <div class="flex items-center gap-2.5">
             <span class="grid h-9 w-9 place-items-center rounded-full bg-brand/10 text-brand">
@@ -98,12 +98,12 @@ async function copyCode() {
 <style>
 .adm-modal-enter-active,
 .adm-modal-leave-active {
-  transition: opacity var(--dur-base) var(--ease-out);
+  transition: opacity var(--dur-base) var(--ease-soft);
 }
 
 .adm-modal-enter-active .adm-modal-panel,
 .adm-modal-leave-active .adm-modal-panel {
-  transition: transform var(--dur-base) var(--ease-out);
+  transition: transform var(--dur-base) var(--ease-soft);
 }
 
 .adm-modal-enter-from,

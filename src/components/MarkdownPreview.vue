@@ -20,6 +20,7 @@ const empty = computed(() => props.source.trim() === '')
 </template>
 
 <style scoped>
+@reference "../style.css";
 .md-rendered :deep(h2),
 .md-rendered :deep(h3),
 .md-rendered :deep(h4),

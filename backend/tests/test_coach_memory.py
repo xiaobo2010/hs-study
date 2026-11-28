@@ -151,8 +151,12 @@ def test_use_memory_default_injects_block_and_meta(client: TestClient, monkeypat
     assert calls[0]["query"] == "极值怎么求"
     assert calls[0]["top_k"] == 3
 
-    memory_message = captured[0]["messages"][-1]
+    memory_message = next(
+        message for message in captured[0]["messages"]
+        if message["role"] == "user" and "以下来自学生个人记忆库检索结果" in message["content"]
+    )
     assert memory_message["role"] == "user"
+    assert memory_message["content"] == captured[0]["messages"][-2]["content"]
     content = memory_message["content"]
     assert "以下来自学生个人记忆库检索结果" in content
     assert "仅供背景参考" in content

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ArrowRight, Check, Eye, RefreshCw, ShieldCheck, Sparkles } from 'lucide-vue-next'
+import { ArrowRight, Check, Eye, RefreshCw, ShieldCheck, Sparkles } from '@lucide/vue'
 import { useRoute } from 'vue-router'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import OcrInput from '@/components/OcrInput.vue'

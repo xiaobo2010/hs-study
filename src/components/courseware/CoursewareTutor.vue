@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { BookOpenText, Crosshair, ListTree, LoaderCircle, MessageCircleQuestion, Quote, Sparkles, Target } from 'lucide-vue-next'
+import { BookOpenText, Crosshair, ListTree, LoaderCircle, MessageCircleQuestion, Quote, Sparkles, Target } from '@lucide/vue'
 import type { TeachingBoard } from './TeachingBlackboard.vue'
 import type { CoursewareAskScope, CoursewareOutlineEntry } from '@/api/courseware'
 import { useMock } from '@/lib/mode'

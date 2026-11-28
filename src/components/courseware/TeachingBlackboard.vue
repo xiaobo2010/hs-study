@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ArrowUpRight, Download, MapPin, PenLine, Presentation, RotateCcw, SkipForward } from 'lucide-vue-next'
+import { ArrowUpRight, Download, MapPin, PenLine, Presentation, RotateCcw, SkipForward } from '@lucide/vue'
 import InkCanvas from '@/components/ink/InkCanvas.vue'
 import { prefersReducedMotion } from './writingReveal'
 import { useWritingReveal } from './useWritingReveal'
@@ -92,7 +92,7 @@ async function exportNotes() {
       <aside class="border-t border-paper/20 pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0" aria-label="课件位置指示">
         <p class="flex items-center gap-2 text-xs font-medium tracking-[0.02em] text-paper/75"><MapPin class="size-4" aria-hidden="true" />指示课件</p>
         <div class="mt-3 space-y-2">
-          <button v-for="pointer in board.pointers" :key="`${pointer.page}-${pointer.quote}`" type="button" class="group min-h-14 w-full rounded-lg border border-paper/20 px-3 py-2 text-left transition-colors hover:bg-paper/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-paper" @click="emit('locate', pointer)">
+          <button v-for="pointer in board.pointers" :key="`${pointer.page}-${pointer.quote}`" type="button" class="group min-h-14 w-full rounded-lg border border-paper/20 px-3 py-2 text-left transition-colors hover:bg-paper/10 focus-visible:outline-2 focus-visible:outline-paper" @click="emit('locate', pointer)">
             <span class="flex items-center justify-between gap-2 text-xs font-medium text-paper">第 {{ pointer.page }} 页<ArrowUpRight class="size-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" aria-hidden="true" /></span>
             <span class="mt-1 line-clamp-2 text-xs leading-5 text-paper/70">“{{ pointer.quote }}”</span>
           </button>

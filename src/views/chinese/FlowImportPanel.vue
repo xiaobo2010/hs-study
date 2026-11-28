@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ArrowDown, ArrowUp, ChevronsRight, ImagePlus, Merge, Plus, Scissors, Trash2, X } from 'lucide-vue-next'
+import { ArrowDown, ArrowUp, ChevronsRight, ImagePlus, Merge, Plus, Scissors, Trash2, X } from '@lucide/vue'
 import OcrInput from '@/components/OcrInput.vue'
 import { appendOcrText } from '@/lib/ocr-text'
 import { FLOW_PARA_MAX, splitArticleParagraphs, splitFlowImportItem, type FlowImportDest, type FlowImportItem } from './compositionFlow'
@@ -243,7 +243,8 @@ function requestApply(): void {
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .tree-tool {
-  @apply inline-flex min-h-8 items-center justify-center gap-0.5 rounded-md border border-transparent px-1.5 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 disabled:pointer-events-none disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand;
+  @apply inline-flex min-h-8 items-center justify-center gap-0.5 rounded-md border border-transparent px-1.5 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-brand;
 }
 </style>

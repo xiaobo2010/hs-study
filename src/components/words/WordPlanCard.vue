@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { BookOpen, Check, ChevronDown, RefreshCw, Save } from 'lucide-vue-next'
+import { BookOpen, Check, ChevronDown, RefreshCw, Save } from '@lucide/vue'
 import type { WordBookOption, WordBookProgress } from '@/api/english'
 import { DAILY_NEW_WORD_PRESETS, type WordPlanPrefs } from '@/lib/wordStudy'
 
@@ -137,6 +137,7 @@ function submit() {
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .plan-card {
   padding: 6px 16px 14px;
 }
@@ -158,7 +159,7 @@ function submit() {
 }
 
 .plan-title {
-  font-family: theme('fontFamily.display');
+  font-family: var(--font-display);
   font-size: 16px;
   color: rgb(var(--c-ink));
 }

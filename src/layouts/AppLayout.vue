@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
-import { ShieldCheck } from 'lucide-vue-next'
+import { ShieldCheck } from '@lucide/vue'
 import { AppSidebar, MobileNav } from 'xiaobo-ui'
 import type { PlanKey } from '@/types/admin'
 import { mobileNavItems, navGroups } from '@/lib/nav'
@@ -133,9 +133,9 @@ function openCoach() {
             <div class="shell-header mx-auto flex max-w-[96rem] items-center justify-between gap-3 px-5 md:px-12 lg:px-14">
               <RouterLink to="/" class="inline-flex items-center gap-2 font-display text-lg font-medium text-ink md:hidden" aria-label="拾级首页">
                 <span class="flex h-5 items-end gap-0.5 pb-0.5" aria-hidden="true">
-                  <span class="h-1.5 w-1 rounded-sm bg-brand" />
-                  <span class="h-2.5 w-1 rounded-sm bg-brand" />
-                  <span class="h-4 w-1 rounded-sm bg-brand" />
+                  <span class="h-1.5 w-1 rounded-xs bg-brand" />
+                  <span class="h-2.5 w-1 rounded-xs bg-brand" />
+                  <span class="h-4 w-1 rounded-xs bg-brand" />
                 </span>
                 拾级
               </RouterLink>

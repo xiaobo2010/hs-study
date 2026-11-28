@@ -13,6 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.engine import SessionLocal
 from app.models.jobs import Job
+from app.workers.context import (
+    JobContext,
+    bind_job_context,
+    lease_fence,
+    release_job_context,
+)
 
 _logger = logging.getLogger(__name__)
 POLL_INTERVAL_S = 0.25
@@ -58,27 +64,82 @@ def _utcnow() -> datetime:
 
 async def claim_next(db: AsyncSession) -> Job | None:
     now = _utcnow()
-    job_id = await db.scalar(
-        select(Job.id)
-        .where(
-            Job.status == "pending",
-            (Job.lease_expires_at.is_(None)) | (Job.lease_expires_at <= now),
+    row = (
+        await db.execute(
+            select(Job.id, Job.attempts)
+            .where(
+                Job.status == "pending",
+                (Job.lease_expires_at.is_(None)) | (Job.lease_expires_at <= now),
+            )
+            .order_by(Job.priority.desc(), Job.id)
+            .limit(1)
         )
-        .order_by(Job.priority.desc(), Job.id)
-        .limit(1)
-    )
-    if job_id is None:
+    ).first()
+    if row is None:
         return None
+    if not await _claim(db, int(row.id), int(row.attempts), now):
+        return None
+    return await db.scalar(select(Job).where(Job.id == row.id))
+
+
+async def _claim(db: AsyncSession, job_id: int, attempts: int, now: datetime) -> bool:
     lease_until = now + timedelta(seconds=settings.job_lease_seconds)
     result = await db.execute(
         update(Job)
-        .where(Job.id == job_id, Job.status == "pending")
+        .where(
+            Job.id == job_id,
+            Job.status == "pending",
+            Job.attempts == attempts,
+            (Job.lease_expires_at.is_(None)) | (Job.lease_expires_at <= now),
+        )
         .values(status="running", lease_expires_at=lease_until)
     )
     await db.commit()
-    if result.rowcount == 0:
-        return None
-    return await db.scalar(select(Job).where(Job.id == job_id))
+    return result.rowcount == 1
+
+
+async def _expired_rows(db: AsyncSession, now: datetime) -> list[tuple[int, int, datetime | None]]:
+    rows = (
+        await db.execute(
+            select(Job.id, Job.attempts, Job.lease_expires_at).where(
+                Job.status == "running",
+                Job.lease_expires_at.is_not(None),
+                Job.lease_expires_at < now,
+            )
+        )
+    ).all()
+    return [(int(job_id), int(attempts), lease) for job_id, attempts, lease in rows]
+
+
+async def _recover_expired(
+    db: AsyncSession, job_id: int, attempts: int, lease_token: datetime | None, now: datetime
+) -> bool:
+    if attempts + 1 >= settings.job_max_attempts:
+        values = {
+            "status": "failed",
+            "lease_expires_at": None,
+            "attempts": attempts + 1,
+            "result": {
+                "error": {
+                    "code": "WORKER_LEASE_EXPIRED",
+                    "message": "lease expired while running; recovered after crash",
+                }
+            },
+        }
+    else:
+        values = {"status": "pending", "lease_expires_at": None, "attempts": attempts + 1}
+    result = await db.execute(
+        update(Job)
+        .where(
+            Job.id == job_id,
+            Job.status == "running",
+            Job.attempts == attempts,
+            Job.lease_expires_at == lease_token,
+            Job.lease_expires_at < now,
+        )
+        .values(**values)
+    )
+    return result.rowcount == 1
 
 
 async def sweep_expired() -> int:
@@ -88,69 +149,72 @@ async def sweep_expired() -> int:
     """
     async with SessionLocal() as db:
         now = _utcnow()
-        rows = (
-            await db.execute(
-                select(Job.id, Job.attempts).where(
-                    Job.status == "running", Job.lease_expires_at < now
-                )
-            )
-        ).all()
-        for job_id, attempts in rows:
-            if attempts + 1 >= settings.job_max_attempts:
-                await db.execute(
-                    update(Job)
-                    .where(Job.id == job_id)
-                    .values(
-                        status="failed",
-                        lease_expires_at=None,
-                        attempts=attempts + 1,
-                        result={
-                            "error": {
-                                "code": "WORKER_LEASE_EXPIRED",
-                                "message": "lease expired while running; recovered after crash",
-                            }
-                        },
-                    )
-                )
-            else:
-                await db.execute(
-                    update(Job)
-                    .where(Job.id == job_id)
-                    .values(status="pending", lease_expires_at=None, attempts=attempts + 1)
-                )
-        if rows:
+        changed = 0
+        for job_id, attempts, lease_token in await _expired_rows(db, now):
+            if await _recover_expired(db, job_id, attempts, lease_token, now):
+                changed += 1
+        if changed:
             await db.commit()
-        return len(rows)
+        return changed
 
 
-async def _fail(db: AsyncSession, job_id: int, exc: WorkerError) -> None:
-    attempts = (await db.scalar(select(Job.attempts).where(Job.id == job_id))) or 0
+async def _fail(db: AsyncSession, ctx: JobContext, exc: WorkerError) -> bool:
     retryable = exc.retryable or exc.code in RETRYABLE_CODES
-    if retryable and attempts + 1 < settings.job_max_attempts:
+    if retryable and not ctx.is_last_attempt:
         # lease_expires_at 复用为「最早可认领时间」(not_before)；
         # 退避 5s×2^n，随机抖动 0~50%。
-        delay_s = BACKOFF_BASE_S * (2**attempts) * (1.0 + random.random() * 0.5)
-        await db.execute(
-            update(Job)
-            .where(Job.id == job_id)
-            .values(
-                status="pending",
-                attempts=attempts + 1,
-                lease_expires_at=_utcnow() + timedelta(seconds=delay_s),
-            )
-        )
+        delay_s = BACKOFF_BASE_S * (2**ctx.attempts) * (1.0 + random.random() * 0.5)
+        values = {
+            "status": "pending",
+            "attempts": ctx.attempts + 1,
+            "lease_expires_at": _utcnow() + timedelta(seconds=delay_s),
+        }
     else:
-        await db.execute(
-            update(Job)
-            .where(Job.id == job_id)
-            .values(
-                status="failed",
-                attempts=attempts + 1,
-                lease_expires_at=None,
-                result={"error": {"code": exc.code, "message": exc.message}},
-            )
+        values = {
+            "status": "failed",
+            "attempts": ctx.attempts + 1,
+            "lease_expires_at": None,
+            "result": {"error": {"code": exc.code, "message": exc.message}},
+        }
+    async with ctx.fence_lock:
+        result = await db.execute(update(Job).where(*lease_fence(ctx)).values(**values))
+        await db.commit()
+    if result.rowcount != 1:
+        _logger.warning(
+            "job %s failure write fenced out (attempts=%s, code=%s)",
+            ctx.job_id,
+            ctx.attempts,
+            exc.code,
         )
-    await db.commit()
+        return False
+    return True
+
+
+async def _complete(db: AsyncSession, ctx: JobContext, result: dict | None) -> bool:
+    async with ctx.fence_lock:
+        updated = await db.execute(
+            update(Job)
+            .where(*lease_fence(ctx))
+            .values(status="done", result=result, lease_expires_at=None)
+        )
+        await db.commit()
+    if updated.rowcount != 1:
+        _logger.warning("job %s completion fenced out (attempts=%s)", ctx.job_id, ctx.attempts)
+        return False
+    return True
+
+
+def _context_from_job(job: Job) -> JobContext:
+    return JobContext(
+        job_id=int(job.id),
+        kind=job.kind,
+        user_id=int(job.user_id),
+        params=dict(job.params or {}),
+        attempts=int(job.attempts or 0),
+        lease_token=job.lease_expires_at,
+        max_attempts=settings.job_max_attempts,
+        prompt_version=job.prompt_version,
+    )
 
 
 async def process_once() -> bool:
@@ -158,7 +222,8 @@ async def process_once() -> bool:
         job = await claim_next(db)
         if job is None:
             return False
-        job_id = job.id
+        ctx = _context_from_job(job)
+        context_token = bind_job_context(ctx)
         try:
             handler = _handlers.get(job.kind)
             if handler is None:
@@ -166,18 +231,15 @@ async def process_once() -> bool:
             result = await handler(db, job)
         except WorkerError as exc:
             await db.rollback()
-            await _fail(db, job_id, exc)
+            await _fail(db, ctx, exc)
         except Exception as exc:
             await db.rollback()
-            _logger.warning("job %s crashed: %s", job_id, type(exc).__name__)
-            await _fail(db, job_id, WorkerError("WORKER_INTERNAL", type(exc).__name__))
+            _logger.warning("job %s crashed: %s", ctx.job_id, type(exc).__name__)
+            await _fail(db, ctx, WorkerError("WORKER_INTERNAL", type(exc).__name__))
         else:
-            await db.execute(
-                update(Job)
-                .where(Job.id == job_id)
-                .values(status="done", result=result, lease_expires_at=None)
-            )
-            await db.commit()
+            await _complete(db, ctx, result)
+        finally:
+            release_job_context(context_token)
     return True
 
 

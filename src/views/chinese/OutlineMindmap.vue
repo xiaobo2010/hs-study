@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Maximize2, Minus, Plus, Ratio } from 'lucide-vue-next'
+import { Maximize2, Minus, Plus, Ratio } from '@lucide/vue'
 import { isSafeMindmapSource } from './outlineMindmap'
 import type { AnnotationTone, MindmapDoc } from './outlineMindmap'
 import {
@@ -270,8 +270,9 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .diagram-tool {
-  @apply inline-flex min-h-8 items-center justify-center gap-1 rounded-md border border-transparent px-2 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand;
+  @apply inline-flex min-h-8 items-center justify-center gap-1 rounded-md border border-transparent px-2 text-2xs text-ink-soft transition-colors hover:border-line hover:bg-sand/50 focus-visible:outline-2 focus-visible:outline-brand;
 }
 .svg-box :deep(svg g.node) {
   cursor: pointer;

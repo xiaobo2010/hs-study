@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Circle, Eraser, Grid2X2, Highlighter, Orbit, PenLine, Redo2, Slash, Square, Trash2, Triangle, Undo2 } from 'lucide-vue-next'
+import { Circle, Eraser, Grid2X2, Highlighter, Orbit, PenLine, Redo2, Slash, Square, Trash2, Triangle, Undo2 } from '@lucide/vue'
 import type { InkAxesKind, InkDash, InkShapeKind } from '@/lib/ink'
 
 export type InkUiTool = 'pen' | 'highlighter' | 'eraser' | InkShapeKind | InkAxesKind
@@ -67,7 +67,7 @@ function selectTool(tool: InkUiTool) { emit('update:tool', tool) }
     </div>
 
     <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line pt-2">
-      <fieldset class="flex items-center gap-1" :disabled="disabled"><legend class="sr-only">笔色</legend><button v-for="item in colors" :key="item.value" type="button" class="grid size-9 place-items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus" :class="color === item.value ? 'bg-sand' : 'hover:bg-sand/50'" :aria-label="item.label" :aria-pressed="color === item.value" @click="emit('update:color', item.value)"><span class="size-4 rounded-full" :class="color === item.value ? 'ring-2 ring-ink/80' : 'ring-1 ring-ink/45'" :style="{ backgroundColor: item.value }" /></button></fieldset>
+      <fieldset class="flex items-center gap-1" :disabled="disabled"><legend class="sr-only">笔色</legend><button v-for="item in colors" :key="item.value" type="button" class="grid size-9 place-items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-focus" :class="color === item.value ? 'bg-sand' : 'hover:bg-sand/50'" :aria-label="item.label" :aria-pressed="color === item.value" @click="emit('update:color', item.value)"><span class="size-4 rounded-full" :class="color === item.value ? 'ring-2 ring-ink/80' : 'ring-1 ring-ink/45'" :style="{ backgroundColor: item.value }" /></button></fieldset>
       <label class="flex min-h-9 items-center gap-1.5 text-xs text-ink-soft">粗细<select class="ink-select" :value="width" :disabled="disabled" @change="emit('update:width', Number(($event.target as HTMLSelectElement).value))"><option v-for="item in widths" :key="item.value" :value="item.value">{{ item.label }}</option></select></label>
       <label class="flex min-h-9 items-center gap-1.5 text-xs text-ink-soft">线型<select class="ink-select" :value="lineDash" :disabled="disabled" @change="emit('update:lineDash', ($event.target as HTMLSelectElement).value as InkDash)"><option v-for="item in dashes" :key="item.value" :value="item.value">{{ item.label }}</option></select></label>
       <label class="ml-auto flex min-h-9 cursor-pointer items-center gap-2 text-xs text-ink-soft"><input type="checkbox" class="size-4 accent-brand" :checked="allowTouch" :disabled="disabled" @change="emit('update:allowTouch', ($event.target as HTMLInputElement).checked)" />触摸绘画</label>
@@ -77,8 +77,9 @@ function selectTool(tool: InkUiTool) { emit('update:tool', tool) }
 </template>
 
 <style scoped>
-.ink-tool { @apply inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40; }
+@reference "../../style.css";
+.ink-tool { @apply inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-40; }
 .ink-tool-active { @apply bg-sand font-medium text-ink; }
-.ink-icon { @apply grid size-10 shrink-0 place-items-center rounded-full text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30; }
-.ink-select { @apply h-9 rounded-lg border border-line bg-surface px-2 text-xs text-ink focus:border-brand focus:outline-none; }
+.ink-icon { @apply grid size-10 shrink-0 place-items-center rounded-full text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30; }
+.ink-select { @apply h-9 rounded-lg border border-line bg-surface px-2 text-xs text-ink focus:border-brand focus:outline-hidden; }
 </style>

@@ -29,9 +29,9 @@ function isActive(to: string) {
   <aside class="border-r border-line bg-paper">
     <RouterLink :to="brandTo" class="flex shrink-0 items-center gap-3 px-5 pb-2 pt-7" :class="collapsed ? 'justify-center' : ''" :aria-label="`${brandName}首页`" :title="collapsed ? `${brandName}首页` : undefined">
       <span class="flex h-8 w-8 shrink-0 items-end justify-center gap-[3px] pb-1.5" aria-hidden="true">
-        <span class="h-2 w-1.5 rounded-sm bg-brand" />
-        <span class="h-4 w-1.5 rounded-sm bg-brand" />
-        <span class="h-6 w-1.5 rounded-sm bg-brand" />
+        <span class="h-2 w-1.5 rounded-xs bg-brand" />
+        <span class="h-4 w-1.5 rounded-xs bg-brand" />
+        <span class="h-6 w-1.5 rounded-xs bg-brand" />
       </span>
       <span class="sr-only">{{ brandMark }}</span>
       <span v-if="!collapsed" class="truncate font-display text-[26px] font-medium leading-none text-ink">{{ brandName }}</span>

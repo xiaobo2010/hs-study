@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowUpRight, Calculator, Check, FolderOpen, LineChart, LoaderCircle, Save, Sparkles, Wand2 } from 'lucide-vue-next'
+import { ArrowUpRight, Calculator, Check, FolderOpen, LineChart, LoaderCircle, Save, Sparkles, Wand2 } from '@lucide/vue'
 import { PageHeader, SegmentedTabs, type TabItem } from 'xiaobo-ui'
 import FunctionBoard, { type FunctionPlotSpec } from '@/components/math/FunctionBoard.vue'
 import ScientificCalculator, { type CalculationHistoryItem, type CalculatorState } from '@/components/math/ScientificCalculator.vue'

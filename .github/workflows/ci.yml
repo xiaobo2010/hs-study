@@ -48,7 +48,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 
@@ -71,7 +71,7 @@ jobs:
         run: python -m pytest
 
   frontend:
-    name: Frontend (Node 20 + pnpm)
+    name: Frontend (Node 22 + pnpm)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -84,7 +84,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
 

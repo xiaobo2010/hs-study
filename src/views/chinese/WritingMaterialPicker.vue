@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ChevronDown } from 'lucide-vue-next'
+import { ChevronDown } from '@lucide/vue'
 import { fetchWritingMaterials } from '@/api/chinese'
 import type { WritingMaterial } from '@/mock/types'
 import { writingErrorText } from './writingDraft'
@@ -37,10 +37,10 @@ onMounted(loadMaterials)
       <p v-if="loading" role="status" class="text-xs text-ink-faint">正在加载素材…</p>
       <p v-else-if="error" role="alert" class="text-xs text-danger">
         素材加载失败：{{ error }}
-        <button type="button" class="ml-1 rounded underline" @click="loadMaterials">重试</button>
+        <button type="button" class="ml-1 rounded-sm underline" @click="loadMaterials">重试</button>
       </p>
       <p v-else-if="!materials.length" class="text-xs text-ink-faint">
-        还没有素材。<RouterLink to="/chinese/materials" class="rounded text-chinese underline">前往素材库</RouterLink>
+        还没有素材。<RouterLink to="/chinese/materials" class="rounded-sm text-chinese underline">前往素材库</RouterLink>
       </p>
       <div v-else class="flex max-h-48 flex-wrap gap-2 overflow-y-auto p-1">
         <label

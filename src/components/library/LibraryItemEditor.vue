@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { RefreshCw, Sparkles, Trash2, Undo2, X } from 'lucide-vue-next'
+import { RefreshCw, Sparkles, Trash2, Undo2, X } from '@lucide/vue'
 import { Skeleton } from 'xiaobo-ui'
 import { ApiError } from '@/api/client'
 import { deleteLibraryItem, fetchLibraryItem, type WritingPracticeKind } from '@/api/library'

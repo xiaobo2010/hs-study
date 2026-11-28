@@ -3,6 +3,11 @@ const DB_VERSION = 1
 const STORE = 'responses'
 
 let dbPromise: Promise<IDBDatabase | null> | null = null
+const memoryStore = new Map<string, unknown>()
+
+function useMemoryStore(): boolean {
+  return typeof indexedDB === 'undefined'
+}
 
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null)
@@ -42,11 +47,15 @@ function openDb(): Promise<IDBDatabase | null> {
   return dbPromise
 }
 
-function run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
+function run<T>(
+  mode: IDBTransactionMode,
+  action: (store: IDBObjectStore) => IDBRequest<T>,
+  shouldRun?: () => boolean,
+): Promise<T | undefined> {
   return openDb().then(
     (db) =>
       new Promise<T | undefined>((resolve) => {
-        if (!db) {
+        if (!db || (shouldRun && !shouldRun())) {
           resolve(undefined)
           return
         }
@@ -63,17 +72,37 @@ function run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDB
 }
 
 export function idbGet<T>(key: string): Promise<T | undefined> {
+  if (useMemoryStore()) return Promise.resolve(memoryStore.get(key) as T | undefined)
   return run<T>('readonly', (store) => store.get(key) as IDBRequest<T>)
 }
 
-export function idbSet(key: string, value: unknown): Promise<void> {
-  return run<IDBValidKey>('readwrite', (store) => store.put(value, key)).then(() => undefined)
+export function idbSet(key: string, value: unknown, shouldWrite?: () => boolean): Promise<void> {
+  if (useMemoryStore()) {
+    if (!shouldWrite || shouldWrite()) memoryStore.set(key, value)
+    return Promise.resolve()
+  }
+  return run<IDBValidKey>('readwrite', (store) => store.put(value, key), shouldWrite).then(() => undefined)
 }
 
 export function idbDelete(key: string): Promise<void> {
+  if (useMemoryStore()) {
+    memoryStore.delete(key)
+    return Promise.resolve()
+  }
   return run<undefined>('readwrite', (store) => store.delete(key)).then(() => undefined)
 }
 
 export function idbClear(): Promise<void> {
+  if (useMemoryStore()) {
+    memoryStore.clear()
+    return Promise.resolve()
+  }
   return run<undefined>('readwrite', (store) => store.clear()).then(() => undefined)
+}
+
+export function idbKeys(): Promise<string[]> {
+  if (useMemoryStore()) return Promise.resolve([...memoryStore.keys()])
+  return run<IDBValidKey[]>('readonly', (store) => store.getAllKeys() as IDBRequest<IDBValidKey[]>).then((keys) =>
+    (keys ?? []).map(String),
+  )
 }

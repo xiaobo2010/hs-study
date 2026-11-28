@@ -4,15 +4,18 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, AsyncGenerator
 
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import Receive, Scope, Send
 
 from app.ai import billing, providers, quota, registry, usage
 from app.ai.config import ai_settings
 from app.ai.providers import UpstreamError
+from app.db.engine import SessionLocal
 
 _logger = logging.getLogger(__name__)
 
@@ -189,6 +192,139 @@ async def _blocking_with_billing(
     return JSONResponse(body)
 
 
+_settle_tasks: set[asyncio.Task[None]] = set()
+_settle_failure_count = 0
+
+
+async def _settle_in_own_session(
+    principal: Principal,
+    request_id: str,
+    *,
+    model: str,
+    status: str,
+    error_code: str | None,
+    started: float,
+    first_token_ms: int | None,
+    tokens: dict[str, int | None] | None,
+    prompt_chars: int,
+    completion_chars: int,
+) -> None:
+    async with SessionLocal() as db:
+        await billing.settle(
+            db,
+            principal,
+            request_id,
+            model=model,
+            status=status,
+            error_code=error_code,
+            started=started,
+            first_token_ms=first_token_ms,
+            tokens=tokens,
+            prompt_chars=prompt_chars,
+            completion_chars=completion_chars,
+        )
+
+
+def _settle_done(task: asyncio.Task[None]) -> None:
+    global _settle_failure_count
+    _settle_tasks.discard(task)
+    if task.cancelled():
+        _settle_failure_count += 1
+        _logger.error("ai settle task cancelled: %s", task.get_name())
+        return
+    exc = task.exception()
+    if exc is not None:
+        _settle_failure_count += 1
+        _logger.error(
+            "ai settle task failed: %s (%s)", task.get_name(), type(exc).__name__, exc_info=exc
+        )
+
+
+def _spawn_settle(principal: Principal, request_id: str, **fields: Any) -> asyncio.Task[None]:
+    task = asyncio.create_task(
+        _settle_in_own_session(principal, request_id, **fields),
+        name=f"ai-settle:{request_id}",
+    )
+    _settle_tasks.add(task)
+    task.add_done_callback(_settle_done)
+    return task
+
+
+def pending_settles() -> int:
+    return sum(1 for task in _settle_tasks if not task.done())
+
+
+def settle_failures() -> int:
+    return _settle_failure_count
+
+
+async def drain_settles(timeout: float | None = None) -> bool:
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while True:
+        pending = [task for task in _settle_tasks if not task.done()]
+        if not pending:
+            return True
+        if deadline is None:
+            await asyncio.sleep(0.01)
+            continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _logger.warning("ai settle drain timed out: %s task(s) still running", len(pending))
+            return False
+        await asyncio.sleep(min(0.05, remaining))
+
+
+class _SettledStream:
+    def __init__(
+        self, source: AsyncGenerator[bytes, None], finish: Callable[[], asyncio.Task[None]]
+    ) -> None:
+        self._source = source
+        self._finish = finish
+        self._finished = False
+        self._task: asyncio.Task[None] | None = None
+
+    def __aiter__(self) -> _SettledStream:
+        return self
+
+    def _finish_once(self) -> asyncio.Task[None] | None:
+        if self._finished:
+            return None
+        self._finished = True
+        self._task = self._finish()
+        return self._task
+
+    async def __anext__(self) -> bytes:
+        try:
+            return await self._source.__anext__()
+        except StopAsyncIteration:
+            task = self._finish_once()
+            if task is not None:
+                await asyncio.wait({task})
+            raise
+        except BaseException:
+            self._finish_once()
+            raise
+
+    async def aclose(self) -> None:
+        self._finish_once()
+        try:
+            await self._source.aclose()
+        except Exception:
+            pass
+
+
+class _SettledResponse(StreamingResponse):
+    def __init__(self, stream: _SettledStream, **kwargs: Any) -> None:
+        super().__init__(stream, **kwargs)
+        self._settled = stream
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._settled.aclose()
+
+
 async def handle_chat(
     db: AsyncSession, principal: Principal, payload: Any, request_id: str,
     *, allow_tools: bool = False,
@@ -331,6 +467,29 @@ async def handle_chat(
         async for piece in stream_iter:
             yield piece
 
+    def _finish() -> asyncio.Task[None]:
+        _release()
+        tracker.close()
+        if json_body:
+            result = state["json_result"] or {}
+            tokens = usage.token_fields(result.get("usage"))
+            completion_chars = len(usage.answer_text(result))
+        else:
+            tokens = tracker.fields
+            completion_chars = tracker.content_chars
+        return _spawn_settle(
+            principal,
+            request_id,
+            model=model,
+            status=state["status"],
+            error_code=state["error_code"],
+            started=started,
+            first_token_ms=state["first_token_ms"],
+            tokens=tokens,
+            prompt_chars=estimated_prompt_chars,
+            completion_chars=completion_chars,
+        )
+
     async def generate() -> AsyncGenerator[bytes, None]:
         try:
             if json_body:
@@ -359,36 +518,14 @@ async def handle_chat(
             yield sse_error_frame(code, "stream interrupted")
             yield DONE_FRAME
         finally:
-            _release()
             if stream_iter is not None:
                 try:
                     await stream_iter.aclose()
                 except Exception:
                     pass
-            tracker.close()
-            if json_body:
-                result = state["json_result"] or {}
-                tokens = usage.token_fields(result.get("usage"))
-                completion_chars = len(usage.answer_text(result))
-            else:
-                tokens = tracker.fields
-                completion_chars = tracker.content_chars
-            await billing.settle(
-                db,
-                principal,
-                request_id,
-                model=model,
-                status=state["status"],
-                error_code=state["error_code"],
-                started=started,
-                first_token_ms=state["first_token_ms"],
-                tokens=tokens,
-                prompt_chars=estimated_prompt_chars,
-                completion_chars=completion_chars,
-            )
 
-    return StreamingResponse(
-        generate(),
+    return _SettledResponse(
+        _SettledStream(generate(), _finish),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

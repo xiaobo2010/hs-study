@@ -1,4 +1,19 @@
 @layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: #e5e7eb;
+  }
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af;
+  }
   html {
     -webkit-tap-highlight-color: transparent;
     background: var(--c-paper);
@@ -15,7 +30,7 @@
   h1,
   h2,
   h3 {
-    font-family: theme('fontFamily.display');
+    font-family: var(--font-display);
     font-weight: 500;
     line-height: 1.4;
   }
@@ -64,10 +79,10 @@
     @apply inline-flex h-10 select-none items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50;
   }
   .btn-ink {
-    @apply bg-ink text-surface shadow-sm hover:bg-ink/90 active:translate-y-px;
+    @apply bg-ink text-surface shadow-card hover:bg-ink/90 active:translate-y-px;
   }
   .btn-brand {
-    @apply bg-brand text-on-accent shadow-sm hover:bg-brand/90 active:translate-y-px;
+    @apply bg-brand text-on-accent shadow-card hover:bg-brand/90 active:translate-y-px;
   }
   .btn-ghost {
     @apply border border-line bg-surface text-ink-soft shadow-none hover:bg-sand/60 hover:text-ink;
@@ -79,7 +94,7 @@
     @apply inline-flex h-8 select-none items-center gap-1 rounded-full px-3 text-xs font-medium;
   }
   .input {
-    @apply h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-sm text-ink shadow-none outline-none transition-shadow placeholder:text-ink-faint focus:border-focus/60 focus:ring-2 focus:ring-focus/15;
+    @apply h-11 w-full rounded-xl border border-line bg-surface px-3.5 text-sm text-ink shadow-none outline-hidden transition-shadow placeholder:text-ink-faint focus:border-focus/60 focus:ring-2 focus:ring-focus/15;
   }
   textarea.input {
     @apply h-auto py-3 leading-7;
@@ -94,12 +109,6 @@
   .label {
     @apply mb-2 block text-xs font-medium text-ink-soft;
   }
-  .text-white:is(.bg-ink, .bg-brand, .bg-chinese, .bg-math, .bg-english, .bg-success, .bg-danger) {
-    color: rgb(var(--c-on-accent));
-  }
-  [data-theme='dark'] .bg-brand.text-surface {
-    color: rgb(var(--c-on-accent));
-  }
   .shell-layout {
     --sidebar-width: 16rem;
     --shell-header-height: 3rem;
@@ -110,14 +119,14 @@
   .shell-header {
     height: var(--shell-header-height);
   }
-  @screen md {
+  @media (width >= 48rem) {
     .shell-sidebar {
       width: var(--sidebar-width);
-      transition: width var(--dur-slow) var(--ease-out);
+      transition: width var(--dur-slow) var(--ease-soft);
     }
     .shell-content {
       padding-left: var(--sidebar-width);
-      transition: padding-left var(--dur-slow) var(--ease-out);
+      transition: padding-left var(--dur-slow) var(--ease-soft);
     }
   }
   .skeleton {
@@ -145,12 +154,20 @@
   }
 }
 
+.text-white:is(.bg-ink, .bg-brand, .bg-chinese, .bg-math, .bg-english, .bg-success, .bg-danger) {
+  color: rgb(var(--c-on-accent));
+}
+
+[data-theme='dark'] .bg-brand.text-surface {
+  color: rgb(var(--c-on-accent));
+}
+
 .fade-enter-active {
-  transition: opacity var(--dur-enter) var(--ease-out);
+  transition: opacity var(--dur-enter) var(--ease-soft);
 }
 
 .fade-leave-active {
-  transition: opacity var(--dur-leave) var(--ease-out);
+  transition: opacity var(--dur-leave) var(--ease-soft);
   pointer-events: none;
 }
 
@@ -160,11 +177,11 @@
 }
 
 .fade-slide-enter-active {
-  transition: opacity var(--dur-enter) var(--ease-out), transform var(--dur-enter) var(--ease-out);
+  transition: opacity var(--dur-enter) var(--ease-soft), transform var(--dur-enter) var(--ease-soft);
 }
 
 .fade-slide-leave-active {
-  transition: opacity var(--dur-leave) var(--ease-out), transform var(--dur-leave) var(--ease-out);
+  transition: opacity var(--dur-leave) var(--ease-soft), transform var(--dur-leave) var(--ease-soft);
   pointer-events: none;
 }
 

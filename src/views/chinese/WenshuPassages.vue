@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
-import { MessageCircle, PenLine, Plus } from 'lucide-vue-next'
+import { MessageCircle, PenLine, Plus } from '@lucide/vue'
 import { classifyTheme, count, findMaterials } from './wenshuEngine'
 import { motherIdsOfThemes, wenshuMothers } from './wenshuMothers'
 import { useWenshuLibrary } from './wenshuApi'

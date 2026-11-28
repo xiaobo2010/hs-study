@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { ExternalLink, FileText, Search, X } from 'lucide-vue-next'
+import { ExternalLink, FileText, Search, X } from '@lucide/vue'
 import { describeWebSearchError, runWebSearch, webExtract, type WebSearchHit, type WebSearchTimeRange } from '@/api/web-search'
 import { materialKinds } from '@/views/chinese/materialForm'
 import { isSourceSaved, saveSource, type SourceSaveItem, type SourceSaveTarget } from './sourceSave'

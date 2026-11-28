@@ -12,7 +12,7 @@ import {
   Search,
   Sparkles,
   Trash2,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusChip } from 'xiaobo-ui'
 import AdminDrawer from '@/components/admin/AdminDrawer.vue'
 import { fetchStorage } from '@/api/account'

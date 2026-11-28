@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Minus, Plus, Scan } from 'lucide-vue-next'
+import { Minus, Plus, Scan } from '@lucide/vue'
 import type { MemoryGraphEdge, MemoryGraphNode } from '@/api/memory'
 
 const props = defineProps<{
@@ -308,6 +308,7 @@ function onPanEnd(event: PointerEvent) {
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .graph-canvas-bg {
   fill: transparent;
   cursor: grab;
@@ -320,7 +321,7 @@ function onPanEnd(event: PointerEvent) {
 .graph-edge {
   stroke: rgb(var(--c-ink) / 0.16);
   stroke-width: 1.25;
-  transition: stroke 160ms var(--ease-out);
+  transition: stroke 160ms var(--ease-soft);
 }
 
 .graph-edge.is-hot {
@@ -336,8 +337,8 @@ function onPanEnd(event: PointerEvent) {
   cursor: pointer;
   transform-box: fill-box;
   transform-origin: center;
-  animation: graph-pop 320ms var(--ease-out) both;
-  transition: opacity 160ms var(--ease-out);
+  animation: graph-pop 320ms var(--ease-soft) both;
+  transition: opacity 160ms var(--ease-soft);
 }
 
 .graph-node.is-dim {
@@ -372,7 +373,7 @@ function onPanEnd(event: PointerEvent) {
   stroke: rgb(var(--c-ink-soft));
   stroke-width: 1.5;
   opacity: 0;
-  transition: opacity 160ms var(--ease-out);
+  transition: opacity 160ms var(--ease-soft);
 }
 
 .graph-node:hover .graph-ring {
@@ -386,7 +387,7 @@ function onPanEnd(event: PointerEvent) {
 }
 
 .graph-label {
-  font-family: theme('fontFamily.body');
+  font-family: var(--font-body);
   font-size: 13px;
   fill: rgb(var(--c-ink-soft));
   paint-order: stroke;
@@ -411,7 +412,7 @@ function onPanEnd(event: PointerEvent) {
   background: var(--c-surface);
   padding: 0 0.5rem;
   color: rgb(var(--c-ink-soft));
-  transition: color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+  transition: color 160ms var(--ease-soft), background-color 160ms var(--ease-soft);
 }
 
 .graph-tool:hover {

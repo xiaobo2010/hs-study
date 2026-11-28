@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Sparkles, UserRound } from 'lucide-vue-next'
+import { Sparkles, UserRound } from '@lucide/vue'
 import { brief, count, splitSent, typeName } from './wenshuEngine'
 import { useWenshuLibrary } from './wenshuApi'
 import { buildLangUpReference, composeReviewPrompt, stableReviewKey } from './wenshuAi'
@@ -541,7 +541,7 @@ watch(() => auth.user?.id, () => {
                 <span
                   v-for="(s, i) in demoSents"
                   :key="i"
-                  class="cursor-pointer rounded px-0.5"
+                  class="cursor-pointer rounded-sm px-0.5"
                   :class="[markOf(i).u ? 'underline decoration-chinese decoration-2 underline-offset-4' : '', markOf(i).h ? 'bg-warn/15' : '', sel === i ? 'bg-chinese/15' : '']"
                   @click="pickSent(i)"
                 >{{ s }}<sup v-if="notesList.find((n) => n.i === i)" class="ml-0.5 text-xs text-chinese">{{ notesList.find((n) => n.i === i)!.no }}</sup></span>

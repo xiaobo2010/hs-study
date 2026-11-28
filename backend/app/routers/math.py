@@ -46,6 +46,7 @@ from app.services.memory_sync import (
     memory_quota_response,
     upsert_source_memory,
 )
+from app.services.today_cache import invalidate as invalidate_today_cache
 from app.workers.math import PROMPT_VERSION, VARIANT_KINDS, VARIANT_PROMPT_VERSION, variant_kind
 
 router = APIRouter(prefix="/math", tags=["math"])
@@ -411,6 +412,7 @@ async def attempt_mistake(
             )
         )
     await db.commit()
+    invalidate_today_cache(user.id)
     mastery_level = None
     if kp_id is not None:
         mastery_level = await db.scalar(
@@ -479,6 +481,7 @@ async def attempt_variant(
             )
         )
     await db.commit()
+    invalidate_today_cache(user.id)
     mastery_level = None
     if kp_id is not None:
         mastery_level = await db.scalar(
@@ -538,6 +541,7 @@ async def mastered_mistake(
             .values(status="done")
         )
     await db.commit()
+    invalidate_today_cache(user.id)
     return MasteredOut(
         acknowledged=True,
         note="已记录为辅助信号，掌握判定仍以延时复习作答为准",

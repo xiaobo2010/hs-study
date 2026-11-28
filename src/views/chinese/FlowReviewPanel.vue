@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { Archive, BookMarked, Copy, Send, Sparkles } from 'lucide-vue-next'
+import { Archive, BookMarked, Copy, Send, Sparkles } from '@lucide/vue'
 import { submitEssayForReview } from '@/api/chinese'
 import EssayReview from '@/components/EssayReview.vue'
 import { useAuthStore } from '@/stores/auth'

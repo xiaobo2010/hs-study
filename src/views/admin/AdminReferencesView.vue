@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { Download, ExternalLink, FileText, Plus, Upload, X } from 'lucide-vue-next'
+import { Download, ExternalLink, FileText, Plus, Upload, X } from '@lucide/vue'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusChip } from 'xiaobo-ui'
 import {
   createAdminReference, fetchAdminReference, fetchAdminReferenceFile, fetchAdminReferences,

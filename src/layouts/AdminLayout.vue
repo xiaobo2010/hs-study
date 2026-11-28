@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { ArrowLeft, Bot, ChartColumnBig, ClipboardCheck, Files, LibraryBig, ScrollText, Ticket, UsersRound } from 'lucide-vue-next'
+import { ArrowLeft, Bot, ChartColumnBig, ClipboardCheck, Files, LibraryBig, ScrollText, Ticket, UsersRound } from '@lucide/vue'
 import { AppSidebar, type NavGroup } from 'xiaobo-ui'
 import AccountMenu from '@/components/AccountMenu.vue'
 import AdminToasts from '@/components/admin/AdminToasts.vue'

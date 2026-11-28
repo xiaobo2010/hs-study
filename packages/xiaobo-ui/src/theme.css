@@ -1,0 +1,48 @@
+@theme {
+  --color-paper: var(--c-paper);
+  --color-surface: var(--c-surface);
+  --color-sand: rgb(var(--c-sand));
+  --color-line: var(--c-line);
+  --color-ink: rgb(var(--c-ink));
+  --color-ink-soft: rgb(var(--c-ink-soft));
+  --color-ink-faint: rgb(var(--c-ink-faint));
+  --color-brand: rgb(var(--c-brand));
+  --color-brand-bright: rgb(var(--c-brand-bright));
+  --color-focus: rgb(var(--c-focus));
+  --color-chinese: rgb(var(--c-chinese));
+  --color-math: rgb(var(--c-math));
+  --color-english: rgb(var(--c-english));
+  --color-success: rgb(var(--c-success));
+  --color-warn: rgb(var(--c-warn));
+  --color-danger: rgb(var(--c-danger));
+  --color-on-accent: rgb(var(--c-on-accent));
+  --color-white: rgb(var(--c-ivory));
+  --font-display: Georgia, 'Times New Roman', 'Songti SC', STSong, SimSun, 宋体, 'AR PL UMing CN', 'Noto Serif SC', 'Source Han Serif SC', serif;
+  --font-body: ui-sans-serif, -apple-system, 'Helvetica Neue', Arial, 'Songti SC', STSong, SimSun, 宋体, 'AR PL UMing CN', 'Noto Serif SC', 'Source Han Serif SC', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  --text-2xs: 13px;
+  --text-2xs--line-height: 20px;
+  --text-xs: 15px;
+  --text-xs--line-height: 22px;
+  --text-sm: 16px;
+  --text-sm--line-height: 24px;
+  --text-base: 18px;
+  --text-base--line-height: 28px;
+  --text-lg: 20px;
+  --text-lg--line-height: 28px;
+  --text-xl: 22px;
+  --text-xl--line-height: 30px;
+  --text-2xl: 26px;
+  --text-2xl--line-height: 36px;
+  --text-3xl: 32px;
+  --text-3xl--line-height: 42px;
+  --text-4xl: 38px;
+  --text-4xl--line-height: 50px;
+}
+
+@utility shadow-card {
+  box-shadow: var(--shadow-card);
+}
+
+@utility shadow-pop {
+  box-shadow: var(--shadow-pop);
+}

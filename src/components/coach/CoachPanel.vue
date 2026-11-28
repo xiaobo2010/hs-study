@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { Brain, Camera, FileText, Paperclip, Send, Sparkles, X } from 'lucide-vue-next'
+import { Brain, Camera, FileText, Paperclip, Send, Sparkles, X } from '@lucide/vue'
 import { ChatInput, EmptyState, subjectNames, subjectSoft, subjectText } from 'xiaobo-ui'
 import { useCoachStore, type CoachContext } from '@/stores/coach'
+import { useAuthStore } from '@/stores/auth'
 import CoachMessageList from './CoachMessageList.vue'
 import CoachImageInput from './CoachImageInput.vue'
 import CoachSettingsBar from './CoachSettingsBar.vue'
@@ -14,6 +15,13 @@ import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import DictateButton from '@/components/audio/DictateButton.vue'
 import { appendTranscript, micSupported } from '@/lib/voice'
 import { demoMode, followUpsFor, startersFor } from './context'
+import {
+  FORBIDDEN_MESSAGE,
+  GATEWAY_MESSAGE,
+  INVALID_RESPONSE_MESSAGE,
+  NETWORK_MESSAGE,
+  UNAUTHORIZED_MESSAGE,
+} from '@/api/client'
 
 const props = withDefaults(
   defineProps<{
@@ -32,6 +40,7 @@ const emit = defineEmits<{
 }>()
 
 const store = useCoachStore()
+const auth = useAuthStore()
 const inputRef = ref<{ focus: () => void } | null>(null)
 const currentDraft = computed(() => coachDraft(store, store.activeId))
 const draft = computed({
@@ -53,6 +62,7 @@ const startersExpanded = ref(false)
 const isNarrow = ref(false)
 let narrowQuery: MediaQueryList | null = null
 let disposed = false
+let accountGeneration = 0
 const sessionVersion = ref(0)
 const importBusy = ref(false)
 const importDone = ref<number | null>(null)
@@ -67,28 +77,49 @@ onMounted(async () => {
     narrowQuery.addEventListener('change', syncViewport)
     syncViewport()
   }
+  await loadHistory()
+})
+
+async function loadHistory() {
+  const generation = accountGeneration
   if (props.variant === 'embed') {
     if (!props.context) {
-      loadingHistory.value = false
+      if (generation === accountGeneration) loadingHistory.value = false
       return
     }
     loadingHistory.value = true
     try {
       await store.prepareConversation(props.context)
-      if (!disposed && store.activeId) await store.hydrateConversation(store.activeId)
+      if (!disposed && generation === accountGeneration && store.activeId) {
+        await store.hydrateConversation(store.activeId)
+      }
     } finally {
-      if (!disposed) loadingHistory.value = false
+      if (!disposed && generation === accountGeneration) loadingHistory.value = false
     }
     return
   }
   if (demoMode || props.variant === 'drawer') return
   try {
     await store.ensureLoaded()
-    if (!disposed && store.activeId) await store.hydrateConversation(store.activeId)
+    if (!disposed && generation === accountGeneration && store.activeId) {
+      await store.hydrateConversation(store.activeId)
+    }
   } finally {
-    loadingHistory.value = false
+    if (!disposed && generation === accountGeneration) loadingHistory.value = false
   }
-})
+}
+
+watch(() => auth.user?.id ?? null, () => {
+  if (disposed) return
+  accountGeneration += 1
+  importConfirming.value = false
+  importDone.value = null
+  importBusy.value = false
+  historyRetrying.value = false
+  sendError.value = ''
+  if (auth.user === null) return
+  void loadHistory()
+}, { flush: 'post' })
 
 const active = computed(() => store.activeConversation)
 const messages = computed(() => active.value?.messages ?? [])
@@ -108,7 +139,7 @@ const hiddenStarterCount = computed(() => starters.value.length - visibleStarter
 const lastMessage = computed(() => messages.value[messages.value.length - 1])
 const inputStatus = computed(() => {
   if (store.isActiveBusy) return lastMessage.value?.status === 'pending' ? 'pending' : 'streaming'
-  return loadingHistory.value || preparing.value || creating.value ? 'disabled' : 'idle'
+  return loadingHistory.value || store.sessionsLoading || preparing.value || creating.value || historyRetrying.value ? 'disabled' : 'idle'
 })
 const followUps = computed(() => {
   if (!lastMessage.value) return []
@@ -122,20 +153,108 @@ const showImportBanner = computed(
   () => !demoMode && importDone.value === null && store.importOffer !== null,
 )
 
+const HISTORY_ERROR_TEXT: Record<string, string> = {
+  network_error: NETWORK_MESSAGE,
+  invalid_response: INVALID_RESPONSE_MESSAGE,
+  gateway_unavailable: GATEWAY_MESSAGE,
+  unauthorized: UNAUTHORIZED_MESSAGE,
+  forbidden: FORBIDDEN_MESSAGE,
+  auth_redirect: UNAUTHORIZED_MESSAGE,
+}
+
+function historyErrorCopy(code: string): string {
+  return HISTORY_ERROR_TEXT[code] ?? code
+}
+
+const listError = computed(() => store.sessionsError ?? '')
+const detailError = computed(() => (active.value ? store.hydrateErrors[active.value.id] ?? '' : ''))
+const historyLoading = computed(() => loadingHistory.value || store.sessionsLoading)
+const historyErrorText = computed(() => {
+  if (detailError.value) return `会话详情加载失败：${historyErrorCopy(detailError.value)}`
+  if (listError.value) return `会话记录加载失败：${historyErrorCopy(listError.value)}`
+  return ''
+})
+const historyNoticeText = computed(() => {
+  if (historyErrorText.value) return historyErrorText.value
+  return historyRetrying.value ? '正在重新加载会话记录…' : ''
+})
+const historyRetrying = ref(false)
+
+async function retryHistory() {
+  if (historyRetrying.value || loadingHistory.value || store.sessionsLoading) return
+  const generation = accountGeneration
+  historyRetrying.value = true
+  try {
+    const targetId = store.activeId
+    if (detailError.value && targetId) {
+      await store.retryHydrate(targetId)
+    } else {
+      await store.retrySessions()
+      if (!disposed && generation === accountGeneration && !demoMode && store.activeId) {
+        await store.hydrateConversation(store.activeId)
+      }
+    }
+  } finally {
+    if (generation === accountGeneration) historyRetrying.value = false
+  }
+}
+
+const backupOwnership = computed(() => {
+  void store.importOffer
+  return store.localBackupOwnership()
+})
+const importOfferText = computed(() => {
+  const count = store.importOffer ?? 0
+  if (backupOwnership.value === 'current') {
+    return `本账号本机备份里有 ${count} 个会话还没导入，导入后可跨设备查看。`
+  }
+  if (backupOwnership.value === 'other') {
+    return `其他账号本机备份里有 ${count} 个会话。需要你确认后，才会导入当前账号。`
+  }
+  return `归属未知旧备份里有 ${count} 个会话。需要你确认后，才会导入当前账号。`
+})
+const importNeedsConfirm = computed(() => backupOwnership.value !== 'current')
+const importConfirming = ref(false)
+
+function requestImport() {
+  if (importBusy.value) return
+  if (!importNeedsConfirm.value) {
+    void doImport()
+    return
+  }
+  importConfirming.value = true
+}
+
+function confirmImport() {
+  if (importBusy.value) return
+  importConfirming.value = false
+  void doImport()
+}
+
+function cancelImportConfirm() {
+  importConfirming.value = false
+}
+
 async function doImport() {
   if (importBusy.value) return
+  const generation = accountGeneration
   importBusy.value = true
   try {
     const count = await store.importLocalConversations()
+    if (generation !== accountGeneration) return
     importDone.value = count
   } catch {
-    importDone.value = 0
+    if (generation === accountGeneration) importDone.value = 0
   } finally {
-    importBusy.value = false
+    if (generation === accountGeneration) {
+      importConfirming.value = false
+      importBusy.value = false
+    }
   }
 }
 
 function dismissImport() {
+  importConfirming.value = false
   store.dismissImportOffer()
   importDone.value = null
 }
@@ -146,7 +265,7 @@ function clearBackup() {
 
 const liveText = ref('')
 const statusPill = computed(() => {
-  if (loadingHistory.value) return '正在加载会话…'
+  if (loadingHistory.value || store.sessionsLoading) return '正在加载会话…'
   if (creating.value) return '正在准备新会话…'
   if (preparing.value) return '正在发送…'
   const status = lastMessage.value?.status
@@ -170,7 +289,7 @@ watch(
 
 async function doSend() {
   const text = draft.value.trim()
-  if (!text || text.length > 2000 || store.isActiveBusy || loadingHistory.value || preparing.value || creating.value) return
+  if (!text || text.length > 2000 || store.isActiveBusy || loadingHistory.value || store.sessionsLoading || preparing.value || creating.value || historyRetrying.value) return
   let outgoing = text
   if (props.beforeSend) {
     const result = props.beforeSend(text)
@@ -289,7 +408,7 @@ async function onRetry(messageId: string) {
 }
 
 async function newConversation() {
-  if (loadingHistory.value || creating.value || preparing.value) return
+  if (loadingHistory.value || store.sessionsLoading || creating.value || preparing.value) return
   creating.value = true
   sendError.value = ''
   try {
@@ -336,12 +455,21 @@ defineExpose({ newConversation })
       class="mx-auto mb-3 flex w-full shrink-0 flex-wrap items-center gap-2 rounded-xl border border-brand/25 bg-brand/[0.04] px-3.5 py-2.5 text-xs text-ink-soft"
       :class="colWidth"
     >
-      <span>本机有 {{ store.importOffer }} 个旧会话，要导入当前账号吗？导入后可跨设备查看。</span>
+      <span>{{ importOfferText }}</span>
       <span class="flex items-center gap-1.5">
-        <button class="btn-soft h-8 px-3" :disabled="importBusy" @click="doImport">
-          {{ importBusy ? '导入中…' : '导入' }}
-        </button>
-        <button class="btn-ghost h-8 px-3" @click="dismissImport">暂不</button>
+        <template v-if="importConfirming">
+          <span>确认把这 {{ store.importOffer }} 个会话导入当前账号？导入后会出现在当前账号的会话列表。</span>
+          <button class="btn-soft h-8 px-3" :disabled="importBusy" @click="confirmImport">
+            {{ importBusy ? '导入中…' : '确认导入' }}
+          </button>
+          <button class="btn-ghost h-8 px-3" :disabled="importBusy" @click="cancelImportConfirm">返回</button>
+        </template>
+        <template v-else>
+          <button class="btn-soft h-8 px-3" :disabled="importBusy" @click="requestImport">
+            {{ importBusy ? '导入中…' : '导入' }}
+          </button>
+          <button class="btn-ghost h-8 px-3" :disabled="importBusy" @click="dismissImport">暂不</button>
+        </template>
       </span>
     </div>
     <div
@@ -350,7 +478,7 @@ defineExpose({ newConversation })
       :class="colWidth"
     >
       <template v-if="importDone > 0">
-        <span>已导入 {{ importDone }} 个本地会话。</span>
+        <span>已导入 {{ importDone }} 个本地会话。已导入的不会重复导入；备份有新改动也不会自动同步。</span>
         <button v-if="store.hasLocalBackup()" class="btn-ghost h-8 px-3" @click="clearBackup">
           清除本机备份
         </button>
@@ -372,8 +500,19 @@ defineExpose({ newConversation })
     </div>
 
     <div class="relative min-h-0 flex-1 overflow-hidden" :class="{ 'coach-empty-region': isEmpty }">
-      <div v-if="isEmpty" class="flex h-full overflow-y-auto overscroll-contain">
+      <div v-if="isEmpty && historyNoticeText" class="flex h-full overflow-y-auto overscroll-contain">
+        <div class="coach-empty-content mx-auto w-full max-w-3xl px-4 py-5 text-center md:m-auto md:py-7">
+          <p class="card border-l-2 border-danger p-4 text-sm leading-6 text-danger" role="alert">{{ historyNoticeText }}</p>
+          <button class="btn-soft mt-3 min-h-10 px-4" :disabled="historyRetrying || historyLoading" @click="retryHistory">
+            {{ historyRetrying ? '重试中…' : '重试' }}
+          </button>
+        </div>
+      </div>
+
+      <div v-else-if="isEmpty" class="flex h-full overflow-y-auto overscroll-contain">
         <div class="coach-empty-content mx-auto w-full max-w-3xl px-4 py-5 md:m-auto md:py-7">
+          <p v-if="historyLoading" class="text-center text-sm text-ink-faint" role="status">正在加载会话…</p>
+          <template v-else>
           <EmptyState
             class="coach-empty-state"
             :icon="Sparkles"
@@ -398,6 +537,7 @@ defineExpose({ newConversation })
               @click="startersExpanded = false"
             >收起</button>
           </div>
+          </template>
         </div>
       </div>
 
@@ -431,6 +571,12 @@ defineExpose({ newConversation })
     </div>
 
     <div class="relative mx-auto mt-2 w-full shrink-0 space-y-2 px-1" :class="colWidth">
+      <p v-if="historyNoticeText && !isEmpty" role="alert" class="text-xs leading-5 text-danger">
+        {{ historyNoticeText }}
+        <button class="btn-soft ml-2 h-8 px-3" :disabled="historyRetrying || historyLoading" @click="retryHistory">
+          {{ historyRetrying ? '重试中…' : '重试' }}
+        </button>
+      </p>
       <p v-if="sendError" role="alert" class="text-xs leading-5 text-danger">{{ sendError }}</p>
 
       <CoachSettingsBar />
@@ -490,7 +636,7 @@ defineExpose({ newConversation })
         :max-height="120"
         :attachable="true"
         attach-label="引用资料库文件或记忆"
-        :placeholder="loadingHistory ? '正在加载会话…' : '说说你卡在哪一步…'"
+        :placeholder="historyLoading ? '正在加载会话…' : '说说你卡在哪一步…'"
         @send="doSend"
         @stop="onStop"
         @attach="sourcesOpen = !sourcesOpen"
@@ -542,6 +688,7 @@ defineExpose({ newConversation })
 </template>
 
 <style scoped>
+@reference "../../style.css";
 .coach-empty-region {
   container: coach-empty / size;
 }

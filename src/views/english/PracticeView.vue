@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, ListChecks, LogIn, PenLine, Sparkles, SpellCheck, TextCursorInput } from 'lucide-vue-next'
+import { BookOpen, ListChecks, LogIn, PenLine, Sparkles, SpellCheck, TextCursorInput } from '@lucide/vue'
 import type { ChoiceQuestion, GrammarBlank, GrammarClozeBlank, PracticeSet } from '@/mock/types'
 import {
   fetchPracticeSet,
@@ -568,7 +568,7 @@ async function reloadGenerated(type: PracticeGenerateType, origin: string) {
                 <input
                    v-model="gclozeInput[seg.no]"
                   :aria-label="`第 ${seg.no} 空答案`"
-                  class="min-h-11 w-24 rounded-lg border px-2 py-0.5 text-center font-sans text-base outline-none transition-colors disabled:cursor-default"
+                  class="min-h-11 w-24 rounded-lg border px-2 py-0.5 text-center font-sans text-base outline-hidden transition-colors disabled:cursor-default"
                   :class="blankInputCls(seg.no)"
                   :disabled="gclozeSubmitted"
                 />

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { ArrowUpRight, BookOpen, FileText, Library, LogIn, MessageCircle, Send } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, FileText, Library, LogIn, MessageCircle, Send } from '@lucide/vue'
 import {
   fetchWritingTask,
   fetchWritingWorks,

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { Brain, Plus, RefreshCw, Save, Trash2, X } from 'lucide-vue-next'
+import { Brain, Plus, RefreshCw, Save, Trash2, X } from '@lucide/vue'
 import {
   EmptyState,
   ErrorState,

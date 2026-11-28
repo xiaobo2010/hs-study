@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
-import { Home, PenLine } from 'lucide-vue-next'
+import { Home, PenLine } from '@lucide/vue'
 import { goW } from './wenshuNav'
 
 defineProps<{

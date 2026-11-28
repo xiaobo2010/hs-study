@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app.ai import providers, registry
+from app.ai.gateway import drain_settles
 from app.core.config import settings
 from app.core.errors import error_body, install_error_handlers
 from app.core.startup_checks import log_startup_warnings
@@ -97,6 +98,7 @@ MODELS = (
 
 
 WORKER_SHUTDOWN_GRACE_S = 5.0
+SETTLE_SHUTDOWN_GRACE_S = 3.0
 
 
 @asynccontextmanager
@@ -124,6 +126,10 @@ async def lifespan(app: FastAPI):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+        except Exception:
+            logging.getLogger(__name__).exception("worker loop exited with error")
+        finally:
+            await drain_settles(timeout=SETTLE_SHUTDOWN_GRACE_S)
 
 
 app = FastAPI(title="拾级 (The Stairs)", version="0.2.0", lifespan=lifespan)

@@ -12,7 +12,7 @@ import {
   Plus,
   Server,
   Timer,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import { EmptyState, ErrorState, PageHeader, SegmentedTabs, Skeleton, StatusChip } from 'xiaobo-ui'
 import type { TabItem } from 'xiaobo-ui'
 import type {

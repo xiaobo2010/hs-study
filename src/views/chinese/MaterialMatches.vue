@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Copy, Search } from 'lucide-vue-next'
+import { Copy, Search } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { count, typeName } from './wenshuEngine'
