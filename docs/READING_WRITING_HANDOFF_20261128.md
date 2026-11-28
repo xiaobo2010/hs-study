@@ -53,3 +53,9 @@
 批准后流程自动上传同包、校验溯源、双机备份、独立准备与 staging、审计既有 venv 依赖、核验数据库备份并迁移、依次激活后端和前端。失败立即停止，不声称跨机或数据库事务回滚。详细配置、8 项 GitHub Secrets、输入及恢复边界见 `DEPLOY_CI.md`。
 
 所有写车道冻结后，主代理执行 `bash scripts/release/tests/test-deploy-workflow.sh`，退出码 0，109 passed、0 failed；日志 `/tmp/opencode/stairs-deploy-reviewed.log`。已复核 manual-only、owner/SHA 门、SSH 参数、同版本发布、活动目录核对、迁移前 dump 非空校验。未配置远端 secrets，未真实 SSH 生产、未执行生产部署。
+
+## 推送及远端 CI 收口
+
+业务与工作流已提交 `84345a1` 并推送 main；CI 上下文修复提交为 `1b9a08f`。远端 run `46148753315` 的前端和部署审批契约 job 均成功；后端为 1353 passed、8 failed、16 skipped，失败归因为中文字体、后端 job 的 TypeScript 依赖缺失，以及沙箱测试受转换器安装状态影响。
+
+对应修复为后端 CI 安装 `fonts-arphic-uming`、在仓库根按锁文件安装 Node 依赖，沙箱测试独立模拟转换器可用。PDF / 作文导出 / 前端表达式解析定向复跑 8 项通过，日志 `/tmp/opencode/stairs-ci-export-recheck.log`；沙箱及转换失败安全测试 2 项通过，日志 `/tmp/opencode/stairs-courseware-ci-fix.log`。均退出码 0，修复后远端终态待再次推送验证。

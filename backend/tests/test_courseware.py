@@ -680,6 +680,9 @@ def test_pptx_relationships_namespace_and_dtd_rejected(client):
 
 
 def test_conversion_fails_closed_without_sandbox(client, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        courseware_service.shutil, "which", lambda name: f"/usr/bin/{name}"
+    )
     monkeypatch.setattr(courseware_service, "sandbox_available", lambda: False)
     response = _upload(
         client,

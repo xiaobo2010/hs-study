@@ -6,7 +6,7 @@
 
 | 环节 | 命令 | 说明 |
 |---|---|---|
-| 后端测试 | `python -m pytest`（cwd `backend/`） | Python 3.12；SQLite 隔离库 |
+| 后端测试 | `python -m pytest`（cwd `backend/`） | Python 3.12；SQLite 隔离库；根目录 Node 20 + pnpm 依赖；`fonts-arphic-uming` |
 | 前端类型检查 | `pnpm exec vue-tsc --noEmit` | 覆盖 `src/**` |
 | 前端纯逻辑测试 | `bash scripts/test-frontend.sh` | 42 个 `tests/frontend/*.test.ts` |
 | 前端生产构建 | `VITE_USE_MOCK=false pnpm build` | 含 vue-tsc 与 Vite build，禁止 mock |
@@ -57,6 +57,25 @@ bash scripts/ci.sh   # 后端 + 类型 + 前端测试 + 构建
 - 后端和前端 job 均 `timeout-minutes: 20`；部署审批契约 job 为 5 分钟。
 - 后端 pytest step 通过 `HS_TEST_DB: ${{ runner.temp }}/hs_study_test.db` 把测试库放到 runner 临时目录，避免污染工作区和跨 job 残留；`backend/tests/conftest.py` 会据此设置 `DATABASE_URL`。`runner` 上下文只在 step 级可用，放在 job 级 `env` 会导致 workflow 无法解析（job 级 `env` 只允许 `github`/`needs`/`strategy`/`matrix`/`vars`/`secrets`/`inputs`）。
 - 前端测试脚本不输出环境变量，不读取 `.env*` 或凭据文件。
+
+## 后端 job 运行环境（远端 run 46148753315 实证）
+
+远端首跑（2026-11-28，run 46148753315）结果 `8 failed, 1353 passed, 16 skipped`，日志 `/tmp/opencode/stairs-github-backend-failure.log`。逐项归因与处理：
+
+| 失败 | 日志证据 | 处理 |
+|---|---|---|
+| `test_coach_tools.py::test_plot_allowed_expressions_compile_with_frontend_parser` | 子进程 `node -e ... require('typescript')`，`MODULE_NOT_FOUND`，`requireStack: ['/home/runner/work/hs-study/hs-study/[eval]']` | backend job 增加 `pnpm/action-setup@v4`（`10.34.5`）+ `actions/setup-node@v4`（Node 20）+ 根目录 `pnpm install --frozen-lockfile`（step 级 `working-directory: ${{ github.workspace }}`，覆盖 job 默认的 `backend`，避免装到 `backend/`） |
+| `test_pdf_export.py` 5 个用例 + `test_chinese_domain.py::test_works_batch_versions_and_export`（PDF 导出 400） | `PdfFontUnavailable: pdf_font_unavailable: /usr/share/fonts/truetype/arphic/uming.ttc` | `sudo apt-get install -y --no-install-recommends fonts-arphic-uming`，随后 `test -r /usr/share/fonts/truetype/arphic/uming.ttc` 明确校验文件可读；未改应用默认字体路径 |
+| `test_courseware.py::test_conversion_fails_closed_without_sandbox` | 远端期望 `courseware_sandbox_unavailable`，实际 `courseware_converter_unavailable` | 最终事实：本机 mock converter 可用、缺的是 LibreOffice sandbox；断言保留（仍要求 `courseware_sandbox_unavailable`），CI 不引入 LibreOffice。courseware 原 lane 修复后该文件安全测试 2 passed（`/tmp/opencode/stairs-courseware-ci-fix.log`，`-q` 输出 `.. [100%]`） |
+
+其他说明：
+
+- `test_coach_tools` 的 `require('typescript')` 从 `cwd=仓库根` 解析，因此必须是根 `node_modules`（`pnpm install` 后 `node_modules/.pnpm/typescript@5.6.3/.../typescript.js`）。
+- 本地证据（2026-11-28）：`dpkg -S /usr/share/fonts/truetype/arphic/uming.ttc` → `fonts-arphic-uming`；`test -r` 通过。
+- 该 job 的 `pnpm install` 与前端 job 使用同一 lock（`pnpm-lock.yaml`，`lockfileVersion 9.0`）与同一 pnpm 版本。
+- `fonts-arphic-uming` 在 Ubuntu noble(24.04)/jammy 的 packages.ubuntu.com 索引中存在（2026-11-28 查询 HTTP 200），本地 dpkg 证明该包安装后路径正是 `/usr/share/fonts/truetype/arphic/uming.ttc`。
+- 本轮修复尚未在远端复跑；本 lane 未执行全套 pytest，远端结果待验收复验。
+- 修复后定向复跑（主代理执行，2026-11-28）：PDF 导出 5 项 + chinese export、parser 等共 8 项通过，命令 exit 0，日志 `/tmp/opencode/stairs-ci-export-recheck.log`（`-q` 输出 `........ [100%]`）。
 
 ## 边界
 
