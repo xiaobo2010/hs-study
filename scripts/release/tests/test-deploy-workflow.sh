@@ -444,12 +444,125 @@ printf 'dummy\n' > "$MISSING_STATE/dummy"
 } > "$MISSING_STATE/backup-verified.txt"
 
 if env PATH="$REMOTE_FX/bin:$PATH" HS_STATE_ROOT="$REMOTE_FX/state-missing" \
-  bash "$REMOTE_FX/scripts/deploy-remote.sh" migrate 0.2.0 "$TS" /opt/hs-study/releases/0.2.0-unused /etc/hs-study/production.env c9d1e5a7b3f2 \
+  bash "$REMOTE_FX/scripts/deploy-remote.sh" migrate 0.2.0 "$TS" /opt/hs-study/releases/0.2.0-unused c9d1e5a7b3f2 \
   > "$REMOTE_FX/out.log" 2>&1; then
   fail "migration refuses a stamped dump that is absent"
 else
   pass "migration refuses a stamped dump that is absent"
 fi
+
+check_absent "migration does not reference production env" "production.env" "$REL/deploy-remote.sh"
+check_contains "migration uses offline SQL" "--sql" "$REL/deploy-remote.sh"
+check_contains "migration applies with owner psql" "ON_ERROR_STOP=1" "$REL/deploy-remote.sh"
+check_contains "owner psql disables .psqlrc" '"$psql" -X' "$REL/deploy-remote.sh"
+
+MIG_FX="$WORK/migrate-fx"
+MIG_STATE="$MIG_FX/state/0.2.0-$TS"
+mkdir -p "$MIG_FX/scripts" "$MIG_FX/bin" "$MIG_FX/pgbin" "$MIG_FX/release/backend" "$MIG_FX/release/.venv/bin" "$MIG_STATE"
+cp "$REL/deploy-remote.sh" "$MIG_FX/scripts/"
+touch "$MIG_FX/release/backend/alembic.ini"
+printf 'dump\n' > "$MIG_STATE/study.dump"
+( cd "$MIG_STATE" && sha256sum study.dump > SHA256SUMS )
+{
+  printf 'state=verified\n'
+  printf 'kind=backend\n'
+  printf 'version=0.2.0\n'
+  printf 'ts=%s\n' "$TS"
+  printf 'dump=study.dump\n'
+} > "$MIG_STATE/backup-verified.txt"
+printf 'c9d1e5a7b3f2' > "$MIG_FX/head"
+: > "$MIG_FX/alembic.log"
+: > "$MIG_FX/psql.log"
+
+cat > "$MIG_FX/release/.venv/bin/alembic" <<'FAKE'
+#!/usr/bin/env bash
+printf 'alembic_args=%s\n' "$*" >> "$FAKE_ALEMBIC_LOG"
+printf 'database_url=%s\n' "${DATABASE_URL:-unset}" >> "$FAKE_ALEMBIC_LOG"
+case "$*" in
+  *heads*)
+    printf 'a4d8e2c7f901 (head)\n'
+    ;;
+  *upgrade*--sql*)
+    printf 'BEGIN;\n\n'
+    printf 'ALTER TABLE ai_models ADD COLUMN logo_url TEXT;\n\n'
+    printf "UPDATE alembic_version SET version_num='a4d8e2c7f901' WHERE alembic_version.version_num = 'c9d1e5a7b3f2';\n\n"
+    printf 'COMMIT;\n'
+    ;;
+  *)
+    exit 3
+    ;;
+esac
+exit 0
+FAKE
+chmod +x "$MIG_FX/release/.venv/bin/alembic"
+
+cat > "$MIG_FX/pgbin/psql" <<'FAKE'
+#!/usr/bin/env bash
+case " $* " in
+  *" -X "*) printf 'xflag=1\n' >> "$FAKE_PSQL_LOG" ;;
+esac
+if printf '%s' "$*" | grep -Fq -- "-tAc"; then
+  printf 'mode=current\n' >> "$FAKE_PSQL_LOG"
+  cat "$FAKE_HEAD_FILE"
+  exit 0
+fi
+printf 'mode=apply\n' >> "$FAKE_PSQL_LOG"
+cat > "$FAKE_APPLY_SQL"
+if [ "${FAKE_FAIL_APPLY:-0}" = 1 ]; then
+  exit 1
+fi
+printf 'a4d8e2c7f901' > "$FAKE_HEAD_FILE"
+exit 0
+FAKE
+chmod +x "$MIG_FX/pgbin/psql"
+
+cat > "$MIG_FX/bin/id" <<'FAKE'
+#!/usr/bin/env bash
+printf '0\n'
+FAKE
+chmod +x "$MIG_FX/bin/id"
+
+cat > "$MIG_FX/bin/sudo" <<'FAKE'
+#!/usr/bin/env bash
+if [ "${1:-}" = "-n" ] && [ "${2:-}" = "-u" ] && [ "${3:-}" = "postgres" ]; then
+  shift 3
+fi
+exec "$@"
+FAKE
+chmod +x "$MIG_FX/bin/sudo"
+
+if env PATH="$MIG_FX/bin:$PATH" HS_STATE_ROOT="$MIG_FX/state" HS_PGBIN="$MIG_FX/pgbin" HS_DB_NAME=study HS_PG_USER=postgres \
+  FAKE_ALEMBIC_LOG="$MIG_FX/alembic.log" FAKE_PSQL_LOG="$MIG_FX/psql.log" \
+  FAKE_HEAD_FILE="$MIG_FX/head" FAKE_APPLY_SQL="$MIG_FX/applied.sql" \
+  bash "$MIG_FX/scripts/deploy-remote.sh" migrate 0.2.0 "$TS" "$MIG_FX/release" a4d8e2c7f901 \
+  > "$MIG_FX/out.log" 2>&1; then
+  pass "migration applies offline SQL through the owner"
+else
+  fail "migration applies offline SQL through the owner"
+fi
+check_contains "offline SQL uses dialect-only URL" "database_url=postgresql+asyncpg:///__offline__" "$MIG_FX/alembic.log"
+check_contains "owner psql receives apply" "mode=apply" "$MIG_FX/psql.log"
+check_contains "owner psql calls use -X" "xflag=1" "$MIG_FX/psql.log"
+check_contains "applied SQL adds logo_url" "ALTER TABLE ai_models ADD COLUMN logo_url TEXT;" "$MIG_FX/applied.sql"
+check_contains "applied SQL updates alembic_version" "version_num='a4d8e2c7f901'" "$MIG_FX/applied.sql"
+check_absent "applied SQL strips outer BEGIN" "BEGIN;" "$MIG_FX/applied.sql"
+check_absent "applied SQL strips outer COMMIT" "COMMIT;" "$MIG_FX/applied.sql"
+check_contains "migration result records owner mode" "mode=alembic-offline-owner-psql" "$MIG_STATE/migration-result.txt"
+
+rm -f "$MIG_STATE/migration-result.txt"
+printf 'c9d1e5a7b3f2' > "$MIG_FX/head"
+: > "$MIG_FX/psql.log"
+if env PATH="$MIG_FX/bin:$PATH" HS_STATE_ROOT="$MIG_FX/state" HS_PGBIN="$MIG_FX/pgbin" HS_DB_NAME=study HS_PG_USER=postgres \
+  FAKE_ALEMBIC_LOG="$MIG_FX/alembic.log" FAKE_PSQL_LOG="$MIG_FX/psql.log" \
+  FAKE_HEAD_FILE="$MIG_FX/head" FAKE_APPLY_SQL="$MIG_FX/applied.sql" FAKE_FAIL_APPLY=1 \
+  bash "$MIG_FX/scripts/deploy-remote.sh" migrate 0.2.0 "$TS" "$MIG_FX/release" a4d8e2c7f901 \
+  > "$MIG_FX/out.log" 2>&1; then
+  fail "owner apply failure aborts migration"
+else
+  pass "owner apply failure aborts migration"
+fi
+check "owner apply failure leaves head unchanged" test "$(cat "$MIG_FX/head")" = "c9d1e5a7b3f2"
+check "owner apply failure writes no result" test ! -e "$MIG_STATE/migration-result.txt"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

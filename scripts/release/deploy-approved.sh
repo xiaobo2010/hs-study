@@ -16,7 +16,6 @@ DEPLOY_STATE_ROOT="${DEPLOY_STATE_ROOT:-/var/backups/hs-study}"
 DEPLOY_BACKEND_RELEASES_ROOT="${DEPLOY_BACKEND_RELEASES_ROOT:-/opt/hs-study/releases}"
 DEPLOY_FRONTEND_ROOT="${DEPLOY_FRONTEND_ROOT:-/www/study}"
 DEPLOY_UPLOAD_ROOT="${DEPLOY_UPLOAD_ROOT:-/var/tmp}"
-DEPLOY_ENV_FILE="${DEPLOY_ENV_FILE:-/etc/hs-study/production.env}"
 
 BACKEND_SSH_HOST="${BACKEND_SSH_HOST:-}"
 BACKEND_SSH_USER="${BACKEND_SSH_USER:-}"
@@ -48,7 +47,7 @@ env:   DEPLOY_EVENT DEPLOY_REF DEPLOY_ACTOR DEPLOY_REPOSITORY_OWNER DEPLOY_TRIGG
        BACKEND_SSH_HOST BACKEND_SSH_USER BACKEND_SSH_KEY BACKEND_KNOWN_HOSTS
        FRONTEND_SSH_HOST FRONTEND_SSH_USER FRONTEND_SSH_KEY FRONTEND_KNOWN_HOSTS
        DEPLOY_STATE_ROOT DEPLOY_BACKEND_RELEASES_ROOT DEPLOY_FRONTEND_ROOT
-       DEPLOY_UPLOAD_ROOT DEPLOY_ENV_FILE
+       DEPLOY_UPLOAD_ROOT
 notes: only workflow_dispatch by the repository owner on refs/heads/main for the exact
        GITHUB_SHA is accepted. SSH keys are read from secrets, written to a private
        temporary file, never printed and removed on exit.
@@ -99,7 +98,6 @@ valid_abs "$DEPLOY_STATE_ROOT" || die "unsafe state root: $DEPLOY_STATE_ROOT"
 valid_abs "$DEPLOY_BACKEND_RELEASES_ROOT" || die "unsafe backend releases root"
 valid_abs "$DEPLOY_FRONTEND_ROOT" || die "unsafe frontend root"
 valid_abs "$DEPLOY_UPLOAD_ROOT" || die "unsafe upload root"
-valid_abs "$DEPLOY_ENV_FILE" || die "unsafe production env path"
 
 require_approval() {
   [ "${DEPLOY_EVENT:-}" = "workflow_dispatch" ] || die "deployment requires workflow_dispatch"
@@ -285,7 +283,7 @@ TARGET_HEAD="$(printf '%s\n' "$HEAD_OUT" | sed -n 's/^target_alembic_head=//p' |
 log "target_alembic_head=$TARGET_HEAD"
 
 step "migrate production database if needed"
-backend_remote migrate "$VERSION" "$TS" "$BACKEND_RELEASE" "$DEPLOY_ENV_FILE" "$TARGET_HEAD"
+backend_remote migrate "$VERSION" "$TS" "$BACKEND_RELEASE" "$TARGET_HEAD"
 
 step "activate backend"
 BACKEND_ACTIVATE_ATTEMPTED=1
