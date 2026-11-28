@@ -25,7 +25,10 @@ actions:
   migrate <version> <ts> <new-backend-release> <expected-head>
   activate-backend <version> <ts> <new-backend-release> <previous-backend-release> <alembic-head>
   activate-frontend <version> <ts> <prepared-dist> <previous-frontend-dist> <manifest>
+  warm-cache <prepared-dist>
 notes: must run as root; paths must be absolute, shell-safe and free of '..'.
+       warm-cache is best-effort: it fetches /assets/* through the CDN edge and
+       never fails the deploy. Override the host with WARM_HOST=<domain>.
 USAGE
 }
 
@@ -187,7 +190,7 @@ deps = [
     ("multipart", "python-multipart", (0, 0, 34), (1, 0, 0)),
     ("reportlab", "reportlab", (5, 0, 0), (6, 0, 0)),
     ("sympy", "sympy", (1, 13, 0), (2, 0, 0)),
-    ("cryptography", "cryptography", (45, 0, 0), (47, 0, 0)),
+    ("cryptography", "cryptography", (50, 0, 0), (51, 0, 0)),
     ("edge_tts", "edge-tts", (7, 3, 1), (8, 0, 0)),
     ("PIL.Image", "pillow", (13, 0, 0), (14, 0, 0)),
 ]
@@ -390,6 +393,80 @@ activate_frontend() {
   log "activate-frontend=OK"
 }
 
+warm_cache() {
+  [ "$#" -eq 1 ] || die "warm-cache expects 1 argument"
+  local dist="$1"
+  need_abs "$dist"
+  local host="${WARM_HOST:-study.xiaobocloud.fun}"
+  local assets="$dist/assets"
+  local ua='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/143.0 Safari/537.36'
+  [ -d "$assets" ] || { log "warm-cache skipped: $assets missing"; return 0; }
+  command -v curl >/dev/null 2>&1 || { log "warm-cache skipped: curl missing"; return 0; }
+  local names ips pairs fails
+  names="$(mktemp)"
+  pairs="$(mktemp)"
+  fails="$(mktemp)"
+  find "$assets" -maxdepth 1 -type f -printf '%f\n' | sort > "$names"
+  local total
+  total="$(wc -l < "$names")"
+  if [ "$total" -eq 0 ]; then
+    rm -f "$names" "$pairs" "$fails"
+    log "warm-cache skipped: no assets"
+    return 0
+  fi
+  ips="$(getent ahostsv4 "$host" 2>/dev/null | awk '{print $1}' | sort -u | head -4)"
+  local ip
+  : > "$pairs"
+  if [ -n "$ips" ]; then
+    while IFS= read -r ip; do
+      while IFS= read -r name; do printf '%s %s\n' "$ip" "$name"; done < "$names"
+    done <<< "$ips" > "$pairs"
+  else
+    while IFS= read -r name; do printf '%s %s\n' "" "$name"; done < "$names" > "$pairs"
+  fi
+  local edges
+  edges="$(printf '%s\n' "$ips" | grep -c . || true)"
+  log "warm-cache start host=$host files=$total edges=$edges"
+  xargs -r -P 8 -n 2 sh -c '
+    host="$1" ua="$2" out="$3" ip="$4" name="$5"
+    if [ -n "$ip" ]; then
+      code="$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 --retry 2 --retry-delay 1 \
+        --resolve "$host:443:$ip" -A "$ua" "https://$host/assets/$name")"
+    else
+      code="$(curl -s -o /dev/null -w "%{http_code}" --max-time 60 --retry 2 --retry-delay 1 \
+        -A "$ua" "https://$host/assets/$name")"
+    fi
+    [ "$code" = "200" ] || printf "%s %s\n" "$code" "$name" >> "$out"
+  ' _ "$host" "$ua" "$fails" < "$pairs"
+  local failed ok hit sample attempt
+  failed="$(wc -l < "$fails")"
+  ok=$(( (total * (edges > 0 ? edges : 1)) - failed ))
+  log "warm-cache fetched=$ok/$(( total * (edges > 0 ? edges : 1) )) failed=$failed"
+  if [ -s "$fails" ]; then
+    log "warm-cache first failures: $(head -3 "$fails" | tr '\n' ' ')"
+  fi
+  hit=0
+  sample=0
+  attempt=0
+  while [ "$attempt" -lt 3 ]; do
+    attempt=$((attempt + 1))
+    hit=0
+    sample=0
+    while IFS= read -r line && [ "$sample" -lt 3 ]; do
+      sample=$((sample + 1))
+      if [ "$(curl -sI -o /dev/null --max-time 30 -A "$ua" -w '%header{eo-cache-status}' "https://$host/assets/$line")" = "HIT" ]; then
+        hit=$((hit + 1))
+      fi
+    done < <(head -3 "$names")
+    [ "$hit" -eq "$sample" ] && break
+    sleep 5
+  done
+  log "warm-cache sample_hit=$hit/$sample"
+  rm -f "$names" "$pairs" "$fails"
+  log "warm-cache=OK"
+  return 0
+}
+
 [ "$#" -ge 1 ] || { usage >&2; exit 2; }
 action="$1"
 shift
@@ -406,5 +483,6 @@ case "$action" in
   migrate) [ "$#" -eq 4 ] || die "migrate expects 4 arguments"; require_root; migrate "$@" ;;
   activate-backend) [ "$#" -eq 5 ] || die "activate-backend expects 5 arguments"; require_root; activate_backend "$@" ;;
   activate-frontend) [ "$#" -eq 5 ] || die "activate-frontend expects 5 arguments"; require_root; activate_frontend "$@" ;;
+  warm-cache) [ "$#" -eq 1 ] || die "warm-cache expects 1 argument"; warm_cache "$@" ;;
   *) die "unknown action: $action" ;;
 esac

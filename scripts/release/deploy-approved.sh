@@ -295,6 +295,13 @@ FRONTEND_ACTIVATE_ATTEMPTED=1
 frontend_remote activate-frontend "$VERSION" "$TS" "$FRONTEND_PREPARED" "$PREV_FRONTEND" "$REMOTE_PKG/dist-files.SHA256SUMS"
 FRONTEND_ACTIVATED=1
 
+step "warm CDN cache"
+if frontend_remote warm-cache "$FRONTEND_PREPARED"; then
+  log "cache warm completed"
+else
+  log "cache warm skipped (non-fatal): first visitors per edge node will populate /assets/"
+fi
+
 log "DEPLOY OK version=$VERSION ts=$TS sha=$SHA"
 log "backend release: $BACKEND_RELEASE"
 log "frontend root:   $FRONTEND_PREPARED"
