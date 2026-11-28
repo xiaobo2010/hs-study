@@ -36,7 +36,7 @@
 | `DEPLOY_FRONTEND_SSH_KEY` | 前端部署私钥全文（多行 secret） |
 | `DEPLOY_FRONTEND_KNOWN_HOSTS` | 固定前端主机公钥的 known_hosts 行 |
 
-SSH 使用 `BatchMode=yes`、`StrictHostKeyChecking=yes`、`UserKnownHostsFile=<secret>`，并禁用全局 known_hosts。仓库里不保存任何主机、用户、密钥或 known_hosts 值；本轮也没有配置任何远端 secret。
+SSH 使用 `BatchMode=yes`、`StrictHostKeyChecking=yes`、`UserKnownHostsFile=<secret>`，并禁用全局 known_hosts。仓库里不保存任何主机、用户、密钥或 known_hosts 值。当前已配置 8 项 GitHub Actions secrets（后端/前端各 4 项）；首轮部署 run `46150822071` 在 migrate 阶段失败，尚未激活，生产仍是旧 release。
 
 ## 输入与自动值
 
@@ -85,10 +85,13 @@ SSH 使用 `BatchMode=yes`、`StrictHostKeyChecking=yes`、`UserKnownHostsFile=<
 
 ## 迁移策略
 
-- 迁移只在新 release 的 `backend/` 目录、用新 release 的 `.venv/bin/alembic` 执行，不使用主机上其他 release 或全局 Python。
+- 迁移只在新 release 的 `backend/` 目录、用新 release 的 `.venv/bin/alembic` 生成 SQL，不使用主机上其他 release 或全局 Python。
 - 迁移前要求后端备份 state 的 `backup-verified.txt` 存在、版本/时间戳匹配，`kind=backend`，且完整 `SHA256SUMS` 校验通过。脚本还会按 stamp 里的 `dump=` 安全文件名确认 `$state/$dump` 存在且非空；不能只依赖一个假 stamp。备份未验证或 dump 缺失/为空就不会迁移。
-- 数据库连接串从既有生产 env 文件（默认 `/etc/hs-study/production.env`）读取，仅作为子进程环境变量传入，不打印、不写日志。Alembic 输出写入 state 下 `0600` 日志，屏幕只输出 `migration=applied|not-needed` 与 head。
-- 如果读不到当前 head，脚本拒绝猜测并失败，不会在未知 schema 上继续激活。
+- 应用角色 `hs_study` 不是表 owner，直接 `alembic upgrade` 会报 `must be owner of table ai_models`。因此当前路径为：先在新 release cwd/venv 下用离线模式生成目标区间 SQL，过滤掉 Alembic 自带的事务包裹，再由本机 PostgreSQL owner `postgres` 通过本地 peer 认证、以 `psql -1 -v ON_ERROR_STOP=1` 在单个事务中应用；同一 SQL 更新 `alembic_version`，随后用 owner 连接复核目标 head。
+- 迁移不读取生产 env，也不需要数据库管理员密码：owner 连接走 `sudo -n -u postgres psql -d study` 的本地 peer。生成 SQL 只使用 dialect-only URL，不连接数据库。Alembic/psql 输出写入 state 下 `0600` 日志，屏幕只输出 `migration=applied|not-needed` 与 head。
+- 如果读不到当前 head，脚本拒绝猜测并失败，不会在未知 schema 上继续激活。生成的 SQL 必须包含目标 `alembic_version` 更新；owner apply 失败时单事务回滚。
+- 该 owner-apply 路径面向当前项目的 DDL/静态 SQL 迁移。若以后出现需要在线 Python 数据回填或复杂 `get_bind()` 逻辑的迁移，应单独评审 admin 连接方案，不能默认认为离线 SQL 仍等价。
+- 2026-11-28 首次部署在 migrate 阶段失败：应用角色执行 `ALTER TABLE ai_models ADD COLUMN logo_url` 报 `must be owner of table ai_models`，事务回滚，数据库 head 仍为 `c9d1e5a7b3f2`，`logo_url` 列数为 0。当前 owner-apply 路径即为该故障的修复。
 - 迁移是前向操作。部署失败不会假装存在跨机事务或数据库事务回滚；已验证的 PostgreSQL dump 是恢复点，但是否恢复必须单独决策，且恢复本身具有破坏性。
 
 ## 生产 venv 依赖审计
@@ -135,8 +138,9 @@ gh workflow run deploy.yml --ref main \
 
 ## 本轮边界
 
-- 未配置任何 GitHub 远端 secret。
-- 未真实 SSH 生产、未执行备份/准备/迁移/激活。
+- 已配置 8 项 GitHub Actions secrets（后端/前端各 4 项：host、user、SSH key、known_hosts）。
+- 已真实 SSH 生产并执行首轮备份、双机 prepare/staging、依赖审计；首轮部署 run `46150822071` 在 migrate 阶段因表 owner 失败，迁移未成功、两机均未激活，生产仍是旧 release。
+- owner-apply 路径只应用 Alembic 离线生成 SQL，不手写 schema；生产迁移仍需主代理审阅后重新 dispatch。
 - 未修改 `ci.yml`、`scripts/test-frontend.sh`、既有 release 脚本或业务文件。
 - 本轮推送只自动跑 CI；部署只能由 owner 在 `main` 手动 dispatch。
 
@@ -148,4 +152,4 @@ bash -n scripts/release/deploy-remote.sh
 bash scripts/release/tests/test-deploy-workflow.sh
 ```
 
-测试使用 fake `ssh` / `scp`，不访问网络或生产。覆盖：bash 语法、workflow 审批与 CI 门静态约束、owner/`triggering_actor`/ref/SHA 拒绝、恶意路径拒绝、上传/备份/prepare/依赖审计/迁移/激活命令顺序、prepare 或 migrate 失败后绝不 activate、私钥内容不进入命令日志。
+测试使用 fake `ssh` / `scp`，不访问网络或生产。覆盖：bash 语法、workflow 审批与 CI 门静态约束、owner/`triggering_actor`/ref/SHA 拒绝、恶意路径拒绝、上传/备份/prepare/依赖审计/迁移/激活命令顺序、prepare 或 migrate 失败后绝不 activate、私钥内容不进入命令日志。迁移专属测试还覆盖：离线 SQL 由新 release venv 生成、dialect-only URL、owner `psql -1` 应用、外层 BEGIN/COMMIT 剥离、`alembic_version` 更新断言，以及 owner apply 失败时不写成功结果、head 不变。

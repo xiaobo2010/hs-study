@@ -4,6 +4,9 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_ROOT="${HS_STATE_ROOT:-/var/backups/hs-study}"
 RELEASES_ROOT="${HS_RELEASES_ROOT:-/opt/hs-study/releases}"
+DB_NAME="${HS_DB_NAME:-study}"
+PG_USER="${HS_PG_USER:-postgres}"
+PGBIN="${HS_PGBIN:-/www/server/pgsql/bin}"
 
 log() { printf '[deploy-remote] %s\n' "$*"; }
 die() { printf '[deploy-remote] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -19,7 +22,7 @@ actions:
   prepare-frontend <version> <ts> <package-dir> <previous-frontend-dist>
   check-deps <new-backend-release>
   alembic-head <new-backend-release>
-  migrate <version> <ts> <new-backend-release> <production-env-file> <expected-head>
+  migrate <version> <ts> <new-backend-release> <expected-head>
   activate-backend <version> <ts> <new-backend-release> <previous-backend-release> <alembic-head>
   activate-frontend <version> <ts> <prepared-dist> <previous-frontend-dist> <manifest>
 notes: must run as root; paths must be absolute, shell-safe and free of '..'.
@@ -256,19 +259,6 @@ alembic_head() {
   printf 'target_alembic_head=%s\n' "$head"
 }
 
-extract_database_url() {
-  local env_file="$1" line
-  line="$(sed -n 's/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}DATABASE_URL[[:space:]]*=[[:space:]]*//p' "$env_file" | tail -1)"
-  [ -n "$line" ] || return 1
-  line="${line%$'\r'}"
-  case "$line" in
-    \"*\") line="${line#\"}"; line="${line%\"}" ;;
-    \'*\') line="${line#\'}"; line="${line%\'}" ;;
-  esac
-  [ -n "$line" ] || return 1
-  printf '%s' "$line"
-}
-
 verify_backup_state() {
   local kind="$1" state="$2" line dump
   [ -d "$state" ] || die "backup state dir missing: $state"
@@ -285,47 +275,53 @@ verify_backup_state() {
 }
 
 migrate() {
-  [ "$#" -eq 5 ] || die "migrate expects 5 arguments"
+  [ "$#" -eq 4 ] || die "migrate expects 4 arguments"
   VERSION="$1"
   TS="$2"
-  local release="$3" env_file="$4" expected="$5"
+  local release="$3" expected="$4"
   need_version "$VERSION"
   need_ts "$TS"
   need_abs "$release"
-  need_abs "$env_file"
   valid_head "$expected" || die "invalid expected alembic head"
+  [[ "$DB_NAME" =~ ^[A-Za-z0-9_]+$ ]] || die "invalid db name '$DB_NAME'"
 
   local state="$STATE_ROOT/$VERSION-$TS"
-  local db_url target current logfile
+  local target current psql sql_file apply_file logfile
   verify_backup_state backend "$state"
-  [ -f "$env_file" ] || die "production env file missing: $env_file"
   [ -x "$release/.venv/bin/alembic" ] || die "alembic missing in $release/.venv/bin"
   [ -f "$release/backend/alembic.ini" ] || die "alembic.ini missing in $release/backend"
+  [ "$(id -u)" -eq 0 ] || die "must run as root"
+  command -v sudo >/dev/null || die "sudo is required for owner apply"
+  if [ -x "$PGBIN/psql" ]; then
+    psql="$PGBIN/psql"
+  else
+    psql="$(command -v psql)" || die "psql not found"
+  fi
 
-  db_url="$(extract_database_url "$env_file")" || die "cannot read DATABASE_URL from $env_file"
-  unset DATABASE_URL
   target="$(derive_head "$release")" || die "cannot derive target alembic head from $release"
   [ "$target" = "$expected" ] || die "target head $target != approved expected $expected"
   log "alembic target=$target"
 
   read_current() {
     local out
-    if ! out="$( cd "$release/backend" && DATABASE_URL="$db_url" PYTHONDONTWRITEBYTECODE=1 "$release/.venv/bin/alembic" -c alembic.ini current 2>&1 )"; then
+    if ! out="$(sudo -n -u "$PG_USER" "$psql" -X -d "$DB_NAME" -tAc "select coalesce((select version_num from alembic_version), 'none');" 2>&1)"; then
       printf '%s\n' "$out" > "$state/migration-current.log"
       chmod 0600 "$state/migration-current.log"
       return 1
     fi
-    printf '%s\n' "$out" | sed -n 's/^\([0-9a-f]\{8,40\}\)\([[:space:]].*\)\{0,1\}$/\1/p' | tail -1
+    printf '%s\n' "$out" | tr -d '[:space:]'
   }
 
-  current="$(read_current)" || die "alembic current failed; inspect $state/migration-current.log (contents not printed)"
-  [ -n "$current" ] || die "cannot determine current alembic head; refusing to guess"
+  current="$(read_current)" || die "cannot read current alembic head; inspect $state/migration-current.log (contents not printed)"
+  [[ "$current" =~ ^[0-9a-f]{8,40}$ ]] || die "cannot determine current alembic head; refusing to guess"
   log "alembic current=$current"
 
   if [ "$current" = "$target" ]; then
     log "migration=not-needed (database already at $target)"
     {
       printf 'migration=not-needed\n'
+      printf 'mode=alembic-owner-verified\n'
+      printf 'owner=%s\n' "$PG_USER"
       printf 'head=%s\n' "$target"
       printf 'at=%s\n' "$(date -Iseconds)"
     } > "$state/migration-result.txt"
@@ -333,17 +329,29 @@ migrate() {
     return 0
   fi
 
-  log "migration required: $current -> $target"
+  sql_file="$state/migration-$TS.sql"
+  apply_file="$state/migration-$TS.apply.sql"
   logfile="$state/migration-$TS.log"
-  ( cd "$release/backend" && DATABASE_URL="$db_url" PYTHONDONTWRITEBYTECODE=1 \
-      "$release/.venv/bin/alembic" -c alembic.ini upgrade head ) >> "$logfile" 2>&1 \
-    || die "alembic upgrade failed; inspect $logfile (contents not printed)"
-  chmod 0600 "$logfile"
+  ( cd "$release/backend" && DATABASE_URL="postgresql+asyncpg:///__offline__" PYTHONDONTWRITEBYTECODE=1 \
+      "$release/.venv/bin/alembic" -c alembic.ini upgrade --sql "$current:$target" ) > "$sql_file" 2> "$logfile" \
+    || die "alembic offline SQL generation failed; inspect $logfile (contents not printed)"
+  chmod 0600 "$sql_file" "$logfile"
+  grep -Fq "version_num='$target'" "$sql_file" || die "generated SQL does not set target head"
+  sed -E '/^[[:space:]]*BEGIN;[[:space:]]*$/d; /^[[:space:]]*COMMIT;[[:space:]]*$/d' "$sql_file" > "$apply_file"
+  [ -s "$apply_file" ] || die "generated SQL is empty after transaction wrapper removal"
+  chmod 0600 "$apply_file"
 
-  current="$(read_current)" || die "cannot verify alembic head after upgrade"
+  log "migration owner-apply start owner=$PG_USER db=$DB_NAME"
+  if ! sudo -n -u "$PG_USER" "$psql" -X -d "$DB_NAME" -v ON_ERROR_STOP=1 -1 < "$apply_file" >> "$logfile" 2>&1; then
+    die "owner apply failed and should have rolled back; inspect $logfile (contents not printed)"
+  fi
+
+  current="$(read_current)" || die "cannot verify alembic head after owner apply"
   [ "$current" = "$target" ] || die "post-migration head $current != $target"
   {
     printf 'migration=applied\n'
+    printf 'mode=alembic-offline-owner-psql\n'
+    printf 'owner=%s\n' "$PG_USER"
     printf 'to=%s\n' "$target"
     printf 'at=%s\n' "$(date -Iseconds)"
   } > "$state/migration-result.txt"
@@ -395,7 +403,7 @@ case "$action" in
   prepare-frontend) [ "$#" -eq 4 ] || die "prepare-frontend expects 4 arguments"; require_root; prepare_frontend "$@" ;;
   check-deps) [ "$#" -eq 1 ] || die "check-deps expects 1 argument"; require_root; check_deps "$@" ;;
   alembic-head) [ "$#" -eq 1 ] || die "alembic-head expects 1 argument"; require_root; alembic_head "$@" ;;
-  migrate) [ "$#" -eq 5 ] || die "migrate expects 5 arguments"; require_root; migrate "$@" ;;
+  migrate) [ "$#" -eq 4 ] || die "migrate expects 4 arguments"; require_root; migrate "$@" ;;
   activate-backend) [ "$#" -eq 5 ] || die "activate-backend expects 5 arguments"; require_root; activate_backend "$@" ;;
   activate-frontend) [ "$#" -eq 5 ] || die "activate-frontend expects 5 arguments"; require_root; activate_frontend "$@" ;;
   *) die "unknown action: $action" ;;
