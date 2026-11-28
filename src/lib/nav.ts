@@ -1,5 +1,4 @@
 import {
-  BookMarked,
   BookOpen,
   Camera,
   CalendarDays,
@@ -45,7 +44,6 @@ export const navGroups: NavGroup[] = [
     key: 'chinese',
     items: [
       { to: '/chinese/composition', title: '作文工作台', icon: PenLine },
-      { to: '/chinese/materials', title: '素材库', icon: BookMarked },
       { to: '/chinese/dictation', title: '理解性默写', icon: ScrollText },
     ],
   },

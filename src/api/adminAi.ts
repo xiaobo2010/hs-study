@@ -30,6 +30,7 @@ export interface CreateAdminAiModelInput {
   upstreamName: string
   minPlan?: AdminAiPlanGate | null
   displayName?: string
+  logoUrl?: string | null
   contextWindow?: number | null
   maxOutputTokens?: number | null
   capabilities?: AdminAiModelCapability[]
@@ -42,6 +43,7 @@ export interface UpdateAdminAiModelInput {
   rate?: number
   minPlan?: AdminAiPlanGate | null
   displayName?: string | null
+  logoUrl?: string | null
   enabled?: boolean
   providerId?: number | null
   upstreamName?: string | null

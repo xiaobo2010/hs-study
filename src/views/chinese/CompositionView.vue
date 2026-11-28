@@ -4,15 +4,14 @@ import { useRoute, useRouter } from 'vue-router'
 import EssayWorkspace from './EssayWorkspace.vue'
 import WenshuEssayLibrary from './WenshuEssayLibrary.vue'
 import WenshuLangUp from './WenshuLangUp.vue'
-import WenshuParse from './WenshuParse.vue'
 import WenshuPassages from './WenshuPassages.vue'
 import WenshuPractice from './WenshuPractice.vue'
 import WenshuQuestions from './WenshuQuestions.vue'
-import WenshuRewrite from './WenshuRewrite.vue'
+import WenshuRecap from './WenshuRecap.vue'
 import WenshuWorkbench from './WenshuWorkbench.vue'
 import WenshuDirectory from './WenshuDirectory.vue'
 import { wenshuToast, useWenshuMe } from './wenshuStore'
-import { essayFlowRedirect, findWenshuDirItem, type WenshuViewName } from './wenshuNav'
+import { essayFlowRedirect, findWenshuDirItem, normalizeWenshuView, type WenshuViewName } from './wenshuNav'
 
 const props = defineProps<{ mode?: 'essay' }>()
 
@@ -20,12 +19,7 @@ const route = useRoute()
 const router = useRouter()
 const { state: me, overwriteWithLocal, useRemoteDiscardLocal } = useWenshuMe()
 
-const NAMES: WenshuViewName[] = ['home', 'essays', 'passages', 'cards', 'questions', 'practice', 'langup', 'rewrite', 'parse', 'mine']
-
-const current = computed<WenshuViewName>(() => {
-  const w = route.query.w
-  return typeof w === 'string' && (NAMES as string[]).includes(w) ? w as WenshuViewName : 'home'
-})
+const current = computed<WenshuViewName>(() => normalizeWenshuView(route.query.w) ?? 'home')
 
 const meta = computed(() => findWenshuDirItem(current.value))
 
@@ -81,8 +75,7 @@ watch(current, (w) => {
           <WenshuQuestions v-else-if="current === 'questions'" />
           <WenshuPractice v-else-if="current === 'practice'" />
           <WenshuLangUp v-else-if="current === 'langup'" />
-          <WenshuRewrite v-else-if="current === 'rewrite'" />
-          <WenshuParse v-else-if="current === 'parse'" />
+          <WenshuRecap v-else-if="current === 'recap'" />
         </Transition>
       </div>
     </Transition>

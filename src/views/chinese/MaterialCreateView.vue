@@ -5,6 +5,7 @@ import { BookmarkPlus } from 'lucide-vue-next'
 import { createWritingMaterial } from '@/api/chinese'
 import OcrInput from '@/components/OcrInput.vue'
 import WebSearchButton from '@/components/search/WebSearchButton.vue'
+import CompositionExitHeader from './CompositionExitHeader.vue'
 import WritingMasthead from './WritingMasthead.vue'
 import { materialKinds, splitMaterialTags } from './materialForm'
 import { appendRecognizedText, useWritingLeaveGuard, writingErrorText } from './writingDraft'
@@ -50,18 +51,18 @@ async function saveMaterial() {
 
   try {
     const failure = await router.push('/chinese/materials')
-    if (isNavigationFailure(failure)) error.value = '素材已保存，请点击上方链接返回素材库。'
+    if (isNavigationFailure(failure)) error.value = '素材已保存，点右上角「退出」返回素材库。'
   } catch {
-    error.value = '素材已保存，请点击上方链接返回素材库。'
+    error.value = '素材已保存，点右上角「退出」返回素材库。'
   }
 }
 </script>
 
 <template>
   <div class="min-w-0">
+    <CompositionExitHeader title="录入写作素材" to="/chinese/materials" />
     <WritingMasthead
-      back-to="/chinese/materials"
-      back-label="返回素材库"
+      class="mt-4"
       title="录入写作素材"
       description="记下正文和出处，下次写作直接用。"
       artwork="material"

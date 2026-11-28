@@ -9,6 +9,7 @@ import OcrInput from '@/components/OcrInput.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { CompositionOutline, CompositionTopic } from '@/mock/types'
 import CompositionTopicCard from './CompositionTopicCard.vue'
+import CompositionExitHeader from './CompositionExitHeader.vue'
 import OutlineMindmap from './OutlineMindmap.vue'
 import OutlineTreeEditor from './OutlineTreeEditor.vue'
 import WritingMasthead from './WritingMasthead.vue'
@@ -357,10 +358,10 @@ onMounted(() => {
 
 <template>
   <div class="min-w-0" data-testid="outline-workspace">
+    <CompositionExitHeader v-if="!embedded" title="写作大纲" to="/chinese/composition" />
     <WritingMasthead
       v-if="!embedded"
-      back-to="/chinese/composition"
-      back-label="返回作文工作台"
+      class="mt-4"
       title="写作大纲"
       description="从中心论点出发，安排分论点、论据与分析；生成导图后可继续修改。"
       artwork="outline"

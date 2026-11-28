@@ -2,8 +2,8 @@
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 
 defineProps<{
-  backTo: string
-  backLabel: string
+  backTo?: string
+  backLabel?: string
   title: string
   description: string
   artwork: 'essay' | 'outline' | 'material'

@@ -126,6 +126,7 @@ async def list_models(
         "modelInfo": {
             row.name: {
                 "displayName": row.display_name,
+                "logoUrl": getattr(row, "logo_url", None),
                 "contextWindow": getattr(row, "context_window", None),
                 "maxOutputTokens": getattr(row, "max_output_tokens", None),
                 "capabilities": list(getattr(row, "capabilities", None) or []),

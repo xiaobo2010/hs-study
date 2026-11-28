@@ -743,7 +743,11 @@ async def chat(
     await db.refresh(assistant)
     assistant_id = assistant.id
     user_message_id = user_message.id if user_message is not None else None
-    tool_state = ToolState()
+    tool_state = ToolState(
+        allowed_courseware_ids={
+            token for token in payload.library_item_ids if token.partition(":")[0] == "courseware"
+        }
+    )
     try:
         messages, tool_response = await run_tool_rounds(
             db, user, principal, messages, request_id, use_memory=payload.use_memory,

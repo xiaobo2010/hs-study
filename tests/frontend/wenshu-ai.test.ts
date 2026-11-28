@@ -3,11 +3,15 @@ import test from 'node:test'
 import {
   AI_PROMPT_LIMIT,
   buildLangUpReference,
+  buildRecapInstruction,
   buildReviewInstruction,
   buildRewriteReference,
+  composeRecapPrompt,
   composeReviewPrompt,
   extractRevision,
+  parseRecapReply,
   planCoachPrompt,
+  RECAP_PROMPT_LIMIT,
   shouldPrefillReviewDraft,
   sliceAtBoundary,
   stableReviewKey,
@@ -311,4 +315,113 @@ test('异步 context 就绪预填不覆盖用户已写输入', () => {
   }
   assert.equal(shouldPrefillReviewDraft({ ...base, draft: '用户已经开始写的追问' }), false)
   assert.equal(shouldPrefillReviewDraft({ ...base, prefilledKey: 'aaaa1111' }), false)
+})
+
+const RECAP_REPLY = [
+  '【结构导图】',
+  '```json',
+  '{"title":"科技与诗意","sections":[{"stage":"提出论点","content":"科技先兜住生存的底线"},{"stage":"结论","content":"回扣判断，说明边界"}]}',
+  '```',
+  '【语言诊断】',
+  '1. 开头｜口语词偏多｜换成书面判断',
+  '- 中段｜长句失控｜在转折处断句',
+  '【修改稿】',
+  '科技兜住生存的底线，也托得起精神的诗意。这一稿删掉了口语词，句子更清楚。',
+  '【改动理由】',
+  '删了口语，拆了长句。',
+].join('\n')
+
+test('复盘指令要求结构导图、语言诊断与修改稿分区输出', () => {
+  const instruction = buildRecapInstruction()
+  assert.match(instruction, /【结构导图】/)
+  assert.match(instruction, /【语言诊断】/)
+  assert.match(instruction, /【修改稿】/)
+  assert.match(instruction, /【改动理由】/)
+  assert.match(instruction, /可能误报/)
+  assert.match(instruction, /不要声称看过全文/)
+})
+
+test('parseRecapReply 解析 JSON 结构导图、语言诊断与修改稿', () => {
+  const result = parseRecapReply(RECAP_REPLY)
+  assert.equal(result.outlineSource, 'json')
+  assert.ok(result.outline)
+  assert.equal(result.outline.title, '科技与诗意')
+  assert.equal(result.outline.sections.length, 2)
+  assert.equal(result.outline.sections[0].stage, '提出论点')
+  assert.deepEqual(result.language, ['开头｜口语词偏多｜换成书面判断', '中段｜长句失控｜在转折处断句'])
+  assert.equal(result.revision.confidence, 'marker')
+  assert.match(result.revision.draft, /科技兜住生存的底线/)
+  assert.doesNotMatch(result.revision.draft, /删了口语/)
+})
+
+test('parseRecapReply 结构导图不是 JSON 时按行兜底，仍给出 sections', () => {
+  const reply = [
+    '【结构导图】',
+    '开头：提出论点，先立判断',
+    '分论点一：从条件说起',
+    '结论：回扣',
+    '【语言诊断】',
+    '暂无明显语病。',
+  ].join('\n')
+  const result = parseRecapReply(reply)
+  assert.equal(result.outlineSource, 'lines')
+  assert.ok(result.outline)
+  assert.equal(result.outline.sections.length, 3)
+  assert.equal(result.outline.sections[0].stage, '开头')
+  assert.equal(result.outline.sections[0].content, '提出论点，先立判断')
+  assert.deepEqual(result.language, ['暂无明显语病。'])
+  assert.equal(result.revision.confidence, 'none')
+})
+
+test('parseRecapReply 缺分区时不编造：结构与语言都空着', () => {
+  const result = parseRecapReply('这段话没有任何分区标记，只是一个说明。')
+  assert.equal(result.outline, null)
+  assert.equal(result.outlineSource, 'none')
+  assert.deepEqual(result.language, [])
+  assert.equal(result.revision.confidence, 'none')
+  assert.equal(result.revision.draft, '')
+})
+
+test('复盘预算高于片段评审上限，且预算含原文与结构格式指令', () => {
+  assert.ok(RECAP_PROMPT_LIMIT > AI_PROMPT_LIMIT, '复盘预算应高于片段评审的 2000 字')
+  assert.ok(RECAP_PROMPT_LIMIT <= 4000, '复盘预算不得超过教练接口单条 4000 字上限')
+  const body = '科技与诗意这一判断成立，因为技术先把人从生存焦虑里解放出来。'.repeat(45)
+  assert.ok(body.length >= 1200, '用常见作文长度的原文')
+  const plan = composeRecapPrompt('题目：科技与诗意', body, '机器参考数据：可能误报。')
+  assert.equal(plan.needsConfirm, false)
+  assert.equal(plan.bodyTruncated, false)
+  assert.equal(plan.bodySent, plan.bodyTotal)
+  assert.match(plan.prompt, /【结构导图】/)
+  assert.match(plan.prompt, /【语言诊断】/)
+  assert.match(plan.prompt, /题目：科技与诗意/)
+  assert.match(plan.prompt, /待复盘片段/)
+  assert.match(plan.prompt, /机器参考数据/)
+  assert.ok(plan.prompt.length <= plan.limit)
+})
+
+test('正文 2500 字＋参考 1200 字：最终 prompt 不超 4000，正文全文保留', () => {
+  const body = '这一判断成立，因为技术先把人从生存焦虑里解放出来，也留下新的边界问题。'.repeat(72)
+  assert.ok(body.length >= 2500 && body.length <= 2600, `正文取 2500 字左右，实际 ${body.length}`)
+  const reference = Array.from({ length: 60 }, (_, i) => `参考行 ${i}：规则命中一条说明文字，可能误报。`).join('\n')
+  assert.ok(reference.length >= 1200, `参考取 1200 字以上，实际 ${reference.length}`)
+  const plan = composeRecapPrompt('', body, reference)
+  assert.equal(plan.needsConfirm, false)
+  assert.equal(plan.bodyTruncated, false)
+  assert.equal(plan.bodySent, plan.bodyTotal, '正文必须完整发送')
+  assert.ok(plan.prompt.includes(body.slice(-20)), '正文结尾要在 prompt 里（全文保留）')
+  assert.equal(plan.referenceTruncated, true, '超预算先截参考')
+  assert.ok(plan.referenceSent < plan.referenceTotal)
+  assert.match(plan.prompt, /机器参考共/)
+  assert.ok(plan.prompt.length <= 4000, `最终 prompt ${plan.prompt.length} 字超过接口上限`)
+})
+
+test('原文超复盘预算时明确截断说明，且提示保留原文', () => {
+  const body = '这是一段用于撑长原文的句子，超过复盘预算。'.repeat(300)
+  const plan = composeRecapPrompt('', body, '机器参考数据：可能误报。')
+  assert.equal(plan.needsConfirm, true)
+  assert.equal(plan.bodyTruncated, true)
+  assert.ok(plan.bodySent < plan.bodyTotal)
+  assert.match(plan.prompt, /只发送前/)
+  assert.match(plan.prompt, /未包含/)
+  assert.ok(plan.prompt.length <= plan.limit, `提示 ${plan.prompt.length} 字超限`)
 })

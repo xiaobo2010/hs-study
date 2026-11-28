@@ -6,7 +6,7 @@ import { uploadCourseware, type CoursewareMeta } from '@/api/courseware'
 import { useMock } from '@/lib/mode'
 import { describeUploadError, oversizeMessage } from './uploadErrors'
 
-export interface CoursewarePagePreview { number: number; title: string; text: string; html: string }
+export interface CoursewarePagePreview { number: number; title: string; text: string; html: string; readingHtml?: string; fontFamilies?: string[]; headings?: Array<{ level: number; text: string }> }
 export interface CoursewareLocalPreview { id: string; title: string; sourceType: 'html'; pages: CoursewarePagePreview[]; createdAt: string }
 
 const emit = defineEmits<{ preview: [document: CoursewareLocalPreview]; uploaded: [courseware: CoursewareMeta]; notice: [message: string] }>()

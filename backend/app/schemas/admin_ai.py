@@ -1,5 +1,10 @@
+import base64
+import binascii
+import io
+import warnings
 from typing import Literal
 
+from PIL import Image, UnidentifiedImageError
 from pydantic import Field, field_validator, model_validator
 
 from app.schemas.common import APIModel
@@ -8,6 +13,60 @@ PlanGate = Literal["free", "premium", "ultra", "owner"]
 ModelCapability = Literal["text", "vision", "reasoning", "thinking_toggle"]
 
 _REASONING_EFFORT_MAX = 32
+_LOGO_MAX_BYTES = 128 * 1024
+_LOGO_MAX_ENCODED = ((_LOGO_MAX_BYTES + 2) // 3) * 4 + 64
+_LOGO_CANONICAL_MEDIA = {
+    "image/png": "image/png",
+    "image/jpeg": "image/jpeg",
+    "image/jpg": "image/jpeg",
+    "image/webp": "image/webp",
+}
+_LOGO_FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
+
+
+def clean_logo_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    header, separator, payload = text.partition(",")
+    if not separator or not header.lower().startswith("data:") or ";base64" not in header.lower():
+        raise ValueError("logo must be a base64 data URL")
+    media = header[len("data:") :].split(";", 1)[0].strip().lower()
+    if media not in _LOGO_CANONICAL_MEDIA:
+        raise ValueError("logo must be a PNG, JPEG or WebP data URL")
+    if len(payload) > _LOGO_MAX_ENCODED:
+        raise ValueError("logo must be smaller than 128KB")
+    if any(character.isspace() for character in payload):
+        raise ValueError("logo data must not contain whitespace")
+    try:
+        raw = base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError("logo data is not valid base64") from None
+    if not raw:
+        raise ValueError("logo image is empty")
+    if len(raw) >= _LOGO_MAX_BYTES:
+        raise ValueError("logo must be smaller than 128KB")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(raw)) as image:
+                image_format = (image.format or "").upper()
+                image.verify()
+    except (
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+    ):
+        raise ValueError("logo is not a valid image") from None
+    expected_media = _LOGO_FORMATS.get(image_format)
+    if expected_media is None or expected_media != _LOGO_CANONICAL_MEDIA[media]:
+        raise ValueError("logo format does not match its media type")
+    encoded = base64.b64encode(raw).decode("ascii")
+    return f"data:{expected_media};base64,{encoded}"
 
 
 def _dedupe(values: list[str]) -> list[str]:
@@ -32,6 +91,7 @@ def _clean_efforts(values: list[str]) -> list[str]:
 class AiModelCreate(APIModel):
     name: str = Field(min_length=1, max_length=128)
     display_name: str | None = Field(default=None, max_length=128)
+    logo_url: str | None = Field(default=None, max_length=_LOGO_MAX_ENCODED + 64)
     provider_id: int = Field(gt=0)
     upstream_name: str = Field(min_length=1, max_length=128)
     context_window: int | None = Field(default=None, gt=0)
@@ -74,11 +134,17 @@ class AiModelCreate(APIModel):
             self.default_reasoning_effort = effort
         return self
 
+    @field_validator("logo_url")
+    @classmethod
+    def clean_logo(cls, value: str | None) -> str | None:
+        return clean_logo_url(value)
+
 
 class AiModelPatch(APIModel):
     rate: float | None = Field(default=None, gt=0)
     min_plan: PlanGate | None = None
     display_name: str | None = Field(default=None, max_length=128)
+    logo_url: str | None = Field(default=None, max_length=_LOGO_MAX_ENCODED + 64)
     enabled: bool | None = None
     provider_id: int | None = Field(default=None, gt=0)
     upstream_name: str | None = Field(default=None, min_length=1, max_length=128)
@@ -119,6 +185,11 @@ class AiModelPatch(APIModel):
     @classmethod
     def dedupe_capabilities(cls, value: list[str] | None) -> list[str] | None:
         return None if value is None else _dedupe(value)
+
+    @field_validator("logo_url")
+    @classmethod
+    def clean_logo(cls, value: str | None) -> str | None:
+        return clean_logo_url(value)
 
 
 class AiProviderCreate(APIModel):

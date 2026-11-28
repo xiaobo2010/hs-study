@@ -4,8 +4,6 @@ import {
   BookMarked,
   BookOpenText,
   FileText,
-  Layers,
-  PenLine,
   Quote,
   ScanLine,
   Sparkles,
@@ -21,12 +19,37 @@ export type WenshuViewName =
   | 'questions'
   | 'practice'
   | 'langup'
-  | 'rewrite'
-  | 'parse'
+  | 'recap'
   | 'mine'
 
-export function goW(router: Router, name: WenshuViewName, extra: Record<string, string> = {}): void {
-  void router.push({ path: '/chinese/composition', query: { w: name, ...extra } })
+export type WenshuViewAlias = WenshuViewName | 'rewrite' | 'parse'
+
+export const WENSHU_VIEWS: readonly WenshuViewName[] = [
+  'home',
+  'essays',
+  'passages',
+  'cards',
+  'questions',
+  'practice',
+  'langup',
+  'recap',
+  'mine',
+]
+
+const LEGACY_VIEWS: Record<string, WenshuViewName> = {
+  rewrite: 'recap',
+  parse: 'recap',
+}
+
+export function normalizeWenshuView(value: unknown): WenshuViewName | null {
+  if (typeof value !== 'string' || !value) return null
+  const legacy = LEGACY_VIEWS[value]
+  if (legacy) return legacy
+  return (WENSHU_VIEWS as readonly string[]).includes(value) ? (value as WenshuViewName) : null
+}
+
+export function goW(router: Router, name: WenshuViewAlias, extra: Record<string, string> = {}): void {
+  void router.push({ path: '/chinese/composition', query: { w: normalizeWenshuView(name) ?? name, ...extra } })
 }
 
 export function goMaterials(router: Router, card?: string): void {
@@ -64,7 +87,6 @@ export const wenshuDirectory: WenshuDirGroup[] = [
   {
     label: '积累取用',
     items: [
-      { key: 'materials', title: '素材库', desc: '公开素材与个人素材', icon: Layers, path: '/chinese/materials' },
       { key: 'questions', title: '真题题库', desc: '真题、关键词与角度', icon: FileText, path: '/chinese/composition', query: { w: 'questions' } },
     ],
   },
@@ -73,8 +95,7 @@ export const wenshuDirectory: WenshuDirGroup[] = [
     items: [
       { key: 'practice', title: '作文写作', desc: '审题、提纲、写作与评改', icon: Target, path: '/chinese/composition', query: { w: 'practice' } },
       { key: 'langup', title: '语言升格', desc: '议论文的观点与论证表达', icon: Sparkles, path: '/chinese/composition', query: { w: 'langup' } },
-      { key: 'rewrite', title: '片段修改', desc: '形式体检与改写', icon: PenLine, path: '/chinese/composition', query: { w: 'rewrite' } },
-      { key: 'parse', title: '结构分析', desc: '拆解段落范式与形式要素', icon: ScanLine, path: '/chinese/composition', query: { w: 'parse' } },
+      { key: 'recap', title: '写作复盘', desc: '结构与语言的 AI 体检和改写', icon: ScanLine, path: '/chinese/composition', query: { w: 'recap' } },
       { key: 'mine', title: '我的练习', desc: '存稿、批注与收藏', icon: UserRound, path: '/library', query: { tab: 'practice' } },
     ],
   },

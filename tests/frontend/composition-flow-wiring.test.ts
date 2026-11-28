@@ -106,11 +106,47 @@ test('首页书库概览换成快捷入口', () => {
   const src = read('src/views/chinese/WenshuWorkbench.vue')
   assert.ok(!src.includes('书 库 概 览'))
   assert.ok(src.includes('快 捷 入 口'))
-  for (const entry of ['范文库', '语段赏析', '素材库', '真题题库', '语言升格', '结构分析', '习作库']) {
+  for (const entry of ['范文库', '语段赏析', '真题题库', '语言升格', '写作复盘', '习作库']) {
     assert.ok(src.includes(entry), `缺快捷入口：${entry}`)
+  }
+  for (const gone of ['素材库', '片段修改', '结构分析']) {
+    assert.ok(!src.includes(gone), `入口应删掉：${gone}`)
   }
   assert.ok(src.includes('每日一言'))
   assert.ok(src.includes('今日素材'))
+})
+
+test('每日一句与今日素材预览高度、行高与操作区对齐统一', () => {
+  const src = read('src/views/chinese/WenshuWorkbench.vue')
+  assert.ok(src.includes('items-stretch'), '两卡要等高拉伸')
+  assert.ok(src.includes('dailyText('))
+  assert.ok(src.includes('dailyTextClipped('))
+  assert.equal(count(src, 'min-h-[10rem]'), 2, '两卡正文预览区最小高度一致')
+  assert.equal(count(src, 'min-h-[10rem] break-words font-display text-lg leading-8 text-ink'), 2, '两卡正文行高一致')
+  assert.ok(!src.includes('slice(0, 110)'), '收起态不靠模板硬截断')
+  assert.ok(!src.includes("split('；')[0]"), '适用说明不丢尾部')
+})
+
+test('全屏退出统一走 CompositionExitHeader 的显式 exit 回调', () => {
+  const header = read('src/views/chinese/CompositionExitHeader.vue')
+  assert.ok(header.includes('exit?: () => void | Promise<void>'))
+  assert.ok(!header.includes('useAttrs'), '不能靠 attrs 判定 exit 监听（会被 emits 声明吞掉）')
+  assert.ok(!header.includes('defineEmits'))
+  assert.ok(header.includes('btn-ghost h-8 px-2'))
+  assert.ok(header.includes('退出'))
+
+  const practice = read('src/views/chinese/WenshuPractice.vue')
+  assert.ok(practice.includes(':exit="exitFlow"'))
+  assert.ok(practice.includes('flushWenshuMe'))
+
+  const review = read('src/views/chinese/WenshuAiReview.vue')
+  assert.ok(review.includes('btn-ghost h-8 px-2'))
+
+  for (const rel of ['src/views/chinese/EssayWorkspace.vue', 'src/views/chinese/OutlineWorkspace.vue', 'src/views/chinese/MaterialCreateView.vue']) {
+    const src = read(rel)
+    assert.ok(src.includes('<CompositionExitHeader'), `${rel} 要用统一退出头`)
+    assert.ok(!src.includes('back-to'), `${rel} 左上返回链接应删掉`)
+  }
 })
 
 test('范文库与语段赏析只按六大母题筛选', () => {

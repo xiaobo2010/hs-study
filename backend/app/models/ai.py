@@ -79,6 +79,7 @@ class AiModel(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(128), unique=True, index=True, nullable=False)
     display_name: Mapped[str | None] = mapped_column(String(128))
+    logo_url: Mapped[str | None] = mapped_column(Text)
     provider_id: Mapped[int | None] = mapped_column(
         ForeignKey("ai_providers.id", ondelete="SET NULL"), index=True
     )

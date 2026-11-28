@@ -139,7 +139,7 @@ export function buildLangUpReference(input: LangUpReferenceInput): string {
 }
 
 export type ReviewMode = 'rewrite' | 'langup'
-export type ExtractMode = ReviewMode | 'exemplar'
+export type ExtractMode = ReviewMode | 'exemplar' | 'recap'
 
 export interface ExtractedRevision {
   full: string
@@ -394,6 +394,173 @@ export function composeReviewPrompt(
     referenceLabel: '机器参考数据',
     limit,
   })
+}
+
+export const RECAP_OUTLINE_MAX_SECTIONS = 16
+
+export const RECAP_PROMPT_LIMIT = 4000
+
+export interface RecapOutlineLike {
+  title: string
+  sections: { stage: string; content: string }[]
+}
+
+export interface RecapReplyParse {
+  outline: RecapOutlineLike | null
+  outlineSource: 'json' | 'lines' | 'none'
+  language: string[]
+  revision: ExtractedRevision
+}
+
+export function buildRecapInstruction(): string {
+  return [
+    '你是高中议论文写作教练。这是一次明确的写作复盘请求，请直接交付，不要分步引导，也不要把问题抛回给我。',
+    '请严格按下面的格式输出，方便我分区展示：',
+    '【结构导图】',
+    '只放一个 JSON 对象，不要多余说明（可放进 ```json 代码围栏）：{"title":"中心判断","sections":[{"stage":"结构位置短标签","content":"该处实际承担的功能与内容概括"}]}。sections 顺序按文章实际行文顺序，忠实拆解这篇的结构，不要重新设计、不要给改进建议。',
+    '【语言诊断】',
+    '给 3—6 条语言表达诊断，每条一行，格式：位置｜问题｜怎么改。只评句式、用词、衔接与语病，不评结构与立意。',
+    '【修改稿】',
+    '给出一版完整修改稿，保留原意和原有材料，不编造事实、不替我更换中心论点；删口语套话、拆长句、补上缺失的分析，判断准确优先，不必刻意对举。这一段只放可直接采用的连续正文，不要放评价、编号说明或代码围栏。',
+    '【改动理由】',
+    '用不超过 3 条短句说明为什么这样改。',
+    '下面的「机器参考数据」由本地规则引擎自动生成，可能误报，只能当参考：与原文冲突时以你的判断为准，不要把它当成评分或权威结论。若消息里带截断说明，只复盘你实际看到的片段，不要声称看过全文。',
+  ].join('\n')
+}
+
+export function composeRecapPrompt(
+  question: string,
+  body: string,
+  reference: string,
+  limit = RECAP_PROMPT_LIMIT,
+): CoachPromptPlan {
+  const instruction = `${buildRecapInstruction()}\n\n我的补充要求：${question.trim()}`
+  return planCoachPrompt({
+    instruction,
+    bodyLabel: '待复盘片段',
+    body,
+    reference,
+    referenceLabel: '机器参考数据',
+    limit,
+  })
+}
+
+export interface RecapReferenceInput extends RewriteReferenceInput {
+  paragraphRoles?: string[]
+  quoteCount?: number
+}
+
+export function buildRecapReference(input: RecapReferenceInput): string {
+  const base = buildRewriteReference(input)
+  const extra: string[] = []
+  if (input.paragraphRoles?.length) {
+    extra.push(`- 规则粗判的段落功能：${clip(input.paragraphRoles.join('；'), 160)}（可能误判）。`)
+  }
+  if (typeof input.quoteCount === 'number') extra.push(`- 规则摘出的金句：${input.quoteCount} 句（只作参考）。`)
+  if (!extra.length) return base
+  return capWithNote([base, ...extra], input.maxChars ?? REFERENCE_MAX, '规则参考').text
+}
+
+const RECAP_SECTION_PATTERN = /【\s*([^】]{1,16}?)\s*】/g
+
+function recapSections(text: string): Map<string, string> {
+  const source = String(text || '')
+  const marks = [...source.matchAll(RECAP_SECTION_PATTERN)]
+  const out = new Map<string, string>()
+  marks.forEach((mark, index) => {
+    const start = mark.index! + mark[0].length
+    const end = index + 1 < marks.length ? marks[index + 1]!.index! : source.length
+    const key = mark[1]!.trim()
+    if (key && !out.has(key)) out.set(key, source.slice(start, end).trim())
+  })
+  return out
+}
+
+function pickRecapSection(sections: Map<string, string>, names: readonly string[]): string {
+  for (const name of names) {
+    const hit = sections.get(name)
+    if (hit && hit.trim()) return hit.trim()
+  }
+  return ''
+}
+
+function asRecapOutline(value: unknown): RecapOutlineLike | null {
+  const rec = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+  const title = typeof rec.title === 'string' ? rec.title.trim().slice(0, 40) : ''
+  const raw = Array.isArray(rec.sections) ? rec.sections : []
+  const sections: { stage: string; content: string }[] = []
+  for (const entry of raw.slice(0, RECAP_OUTLINE_MAX_SECTIONS * 2)) {
+    const r = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {}
+    const stage = typeof r.stage === 'string' ? r.stage.trim().slice(0, 24) : ''
+    const content = typeof r.content === 'string' ? r.content.trim().slice(0, 400) : ''
+    if (!stage && !content) continue
+    sections.push({ stage, content })
+    if (sections.length >= RECAP_OUTLINE_MAX_SECTIONS) break
+  }
+  return sections.length ? { title, sections } : null
+}
+
+function outlineFromJson(body: string): RecapOutlineLike | null {
+  const fenced = /```[a-zA-Z]*\s*([\s\S]*?)```/.exec(body)
+  for (const raw of [fenced?.[1] ?? '', body]) {
+    const start = raw.indexOf('{')
+    const end = raw.lastIndexOf('}')
+    if (start < 0 || end <= start) continue
+    try {
+      const parsed = asRecapOutline(JSON.parse(raw.slice(start, end + 1)))
+      if (parsed) return parsed
+    } catch {
+      continue
+    }
+  }
+  return null
+}
+
+function outlineFromLines(body: string): RecapOutlineLike | null {
+  const lines = body
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^[\s\-*·•\d.、)）：:]+$/, '').replace(/^[\s\-*·•\d.、)）]+/, '').trim())
+    .filter(Boolean)
+  const sections: { stage: string; content: string }[] = []
+  for (const line of lines.slice(0, RECAP_OUTLINE_MAX_SECTIONS)) {
+    const pair = /^([^：:｜|]{1,12})[：:｜|]\s*(.+)$/.exec(line)
+    if (pair) sections.push({ stage: pair[1]!.trim(), content: pair[2]!.trim().slice(0, 400) })
+    else sections.push({ stage: `第 ${sections.length + 1} 段`, content: line.slice(0, 400) })
+  }
+  return sections.length ? { title: '', sections } : null
+}
+
+function languageFromSection(body: string): string[] {
+  return body
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^(?:[-*·•]|\d+[.、)）])\s*/, '').trim())
+    .filter(Boolean)
+    .slice(0, 8)
+}
+
+export function parseRecapReply(full: string): RecapReplyParse {
+  const text = String(full || '')
+  const sections = recapSections(text)
+  const outlineBody = pickRecapSection(sections, ['结构导图', '结构导图（JSON）', '结构', '导图'])
+  let outline: RecapOutlineLike | null = null
+  let outlineSource: 'json' | 'lines' | 'none' = 'none'
+  if (outlineBody) {
+    outline = outlineFromJson(outlineBody)
+    if (outline) {
+      outlineSource = 'json'
+    } else {
+      outline = outlineFromLines(outlineBody)
+      if (outline) outlineSource = 'lines'
+    }
+  }
+  const language = languageFromSection(pickRecapSection(sections, ['语言诊断', '表达诊断', '语言']))
+  let revisionSource = text
+  if (outlineBody) {
+    const at = text.indexOf(outlineBody)
+    if (at >= 0) revisionSource = text.slice(0, at) + text.slice(at + outlineBody.length)
+  }
+  const revision = extractRevision(revisionSource, 'recap')
+  return { outline, outlineSource, language, revision }
 }
 
 export type WriteAssistMode = 'exemplar' | 'help'

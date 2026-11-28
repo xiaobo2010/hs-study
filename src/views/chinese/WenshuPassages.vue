@@ -228,10 +228,10 @@ async function adoptRevision(p: WenshuMyPassage): Promise<void> {
 
 function sendToRewrite(p: WenshuMyPassage): void {
   void import('./wenshuStore').then(({ setHandoff }) => {
-    setHandoff({ target: 'rewrite', text: p.rev ? p.rev.t : p.text })
+    setHandoff({ target: 'recap', text: p.rev ? p.rev.t : p.text })
   })
-  goW(router, 'rewrite', { from: 'pass:' + p.id })
-  showToast('已带入片段修改')
+  goW(router, 'recap', { from: 'pass:' + p.id })
+  showToast('已带入写作复盘')
 }
 
 async function saveRevision(p: WenshuMyPassage, text: string, kind: string, notes: string[]): Promise<void> {
@@ -397,8 +397,8 @@ async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
                   <MessageCircle class="h-3.5 w-3.5" aria-hidden="true" />请教练批改仿写
                 </button>
                 <button type="button" class="btn-ghost h-8" :disabled="!noteOf(p.id).trim()" @click="copyText(noteOf(p.id), '仿写已复制')">复制我的仿写</button>
-                <button type="button" class="btn-ghost h-8" :disabled="!noteOf(p.id).trim()" @click="mutate((m) => { m.drafts.rewrite = noteOf(p.id) }); goW(router, 'rewrite', { from: 'note:' + p.id })">
-                  <PenLine class="h-3.5 w-3.5" aria-hidden="true" />送去片段修改
+                <button type="button" class="btn-ghost h-8" :disabled="!noteOf(p.id).trim()" @click="mutate((m) => { m.drafts.rewrite = noteOf(p.id) }); goW(router, 'recap', { from: 'note:' + p.id })">
+                  <PenLine class="h-3.5 w-3.5" aria-hidden="true" />送去写作复盘
                 </button>
               </div>
             </div>

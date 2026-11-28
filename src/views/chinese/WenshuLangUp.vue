@@ -311,8 +311,8 @@ function sendToDiagnose(): void {
     return
   }
   mutate((m) => { m.drafts.rewrite = txt })
-  goW(router, 'rewrite', { from: 'langup:' + d.id })
-  showToast('已带入片段修改')
+  goW(router, 'recap', { from: 'langup:' + d.id })
+  showToast('已带入写作复盘')
 }
 
 const reviewReference = computed(() => {
@@ -486,7 +486,7 @@ watch(() => auth.user?.id, () => {
                 <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05]" @click="showDemoPanel">写完看示例</button>
                 <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05] disabled:opacity-40" :disabled="savingDraft" @click="pushVersion(false)">{{ savingDraft ? '保存中…' : '保存到我的练习' }}</button>
                 <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05] disabled:opacity-40" :disabled="savingDraft" @click="pushVersion(true)">{{ savingDraft ? '保存中…' : '保存并再写一版' }}</button>
-                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05]" @click="sendToDiagnose">送去修改</button>
+                <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05]" @click="sendToDiagnose">送去写作复盘</button>
                 <button type="button" class="h-11 whitespace-nowrap px-2 text-sm text-ink-soft transition-colors hover:bg-ink/[0.05] disabled:opacity-40" :disabled="!draft.trim()" @click="copyText(draft, '仿写已复制')">复制</button>
                 <button type="button" class="h-11 whitespace-nowrap px-2 text-sm font-medium text-chinese transition-colors hover:bg-chinese/[0.06]" @click="openReview">AI 评审升格</button>
               </div>
@@ -609,7 +609,7 @@ watch(() => auth.user?.id, () => {
             <button type="button" class="btn-ghost h-9 disabled:opacity-40" :disabled="savingDraft" @click="pushVersion(true)">{{ savingDraft ? '保存中…' : '保存并再写一版' }}</button>
             <button type="button" class="btn-ghost h-9" @click="nextDrill">下一组 →</button>
             <RouterLink to="/library?tab=practice" class="btn-ghost h-9">去我的练习看存稿</RouterLink>
-            <button type="button" class="btn-ghost h-9" @click="sendToDiagnose">把我的升格稿送去修改</button>
+            <button type="button" class="btn-ghost h-9" @click="sendToDiagnose">把我的升格稿送去写作复盘</button>
             <button type="button" class="btn-ghost h-9" @click="copyText(current.demo, '示例已复制')">复制示例</button>
             <button type="button" class="btn-ghost h-9" @click="tab = 'lex'">去词库</button>
             <span class="self-center inline-flex items-center gap-1 text-xs text-ink-faint"><Sparkles class="h-3.5 w-3.5" aria-hidden="true" />示例来自书库</span>

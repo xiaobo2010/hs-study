@@ -12,6 +12,7 @@ import UsageMeter from '@/components/account/UsageMeter.vue'
 import {
   accountPlanBadgeClass,
   accountPlanLabel,
+  accountPlanTagline,
   formatBytes,
   formatDate,
   planRows,
@@ -77,7 +78,7 @@ const matrix = computed(() =>
       tone: family,
       active: effectivePlan.value !== null && String(effectivePlan.value) === key,
       upcoming: plan === null && plansError.value === '',
-      tagline: key === 'ultra' ? 'Plus 的两倍权益' : '',
+      tagline: accountPlanTagline(key),
       rows: planRows(plan),
     }
   }),
@@ -181,25 +182,24 @@ onMounted(async () => {
         </div>
 
         <div class="relative mt-6 grid gap-5 sm:grid-cols-2">
-          <div class="rounded-xl bg-ink/[0.03] p-4">
+          <div class="min-w-0">
             <template v-if="status">
               <UsageMeter
-                v-if="status.fuel.daily"
+                v-if="status.fuel.daily || afUnlimited"
                 label="每日 AF"
-                :used="status.fuel.daily.used"
-                :limit="status.fuel.daily.limit"
+                :used="status.fuel.daily ? status.fuel.daily.used : null"
+                :limit="status.fuel.daily ? status.fuel.daily.limit : null"
                 :unlimited="afUnlimited"
+                missing-text="今日用量暂未提供"
               />
-              <p v-else class="text-2xs text-ink-faint">
-                {{ afUnlimited ? '每日不限额；今日用量暂未提供' : '每日 AF：接口暂未提供每日额度。' }}
-              </p>
+              <p v-else class="text-2xs text-ink-faint">每日 AF：接口暂未提供每日额度。</p>
             </template>
             <p v-else class="text-[13px] text-danger">
               每日 AF 暂不可用{{ statusError ? `：${statusError}` : '' }}
             </p>
           </div>
 
-          <div class="rounded-xl bg-ink/[0.03] p-4">
+          <div class="min-w-0">
             <UsageMeter
               v-if="status"
               label="每月 AF"
@@ -212,7 +212,7 @@ onMounted(async () => {
             </p>
           </div>
 
-          <div class="rounded-xl bg-ink/[0.03] p-4">
+          <div class="min-w-0">
             <UsageMeter
               v-if="storageView"
               label="存储空间"
@@ -228,7 +228,7 @@ onMounted(async () => {
             </p>
           </div>
 
-          <div class="rounded-xl bg-ink/[0.03] p-4">
+          <div class="min-w-0">
             <template v-if="memoryQuota">
               <UsageMeter
                 label="记忆条目"

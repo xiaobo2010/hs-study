@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
@@ -13,6 +14,7 @@ from app.ai.providers import UpstreamError
 from app.core.deps import CurrentUser
 from app.db.engine import SessionLocal
 from app.models import CoachMessage, MemoryItem, User
+from app.models.library import Courseware, LibraryResource
 from app.models.ai import AiUsageLog
 from app.services import coach_context_cache, coach_tools
 from app.services.coach_tools import (
@@ -84,6 +86,27 @@ def fake_completions(monkeypatch, rounds):
 def user_context(user):
     return CurrentUser(id=user.id, role=user.role, plan=user.plan,
                        username=user.username, authentik_uid=user.authentik_uid, email=None, name=None)
+
+
+def seed_courseware(pages, uid="uid-student"):
+    async def seed():
+        async with SessionLocal() as db:
+            user = (await db.scalars(select(User).where(User.authentik_uid == uid))).one()
+            resource = LibraryResource(
+                user_id=user.id, kind="courseware", title="课件讲义",
+                summary="课件", status="ready", size_bytes=100, source_type="pptx",
+            )
+            db.add(resource)
+            await db.flush()
+            db.add(Courseware(
+                resource_id=resource.id, user_id=user.id, source_type="pptx",
+                original_name="slides.pptx", status="ready", page_count=len(pages),
+                converted_bytes=100, pages=pages,
+            ))
+            await db.commit()
+            return f"courseware:{resource.id}"
+
+    return run(seed())
 
 
 def test_gateway_allowlist_rejects_public_tools_and_forged_schemas(client):
@@ -497,4 +520,144 @@ def test_client_generator_close_keeps_artifacts_aborted_and_settles(client, monk
             assert message.meta["aborted"] is True
             assert len(message.meta["artifacts"]) == 1
             assert len((await db.scalars(select(AiUsageLog))).all()) == 3
+    run(check())
+
+
+def test_read_courseware_pages_requires_attachment_and_ownership(client):
+    client.get("/api/v1/coach/sessions", headers=auth_headers())
+    client.get("/api/v1/coach/sessions", headers=auth_headers(uid="other", username="other"))
+    own = seed_courseware([
+        {"number": 1, "title": "第一页", "text": "自己的课件正文"},
+        {"number": 2, "title": "第二页", "text": "第二页正文"},
+    ])
+    other = seed_courseware([
+        {"number": 1, "title": "别人的", "text": "别人的课件正文"},
+    ], uid="other")
+
+    async def check():
+        async with SessionLocal() as db:
+            users = list((await db.scalars(select(User).order_by(User.id))).all())
+            student = user_context(users[0])
+            args = json.dumps({"itemId": own, "pages": [1, 2]})
+            with pytest.raises(ValueError, match="courseware_not_attached"):
+                await execute_tool(db, student, "read_courseware_pages", args, use_memory=False,
+                                   request_id="r", call_id="c", state=ToolState())
+
+            result = await execute_tool(
+                db, student, "read_courseware_pages", args, use_memory=False,
+                request_id="r", call_id="c",
+                state=ToolState(allowed_courseware_ids={own}),
+            )
+            assert [section["page"] for section in result["pages"]] == [1, 2]
+            assert result["pages"][0]["text"] == "自己的课件正文"
+
+            with pytest.raises(ValueError, match="courseware_not_attached"):
+                await execute_tool(
+                    db, student, "read_courseware_pages",
+                    json.dumps({"itemId": other, "pages": [1]}), use_memory=False,
+                    request_id="r", call_id="c", state=ToolState(allowed_courseware_ids={own}),
+                )
+
+            other_user = user_context(users[1])
+            with pytest.raises(HTTPException) as exc:
+                await execute_tool(
+                    db, other_user, "read_courseware_pages", args, use_memory=False,
+                    request_id="r", call_id="c", state=ToolState(allowed_courseware_ids={own}),
+                )
+            assert exc.value.status_code == 404
+
+            with pytest.raises(ValueError, match="courseware_page_not_found"):
+                await execute_tool(
+                    db, student, "read_courseware_pages",
+                    json.dumps({"itemId": own, "pages": [3]}), use_memory=False,
+                    request_id="r", call_id="c", state=ToolState(allowed_courseware_ids={own}),
+                )
+
+    run(check())
+
+
+def test_read_courseware_pages_enforces_page_and_char_budget(client):
+    client.get("/api/v1/coach/sessions", headers=auth_headers())
+    long_text = "课件段落" * 3000
+    token = seed_courseware([
+        {"number": number, "title": f"第{number}页", "text": long_text}
+        for number in range(1, 4)
+    ])
+
+    async def check():
+        async with SessionLocal() as db:
+            user = user_context((await db.scalars(select(User))).one())
+            state = ToolState(allowed_courseware_ids={token})
+            result = await execute_tool(
+                db, user, "read_courseware_pages",
+                json.dumps({"itemId": token, "pages": [1, 2, 3]}), use_memory=False,
+                request_id="r", call_id="c", state=state,
+            )
+            assert len(result["pages"]) == 3
+            assert result["truncated"] is True
+            assert all("其余内容未发送" in section["text"] for section in result["pages"])
+            assert sum(len(section["text"]) for section in result["pages"]) <= 12000
+            assert state.courseware_text_chars <= 12000
+
+            state.courseware_text_chars = coach_tools.MAX_COURSEWARE_TOTAL_CHARS
+            with pytest.raises(ValueError, match="courseware_text_budget_exhausted"):
+                await execute_tool(
+                    db, user, "read_courseware_pages",
+                    json.dumps({"itemId": token, "pages": [1]}), use_memory=False,
+                    request_id="r", call_id="c2", state=state,
+                )
+
+            with pytest.raises(ValueError):
+                await execute_tool(
+                    db, user, "read_courseware_pages",
+                    json.dumps({"itemId": token, "pages": list(range(1, 12))}),
+                    use_memory=False, request_id="r", call_id="c3", state=state,
+                )
+
+    run(check())
+
+
+def test_courseware_read_tool_schema_is_available():
+    schemas = {entry["function"]["name"]: entry for entry in tool_schemas(True, True)}
+    schema = schemas["read_courseware_pages"]["function"]["parameters"]
+    assert schema["required"] == ["itemId", "pages"]
+    assert schema["properties"]["pages"]["maxItems"] == coach_tools.MAX_COURSEWARE_TOOL_PAGES
+
+
+def test_read_courseware_pages_tiny_remaining_budget_and_corrupt_page_count(client):
+    client.get("/api/v1/coach/sessions", headers=auth_headers())
+    token = seed_courseware([
+        {"number": 1, "title": "第一页", "text": "甲" * 100},
+        {"number": 2, "title": "第二页", "text": "乙" * 100},
+    ])
+
+    async def check():
+        async with SessionLocal() as db:
+            user = user_context((await db.scalars(select(User))).one())
+            state = ToolState(
+                allowed_courseware_ids={token},
+                courseware_text_chars=coach_tools.MAX_COURSEWARE_TOTAL_CHARS - 1,
+            )
+            result = await execute_tool(
+                db, user, "read_courseware_pages",
+                json.dumps({"itemId": token, "pages": [1, 2]}), use_memory=False,
+                request_id="r", call_id="tiny", state=state,
+            )
+            total = sum(len(section["text"]) for section in result["pages"])
+            assert total <= 1
+            assert state.courseware_text_chars <= coach_tools.MAX_COURSEWARE_TOTAL_CHARS
+
+            row = await db.scalar(
+                select(Courseware).where(Courseware.resource_id == int(token.split(":")[1]))
+            )
+            row.page_count = 5
+            await db.commit()
+            with pytest.raises(ValueError, match="courseware_page_not_found"):
+                await execute_tool(
+                    db, user, "read_courseware_pages",
+                    json.dumps({"itemId": token, "pages": [3]}), use_memory=False,
+                    request_id="r", call_id="corrupt",
+                    state=ToolState(allowed_courseware_ids={token}),
+                )
+
     run(check())

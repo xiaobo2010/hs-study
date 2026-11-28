@@ -54,6 +54,7 @@ interface MockModelRecord {
   id: number
   name: string
   displayName: string | null
+  logoUrl: string | null
   rate: number
   minPlan: AdminAiPlanGate | null
   enabled: boolean
@@ -74,6 +75,7 @@ const models: MockModelRecord[] = [
     id: 1,
     name: 'deepseek-v3',
     displayName: 'DeepSeek V3 · 通用',
+    logoUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAATUlEQVR42u3WsQkAMAgEQDdJnQncf7KkThEIQsDi5Cvh4TqNMbNVAggICAgICAgIqNhclwE6Qe97ICAgICCnoxvIPwQEBAQEBAQE9CUbOUMqvM6jEiMAAAAASUVORK5CYII=',
     rate: 1,
     minPlan: null,
     enabled: true,
@@ -86,6 +88,7 @@ const models: MockModelRecord[] = [
     id: 2,
     name: 'deepseek-r1',
     displayName: 'DeepSeek R1 · 推理',
+    logoUrl: null,
     rate: 3,
     minPlan: 'premium',
     enabled: true,
@@ -98,6 +101,7 @@ const models: MockModelRecord[] = [
     id: 3,
     name: 'qwen-vl-plus',
     displayName: 'Qwen-VL · 图像理解',
+    logoUrl: null,
     rate: 2,
     minPlan: null,
     enabled: true,
@@ -110,6 +114,7 @@ const models: MockModelRecord[] = [
     id: 4,
     name: 'glm-4-flash',
     displayName: null,
+    logoUrl: null,
     rate: 0.5,
     minPlan: null,
     enabled: false,
@@ -122,6 +127,7 @@ const models: MockModelRecord[] = [
     id: 5,
     name: 'deepseek-v3.2-pro',
     displayName: 'DeepSeek V3.2 Pro · 旗舰',
+    logoUrl: null,
     rate: 5,
     minPlan: 'ultra',
     enabled: true,
@@ -266,6 +272,7 @@ function toAdminModel(m: MockModelRecord, period: string): AdminAiModel {
     id: m.id,
     name: m.name,
     displayName: m.displayName,
+    logoUrl: m.logoUrl,
     rate: m.rate,
     minPlan: m.minPlan,
     enabled: m.enabled,
@@ -409,6 +416,7 @@ export async function createMockAdminAiModel(input: CreateAdminAiModelInput): Pr
     id: nextModelId,
     name,
     displayName: input.displayName?.trim() !== '' ? input.displayName!.trim() : null,
+    logoUrl: input.logoUrl != null && input.logoUrl.trim() !== '' ? input.logoUrl.trim() : null,
     rate: input.rate,
     minPlan: input.minPlan ?? null,
     enabled: input.enabled ?? true,
@@ -434,6 +442,9 @@ export async function updateMockAdminAiModel(id: number, input: UpdateAdminAiMod
   if (input.minPlan !== undefined) m.minPlan = input.minPlan
   if (input.displayName !== undefined) {
     m.displayName = input.displayName === null ? null : input.displayName.trim() === '' ? null : input.displayName.trim()
+  }
+  if (input.logoUrl !== undefined) {
+    m.logoUrl = input.logoUrl === null ? null : input.logoUrl.trim() === '' ? null : input.logoUrl.trim()
   }
   if (input.enabled !== undefined) m.enabled = input.enabled
   m.updatedBy = 1

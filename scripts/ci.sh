@@ -26,6 +26,7 @@ run_step() {
 overall=0
 run_step "backend-pytest" bash -c 'cd backend && .venv/bin/python -m pytest' || overall=1
 run_step "frontend-vue-tsc" ./node_modules/.bin/vue-tsc --noEmit || overall=1
+run_step "frontend-node-tests" bash scripts/test-frontend.sh || overall=1
 run_step "frontend-build" env VITE_USE_MOCK=false npx vite build --mode production || overall=1
 
 echo ""

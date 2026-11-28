@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { ArrowLeft, ArrowRight, Boxes, Check, ChevronRight, CircleDollarSign, LoaderCircle, Plus, ScanSearch, Server, Settings2 } from 'lucide-vue-next'
 import { EmptyState, StatusChip } from 'xiaobo-ui'
+import ModelLogo from '@/components/ModelLogo.vue'
 import type { AdminAiModel, AdminAiPlanGate, AdminAiProvider } from '@/types/adminAi'
 
 export type AiCapability = 'text' | 'vision' | 'reasoning' | 'thinking_toggle'
@@ -10,6 +11,7 @@ export interface DiscoveredAiModel {
   upstreamName: string
   name?: string | null
   displayName?: string | null
+  logoUrl?: string | null
   contextWindow?: number | null
   maxOutputTokens?: number | null
   capabilities?: AiCapability[]
@@ -26,6 +28,7 @@ export interface SaveWorkflowModelInput {
   upstreamName: string
   name: string
   displayName: string
+  logoUrl: string | null
   contextWindow: number | null
   maxOutputTokens: number | null
   capabilities: AiCapability[]
@@ -63,6 +66,7 @@ const selectedName = ref('')
 const selected = computed(() => [...configured.value, ...discovered.value].find((item) => item.upstreamName === selectedName.value || item.name === selectedName.value) ?? null)
 const configured = computed(() => [...new Map([...props.models, ...created.value].filter((item) => item.providerId === providerId.value).map((item) => [item.id, item])).values()])
 const displayName = ref('')
+const logoUrl = ref<string | null>(null)
 const platformName = ref('')
 const contextWindow = ref('')
 const maxOutputTokens = ref('')
@@ -167,6 +171,7 @@ async function discoverModels() {
 function selectModel(model: DiscoveredAiModel | WorkflowAiModel) {
   selectedName.value = model.upstreamName || model.name || ''
   displayName.value = model.displayName ?? model.name ?? model.upstreamName ?? ''
+  logoUrl.value = model.logoUrl ?? null
   platformName.value = model.name ?? model.upstreamName ?? ''
   contextWindow.value = model.contextWindow ? String(model.contextWindow) : ''
   maxOutputTokens.value = model.maxOutputTokens ? String(model.maxOutputTokens) : ''
@@ -250,6 +255,7 @@ async function saveModel() {
     upstreamName: currentModel.upstreamName ?? currentModel.name ?? '',
     name: platformName.value.trim(),
     displayName: displayName.value.trim(),
+    logoUrl: logoUrl.value,
     contextWindow: parsedContext.value,
     maxOutputTokens: parsedMaxOutput.value,
     capabilities: capabilities.value,
@@ -431,6 +437,7 @@ async function saveModel() {
           <h4 class="text-xs font-medium text-ink">此上游已配置 · {{ configured.length }}</h4>
           <ul class="mt-2 divide-y divide-line">
             <li v-for="model in configured" :key="model.id" class="flex flex-wrap items-center gap-3 py-3.5">
+              <ModelLogo :src="model.logoUrl ?? null" :name="model.displayName || model.name" size="sm" />
               <span class="min-w-0 flex-1">
                 <span class="block break-words text-sm text-ink">{{ model.displayName || model.name }}</span>
                 <span class="block break-all font-mono text-2xs text-ink-faint">{{ model.upstreamName || model.name }}</span>
@@ -467,6 +474,14 @@ async function saveModel() {
             最大输出 tokens
             <input v-model="maxOutputTokens" type="number" min="1" step="1" class="input mt-1.5">
           </label>
+        </div>
+
+        <div class="rounded-xl border border-line bg-paper p-4">
+          <h4 class="text-xs font-medium text-ink">模型 Logo</h4>
+          <p class="mt-1 text-2xs leading-5 text-ink-faint">给学生端的模型选择列表配一张小图标，方便一眼认出模型。</p>
+          <div class="mt-3">
+            <ModelLogo :key="selectedName || 'new-model'" v-model:src="logoUrl" :name="displayName || platformName" size="lg" editable />
+          </div>
         </div>
 
         <fieldset>
@@ -578,8 +593,13 @@ async function saveModel() {
         <h3 class="font-display text-lg font-medium text-ink">第四步 · 平台定价与发布</h3>
 
         <div class="rounded-xl bg-paper p-4">
-          <p class="break-words text-sm font-medium text-ink">{{ displayName || platformName }}</p>
-          <p class="mt-1 break-all font-mono text-2xs text-ink-faint">{{ provider?.name }} / {{ selected?.upstreamName }}</p>
+          <div class="flex items-center gap-3">
+            <ModelLogo :src="logoUrl" :name="displayName || platformName" size="md" />
+            <div class="min-w-0">
+              <p class="break-words text-sm font-medium text-ink">{{ displayName || platformName }}</p>
+              <p class="mt-1 break-all font-mono text-2xs text-ink-faint">{{ provider?.name }} / {{ selected?.upstreamName }}</p>
+            </div>
+          </div>
           <div class="mt-3 flex flex-wrap gap-2">
             <StatusChip v-for="capability in capabilities" :key="capability" :label="capabilityOptions.find((item) => item.key === capability)?.label ?? capability" tone="neutral" />
             <StatusChip :label="parsedContext ? `${parsedContext.toLocaleString('zh-CN')} tokens 上下文` : '上下文未声明'" tone="neutral" />

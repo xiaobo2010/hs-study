@@ -46,6 +46,7 @@ import {
 import { ApiError } from '@/api/client'
 import AdminDrawer from '@/components/admin/AdminDrawer.vue'
 import AiModelWorkflow, { type SaveWorkflowModelInput, type WorkflowAiModel } from '@/components/admin/AiModelWorkflow.vue'
+import ModelLogo from '@/components/ModelLogo.vue'
 import { useMock } from '@/lib/mode'
 import { formatDate, formatDateTime, inputText, isExpired, periodLabel, periodOf, shiftPeriod } from '@/components/admin/format'
 import { pushToast } from '@/components/admin/toast'
@@ -217,6 +218,7 @@ const editing = ref<AdminAiModel | null>(null)
 const editRate = ref('')
 const editMinPlan = ref<AdminAiPlanGate | ''>('')
 const editDisplayName = ref('')
+const editLogoUrl = ref<string | null>(null)
 const editProviderId = ref<number | ''>('')
 const editSaving = ref(false)
 
@@ -225,6 +227,7 @@ function openEdit(m: AdminAiModel) {
   editRate.value = String(m.rate)
   editMinPlan.value = m.minPlan ?? ''
   editDisplayName.value = m.displayName ?? ''
+  editLogoUrl.value = m.logoUrl ?? null
   editProviderId.value = m.providerId ?? ''
   editOpen.value = true
 }
@@ -246,6 +249,7 @@ async function saveEdit() {
       rate: Number(inputText(editRate.value)),
       minPlan: editMinPlan.value === '' ? null : editMinPlan.value,
       displayName: displayName === '' ? null : displayName,
+      logoUrl: editLogoUrl.value,
       providerId: editProviderId.value === '' ? null : editProviderId.value,
       upstreamName: m.upstreamName ?? m.name,
     })
@@ -415,6 +419,7 @@ async function workflowSaveModel(input: SaveWorkflowModelInput) {
     providerId: input.providerId,
     upstreamName: input.upstreamName,
     displayName: input.displayName,
+    logoUrl: input.logoUrl,
     contextWindow: input.contextWindow,
     maxOutputTokens: input.maxOutputTokens,
     capabilities: input.capabilities,
@@ -784,9 +789,12 @@ onBeforeUnmount(() => {
         <ul v-else class="grid grid-cols-1 gap-3 xl:grid-cols-2">
           <li v-for="m in models" :key="m.id" class="card-interactive flex flex-col p-4 md:p-5">
             <div class="flex flex-wrap items-start justify-between gap-2">
-              <div class="min-w-0">
-                <p class="break-words font-mono text-sm font-medium text-ink">{{ m.name }}</p>
-                <p class="mt-0.5 break-words text-xs text-ink-faint">{{ m.displayName ?? '未设置展示名' }}</p>
+              <div class="flex min-w-0 items-start gap-3">
+                <ModelLogo :src="m.logoUrl ?? null" :name="m.displayName ?? m.name" size="sm" class="mt-0.5" />
+                <div class="min-w-0">
+                  <p class="break-words font-mono text-sm font-medium text-ink">{{ m.name }}</p>
+                  <p class="mt-0.5 break-words text-xs text-ink-faint">{{ m.displayName ?? '未设置展示名' }}</p>
+                </div>
               </div>
               <StatusChip :tone="m.enabled ? 'success' : 'neutral'" :label="m.enabled ? '启用中' : '已停用'" dot />
             </div>
@@ -1081,6 +1089,12 @@ onBeforeUnmount(() => {
             maxlength="60"
             :disabled="editSaving"
           >
+        </div>
+        <div>
+          <span class="label">模型 Logo（可选）</span>
+          <div class="mt-2">
+            <ModelLogo :key="editing.id" v-model:src="editLogoUrl" :name="editDisplayName || editing.name" size="lg" editable :disabled="editSaving" />
+          </div>
         </div>
         <div>
           <label class="label" :for="`model-provider-${editing.id}`">所属上游</label>

@@ -8,6 +8,7 @@ import OcrInput from '@/components/OcrInput.vue'
 import { useMock } from '@/lib/mode'
 import type { CompositionTopic, EssayReviewData } from '@/mock/types'
 import CompositionTopicCard from './CompositionTopicCard.vue'
+import CompositionExitHeader from './CompositionExitHeader.vue'
 import WritingHistory from './WritingHistory.vue'
 import WritingMasthead from './WritingMasthead.vue'
 import WritingMaterialPicker from './WritingMaterialPicker.vue'
@@ -114,27 +115,28 @@ function startNewEssay() {
 
 <template>
   <div class="min-w-0">
+    <CompositionExitHeader title="作文批改">
+      <nav class="order-3 flex w-full flex-wrap items-center gap-1 sm:order-none sm:ml-4 sm:w-auto" aria-label="作文批改工作区">
+        <RouterLink
+          to="/chinese/composition/essay"
+          class="chip border"
+          :class="history ? 'border-line text-ink-soft' : 'border-chinese/30 bg-chinese/[0.06] text-chinese'"
+          :aria-current="!history ? 'page' : undefined"
+        ><FileText class="h-3.5 w-3.5" aria-hidden="true" /> 写作与批改</RouterLink>
+        <RouterLink
+          to="/chinese/composition/essay?tab=history"
+          class="chip border"
+          :class="history ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+          :aria-current="history ? 'page' : undefined"
+        ><BookMarked class="h-3.5 w-3.5" aria-hidden="true" /> 习作库</RouterLink>
+      </nav>
+    </CompositionExitHeader>
     <WritingMasthead
-      back-to="/chinese/composition"
-      back-label="返回作文工作台"
+      class="mt-4"
       title="作文批改"
       description="录入议论文，检查观点、论据与分析，查看逐段批注和评分参考。"
       artwork="essay"
     />
-    <nav class="mb-4 flex flex-wrap gap-2" aria-label="作文批改工作区">
-      <RouterLink
-        to="/chinese/composition/essay"
-        class="chip border"
-        :class="history ? 'border-line text-ink-soft' : 'border-chinese/30 bg-chinese/[0.06] text-chinese'"
-        :aria-current="!history ? 'page' : undefined"
-      ><FileText class="h-3.5 w-3.5" aria-hidden="true" /> 写作与批改</RouterLink>
-      <RouterLink
-        to="/chinese/composition/essay?tab=history"
-        class="chip border"
-        :class="history ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-        :aria-current="history ? 'page' : undefined"
-      ><BookMarked class="h-3.5 w-3.5" aria-hidden="true" /> 习作库</RouterLink>
-    </nav>
 
     <div v-show="!history" class="space-y-4">
       <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(15rem,0.38fr)]">

@@ -1,6 +1,6 @@
 import type { Component } from 'vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
-import { wenshuDirectory } from '../views/chinese/wenshuNav'
+import { normalizeWenshuView, wenshuDirectory } from '../views/chinese/wenshuNav'
 
 export interface CompositionRailItem {
   key: string
@@ -15,8 +15,8 @@ export interface CompositionRailGroup {
 }
 
 export function compositionActiveKey(route: RouteLocationNormalizedLoaded): string {
-  const w = typeof route.query.w === 'string' ? route.query.w : ''
-  if (route.path === '/chinese/composition') return w || 'home'
+  const raw = typeof route.query.w === 'string' ? route.query.w : ''
+  if (route.path === '/chinese/composition') return normalizeWenshuView(raw) ?? (raw ? '' : 'home')
   if (route.path === '/chinese/composition/essay') return route.query.tab === 'history' ? 'history' : 'essay'
   if (route.path === '/chinese/materials' || route.path === '/chinese/materials/new') return 'materials'
   if (route.path === '/library' && route.query.tab === 'practice') return 'mine'

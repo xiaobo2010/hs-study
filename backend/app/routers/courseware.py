@@ -29,13 +29,17 @@ from app.routers.library import (
 from app.schemas.library import (
     CoursewareAnswerOut,
     CoursewareAskIn,
+    CoursewareHeadingOut,
     CoursewareMetaOut,
+    CoursewareOutlineOut,
+    CoursewareOutlinePageOut,
     CoursewarePageOut,
     CoursewareUploadOut,
 )
 from app.services import courseware as courseware_service
 from app.services import courseware_ask
 from app.services.courseware import CoursewareError
+from app.services.courseware_html import text_to_reading_html
 
 router = APIRouter(prefix="/courseware", tags=["courseware"])
 
@@ -92,7 +96,13 @@ def _iso(value: datetime) -> str:
     return resolved.astimezone(timezone.utc).isoformat()
 
 
-def _meta(resource: LibraryResource, courseware: Courseware) -> dict[str, Any]:
+def _meta(
+    resource: LibraryResource, courseware: Courseware, pages: list[dict] | None = None
+) -> dict[str, Any]:
+    has_fonts = any(
+        isinstance(page, dict) and bool(page.get("fontFamilies"))
+        for page in (pages or [])
+    )
     return {
         "id": encode_library_id("courseware", resource.id),
         "title": resource.title,
@@ -103,9 +113,38 @@ def _meta(resource: LibraryResource, courseware: Courseware) -> dict[str, Any]:
         "sizeBytes": resource.size_bytes,
         "convertedBytes": courseware.converted_bytes,
         "errorCode": courseware.error_code,
+        "formatPreserved": courseware.source_type in {"ppt", "pptx"},
+        "hasFonts": has_fonts,
         "createdAt": _iso(resource.created_at),
         "updatedAt": _iso(resource.updated_at),
     }
+
+
+def _headings(value: Any) -> list[CoursewareHeadingOut]:
+    result: list[CoursewareHeadingOut] = []
+    if not isinstance(value, list):
+        return result
+    for item in value[:20]:
+        if not isinstance(item, dict):
+            continue
+        level = item.get("level")
+        text = item.get("text")
+        if not isinstance(level, int) or not 1 <= level <= 6:
+            continue
+        if not isinstance(text, str) or not text.strip():
+            continue
+        result.append(CoursewareHeadingOut(level=level, text=text.strip()[:120]))
+    return result
+
+
+def _font_families(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [
+        str(item)[:80]
+        for item in value[:12]
+        if isinstance(item, str) and item.strip()
+    ]
 
 
 async def _owned_courseware(
@@ -208,7 +247,7 @@ async def upload_courseware(
         return _error_response("courseware_save_failed", "courseware could not be saved", 500)
     await db.refresh(resource)
     await db.refresh(courseware)
-    return {"courseware": _meta(resource, courseware)}
+    return {"courseware": _meta(resource, courseware, built["pages"])}
 
 
 @router.get("/{courseware_id}", response_model=CoursewareMetaOut)
@@ -218,7 +257,45 @@ async def get_courseware(
     db: AsyncSession = Depends(get_db),
 ) -> CoursewareMetaOut:
     resource, courseware = await _owned_courseware(db, _courseware_row_id(courseware_id), user)
-    return CoursewareMetaOut(**_meta(resource, courseware))
+    pages = await _pages(db, courseware.id)
+    return CoursewareMetaOut(**_meta(resource, courseware, pages))
+
+
+@router.get(
+    "/{courseware_id}/outline",
+    response_model=CoursewareOutlineOut,
+    response_model_exclude_none=True,
+)
+async def get_courseware_outline(
+    courseware_id: str,
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CoursewareOutlineOut:
+    resource, courseware = await _owned_courseware(
+        db, _courseware_row_id(courseware_id), user
+    )
+    pages = await _pages(db, courseware.id)
+    entries: list[CoursewareOutlinePageOut] = []
+    for position, item in enumerate(pages, start=1):
+        if not isinstance(item, dict):
+            continue
+        raw_number = item.get("number")
+        number = raw_number if isinstance(raw_number, int) and raw_number > 0 else position
+        title = item.get("title")
+        headings = _headings(item.get("headings"))
+        entries.append(
+            CoursewareOutlinePageOut(
+                page=number,
+                title=title.strip()[:120] if isinstance(title, str) and title.strip() else f"第 {number} 页",
+                headings=headings or None,
+            )
+        )
+    return CoursewareOutlineOut(
+        courseware_id=encode_library_id("courseware", resource.id),
+        title=resource.title,
+        page_count=courseware.page_count,
+        pages=entries,
+    )
 
 
 @router.get("/{courseware_id}/pages/{page}", response_model=CoursewarePageOut)
@@ -242,6 +319,11 @@ async def get_courseware_page(
         title=str(item.get("title") or f"第 {page} 页"),
         text=str(item.get("text") or ""),
         html=str(item.get("html") or ""),
+        reading_html=text_to_reading_html(
+            str(item.get("title") or f"第 {page} 页"), str(item.get("text") or "")
+        ),
+        font_families=_font_families(item.get("fontFamilies")),
+        headings=_headings(item.get("headings")),
     )
 
 
@@ -268,6 +350,25 @@ async def ask_courseware(
     ):
         raise HTTPException(status_code=422, detail="courseware_selected_text_invalid")
 
+    scope_pages = sorted(set(body.scope.pages if body.scope else []))
+    if any(number < 1 or number > len(pages) for number in scope_pages):
+        raise HTTPException(status_code=422, detail="courseware_scope_invalid")
+    if len({body.page, *scope_pages}) > 10:
+        raise HTTPException(status_code=422, detail="courseware_scope_invalid")
+    extra_pages = [
+        pages[number - 1]
+        for number in scope_pages
+        if number != body.page and isinstance(pages[number - 1], dict)
+    ]
+    outline = [
+        {
+            "page": int(item.get("number") or position),
+            "title": str(item.get("title") or f"第 {position} 页"),
+        }
+        for position, item in enumerate(pages, start=1)
+        if isinstance(item, dict)
+    ]
+
     fingerprint_payload = body.model_dump(by_alias=True, mode="json")
     scope = f"courseware.ask:{user.id}"
     if idempotency_key:
@@ -289,8 +390,14 @@ async def ask_courseware(
     if required_plan and PLAN_RANK.get(user.plan, 0) < PLAN_RANK.get(required_plan, 0):
         return _error_response("plan_required", "plan required", 403)
 
-    payload = courseware_ask.build_payload(
-        model, resource.title, page, body.question, body.selected_text
+    payload, sent_texts = courseware_ask.build_payload(
+        model,
+        resource.title,
+        page,
+        body.question,
+        body.selected_text,
+        outline=outline,
+        extra_pages=extra_pages,
     )
     principal = Principal(user_id=user.id, role=user.role, plan=user.plan)
     response = await gateway.handle_chat(db, principal, payload, uuid.uuid4().hex)
@@ -310,7 +417,7 @@ async def ask_courseware(
     try:
         upstream = json.loads(response.body)
         parsed = courseware_ask.parse_answer(
-            answer_text(upstream), pages, body.page
+            answer_text(upstream), pages, {body.page, *scope_pages}, sent_texts
         )
     except (ValueError, courseware_ask.CoursewareAnswerError):
         return _error_response("courseware_answer_invalid", "model answer is unusable", 502)
