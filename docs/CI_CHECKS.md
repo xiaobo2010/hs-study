@@ -55,7 +55,7 @@ bash scripts/ci.sh   # 后端 + 类型 + 前端测试 + 构建
 - `permissions: contents: read`，workflow 不写仓库内容、不使用 secrets。
 - `concurrency: ci-<workflow>-<ref>`，`cancel-in-progress` 避免同分支堆积。
 - 后端和前端 job 均 `timeout-minutes: 20`；部署审批契约 job 为 5 分钟。
-- 后端 job 通过 `HS_TEST_DB: ${{ runner.temp }}/hs_study_test.db` 把测试库放到 runner 临时目录，避免污染工作区和跨 job 残留；`backend/tests/conftest.py` 会据此设置 `DATABASE_URL`。
+- 后端 pytest step 通过 `HS_TEST_DB: ${{ runner.temp }}/hs_study_test.db` 把测试库放到 runner 临时目录，避免污染工作区和跨 job 残留；`backend/tests/conftest.py` 会据此设置 `DATABASE_URL`。`runner` 上下文只在 step 级可用，放在 job 级 `env` 会导致 workflow 无法解析（job 级 `env` 只允许 `github`/`needs`/`strategy`/`matrix`/`vars`/`secrets`/`inputs`）。
 - 前端测试脚本不输出环境变量，不读取 `.env*` 或凭据文件。
 
 ## 边界
