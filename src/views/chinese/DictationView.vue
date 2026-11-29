@@ -35,7 +35,6 @@ import { useMock } from '@/lib/mode'
 import OcrInput from '@/components/OcrInput.vue'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import { useCoachStore } from '@/stores/coach'
-import OvenLoader from './OvenLoader.vue'
 
 type KindTab = 'dictation' | 'word_meaning' | 'translation'
 type MainTab = 'answer' | 'review' | 'due'
@@ -511,9 +510,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
       </RouterLink>
     </nav>
 
-    <div v-if="loading && !loaded && tab === 'answer'" class="card p-4">
-      <OvenLoader label="正在加载题库…" />
-    </div>
+    <div v-if="loading && !loaded && tab === 'answer'" class="card p-8 text-center text-sm text-ink-faint" role="status">正在加载题库…</div>
 
     <template v-else-if="tab === 'answer'">
       <div v-if="loadError" class="card p-6 text-center">

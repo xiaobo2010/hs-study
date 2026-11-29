@@ -419,78 +419,73 @@ function clearStaged(): void {
     </div>
 
     <template v-if="open">
-      <details class="mt-3 rounded-xl border border-line/70 px-3 py-2">
-        <summary class="cursor-pointer text-xs leading-6 text-ink-faint">
-          写作设置 · {{ scopeTitle }} · {{ mode === 'exemplar' ? '范文' : '写作帮助' }}
-        </summary>
-        <div class="mt-3 flex flex-wrap items-start gap-x-5 gap-y-2 border-t border-line pt-3">
-          <div>
-            <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">写哪部分</p>
-            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <button
-                v-for="x in ([['single', '单段落'], ['multi', '多段落'], ['full', '全文']] as const)"
-                :key="x[0]"
-                type="button"
-                class="chip border"
-                :class="scope === x[0] ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-                :aria-pressed="scope === x[0]"
-                @click="scope = x[0]"
-              >{{ x[1] }}</button>
-            </div>
-          </div>
-          <div>
-            <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">写成什么</p>
-            <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <button
-                v-for="x in ([['exemplar', '范文'], ['help', '写作帮助']] as const)"
-                :key="x[0]"
-                type="button"
-                class="chip border"
-                :class="mode === x[0] ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-                :aria-pressed="mode === x[0]"
-                @click="mode = x[0]"
-              >{{ x[1] }}</button>
-            </div>
-          </div>
-          <div v-if="scope === 'single'" class="min-w-40">
-            <label for="flow-ai-single" class="text-xs font-medium tracking-[0.12em] text-ink-faint">目标段落</label>
-            <select id="flow-ai-single" v-model="singleId" class="input mt-1.5 h-9 min-w-40 !text-xs">
-              <option value="" disabled>选一段</option>
-              <option v-for="(para, index) in paras" :key="para.id" :value="para.id">
-                主体段 {{ index + 1 }}{{ para.mode === 'transition' ? '（过渡）' : para.mode === 'slots' ? '（六格）' : '' }}
-              </option>
-            </select>
+      <div class="mt-3 flex flex-wrap items-start gap-x-5 gap-y-2 border-t border-line pt-3">
+        <div>
+          <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">写哪部分</p>
+          <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <button
+              v-for="x in ([['single', '单段落'], ['multi', '多段落'], ['full', '全文']] as const)"
+              :key="x[0]"
+              type="button"
+              class="chip border"
+              :class="scope === x[0] ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+              :aria-pressed="scope === x[0]"
+              @click="scope = x[0]"
+            >{{ x[1] }}</button>
           </div>
         </div>
+        <div>
+          <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">写成什么</p>
+          <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <button
+              v-for="x in ([['exemplar', '范文'], ['help', '写作帮助']] as const)"
+              :key="x[0]"
+              type="button"
+              class="chip border"
+              :class="mode === x[0] ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+              :aria-pressed="mode === x[0]"
+              @click="mode = x[0]"
+            >{{ x[1] }}</button>
+          </div>
+        </div>
+        <div v-if="scope === 'single'" class="min-w-40">
+          <label for="flow-ai-single" class="text-xs font-medium tracking-[0.12em] text-ink-faint">目标段落</label>
+          <select id="flow-ai-single" v-model="singleId" class="input mt-1.5 h-9 min-w-40 !text-xs">
+            <option value="" disabled>选一段</option>
+            <option v-for="(para, index) in paras" :key="para.id" :value="para.id">
+              主体段 {{ index + 1 }}{{ para.mode === 'transition' ? '（过渡）' : para.mode === 'slots' ? '（六格）' : '' }}
+            </option>
+          </select>
+        </div>
+      </div>
 
-        <div v-if="scope === 'multi'" class="mt-3">
-          <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">勾选要写的段落（可多选）</p>
-          <div class="mt-1.5 flex flex-wrap gap-1.5">
-            <label
-              v-for="(para, index) in paras"
-              :key="para.id"
-              class="chip cursor-pointer border"
-              :class="multiIds.includes(para.id) ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-            >
-              <input
-                type="checkbox"
-                class="sr-only"
-                :checked="multiIds.includes(para.id)"
-                @change="toggleMulti(para.id)"
-              />
-              主体段 {{ index + 1 }}
-            </label>
-          </div>
-          <p v-if="!paras.length" class="mt-1.5 text-xs leading-5 text-ink-faint">还没有主体段，先在下面加一段。</p>
+      <div v-if="scope === 'multi'" class="mt-3">
+        <p class="text-xs font-medium tracking-[0.12em] text-ink-faint">勾选要写的段落（可多选）</p>
+        <div class="mt-1.5 flex flex-wrap gap-1.5">
+          <label
+            v-for="(para, index) in paras"
+            :key="para.id"
+            class="chip cursor-pointer border"
+            :class="multiIds.includes(para.id) ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+          >
+            <input
+              type="checkbox"
+              class="sr-only"
+              :checked="multiIds.includes(para.id)"
+              @change="toggleMulti(para.id)"
+            />
+            主体段 {{ index + 1 }}
+          </label>
         </div>
+        <p v-if="!paras.length" class="mt-1.5 text-xs leading-5 text-ink-faint">还没有主体段，先在下面加一段。</p>
+      </div>
 
-        <div class="mt-3 flex flex-wrap items-center gap-2">
-          <button type="button" class="btn-ink h-9" :disabled="!canPrepare || store.isActiveBusy" @click="prepare">
-            <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />填入写作请求（不自动发送）
-          </button>
-          <span class="text-xs leading-5 text-ink-faint">请求会带上题目、目标段落与过渡的上下文逻辑，点发送才请求 AI。</span>
-        </div>
-      </details>
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <button type="button" class="btn-ink h-9" :disabled="!canPrepare || store.isActiveBusy" @click="prepare">
+          <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />填入写作请求（不自动发送）
+        </button>
+        <span class="text-xs leading-5 text-ink-faint">请求会带上题目、目标段落与过渡的上下文逻辑，点发送才请求 AI。</span>
+      </div>
 
       <div class="mt-3 h-[24rem] min-h-0 overflow-hidden rounded-2xl border border-line sm:h-[26rem]">
         <CoachPanel

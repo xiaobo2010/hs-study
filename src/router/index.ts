@@ -63,66 +63,6 @@ const router = createRouter({
       ],
     },
     {
-      path: '/chinese',
-      component: () => import('@/layouts/ChineseLayout.vue'),
-      children: [
-        {
-          path: '',
-          name: 'chinese-hub',
-          component: preloadableRoute(() => import('@/views/chinese/ChineseHubView.vue')),
-        },
-        {
-          path: 'coach',
-          name: 'chinese-coach',
-          component: preloadableRoute(() => import('@/views/chinese/ChineseCoachView.vue')),
-        },
-        {
-          path: 'composition',
-          name: 'chinese-composition',
-          component: loadComposition,
-        },
-        {
-          path: 'composition/essay',
-          name: 'chinese-composition-essay',
-          component: loadComposition,
-          props: { mode: 'essay' },
-          beforeEnter: (to) => (to.query.tab === 'history' ? true : essayFlowRedirect(to)),
-        },
-        {
-          path: 'composition/outline',
-          name: 'chinese-composition-outline',
-          redirect: (to) => outlineStepRedirect(to),
-        },
-        {
-          path: 'materials',
-          name: 'chinese-materials',
-          component: preloadableRoute(() => import('@/views/chinese/MaterialsView.vue')),
-        },
-        {
-          path: 'materials/new',
-          name: 'chinese-material-create',
-          component: preloadableRoute(() => import('@/views/chinese/MaterialCreateView.vue')),
-        },
-        {
-          path: 'dictation',
-          name: 'chinese-dictation',
-          component: preloadableRoute(() => import('@/views/chinese/DictationView.vue')),
-        },
-        {
-          path: 'dictation/review',
-          name: 'chinese-dictation-review',
-          component: preloadableRoute(() => import('@/views/chinese/DictationView.vue')),
-          props: { mode: 'review' },
-        },
-        {
-          path: 'dictation/due',
-          name: 'chinese-dictation-due',
-          component: preloadableRoute(() => import('@/views/chinese/DictationView.vue')),
-          props: { mode: 'due' },
-        },
-      ],
-    },
-    {
       path: '/',
       component: AppLayout,
       children: [
@@ -155,6 +95,50 @@ const router = createRouter({
           path: 'library/memories',
           name: 'library-memories',
           component: preloadableRoute(() => import('@/views/library/MemoryGraphView.vue')),
+        },
+        {
+          path: 'chinese/composition',
+          name: 'chinese-composition',
+          component: loadComposition,
+        },
+        {
+          path: 'chinese/composition/essay',
+          name: 'chinese-composition-essay',
+          component: loadComposition,
+          props: { mode: 'essay' },
+          beforeEnter: (to) => (to.query.tab === 'history' ? true : essayFlowRedirect(to)),
+        },
+        {
+          path: 'chinese/composition/outline',
+          name: 'chinese-composition-outline',
+          redirect: (to) => outlineStepRedirect(to),
+        },
+        {
+          path: 'chinese/materials',
+          name: 'chinese-materials',
+          component: preloadableRoute(() => import('@/views/chinese/MaterialsView.vue')),
+        },
+        {
+          path: 'chinese/materials/new',
+          name: 'chinese-material-create',
+          component: preloadableRoute(() => import('@/views/chinese/MaterialCreateView.vue')),
+        },
+        {
+          path: 'chinese/dictation',
+          name: 'chinese-dictation',
+          component: preloadableRoute(() => import('@/views/chinese/DictationView.vue')),
+        },
+        {
+          path: 'chinese/dictation/review',
+          name: 'chinese-dictation-review',
+          component: preloadableRoute(() => import('@/views/chinese/DictationView.vue')),
+          props: { mode: 'review' },
+        },
+        {
+          path: 'chinese/dictation/due',
+          name: 'chinese-dictation-due',
+          component: preloadableRoute(() => import('@/views/chinese/DictationView.vue')),
+          props: { mode: 'due' },
         },
         {
           path: 'math/lab',

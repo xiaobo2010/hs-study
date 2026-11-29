@@ -17,7 +17,6 @@ import OcrInput from '@/components/OcrInput.vue'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import { safeWebUrl } from '@/api/web-search'
-import OvenLoader from './OvenLoader.vue'
 import WenshuCardsBook from './WenshuCardsBook.vue'
 import WenshuDirectory from './WenshuDirectory.vue'
 import { useWenshuLibrary } from './wenshuApi'
@@ -482,9 +481,7 @@ async function verifyMaterial(material: WritingMaterial) {
               AI 核实失败：{{ verifyError }}
             </p>
 
-            <div v-if="listLoading && !materials.length" class="mt-4">
-              <OvenLoader label="正在加载素材…" />
-            </div>
+            <div v-if="listLoading && !materials.length" class="mt-6 text-center text-sm text-ink-faint">正在加载素材…</div>
             <div v-else-if="!materials.length && !listError" class="mt-6 text-center text-[15px] text-ink-faint">
               还没有素材，试试上方「AI 生成素材」或「录入素材」。
             </div>
@@ -548,35 +545,30 @@ async function verifyMaterial(material: WritingMaterial) {
                 <template v-else>
                   <div class="flex flex-wrap items-center gap-2">
                     <span class="chip border border-chinese/25 text-chinese">{{ KIND_LABELS[m.kind] ?? m.kind }}</span>
+                    <span class="chip" :class="originBadge[m.origin]?.cls ?? 'bg-ink/[0.06] text-ink-soft'">
+                      {{ originBadge[m.origin]?.label ?? m.origin }}
+                    </span>
+                    <span class="chip" :class="verificationBadge[m.verification]?.cls ?? 'bg-ink/[0.06] text-ink-soft'">
+                      {{ verificationBadge[m.verification]?.label ?? m.verification }}
+                    </span>
                   </div>
                   <p class="mt-2.5 font-display text-[17px] font-medium text-ink">{{ m.title }}</p>
                   <p class="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-soft">{{ m.content }}</p>
-                  <details class="mt-2.5 rounded-lg border border-line/70 px-3 py-2">
-                    <summary class="cursor-pointer text-xs leading-6 text-ink-faint">标签、来源与核实信息</summary>
-                    <div class="mt-2 space-y-1.5">
-                      <div class="flex flex-wrap items-center gap-2">
-                        <span class="chip" :class="originBadge[m.origin]?.cls ?? 'bg-ink/[0.06] text-ink-soft'">
-                          {{ originBadge[m.origin]?.label ?? m.origin }}
-                        </span>
-                        <span class="chip" :class="verificationBadge[m.verification]?.cls ?? 'bg-ink/[0.06] text-ink-soft'">
-                          {{ verificationBadge[m.verification]?.label ?? m.verification }}
-                        </span>
-                        <span v-for="t in m.themes" :key="t" class="chip border border-line text-ink-faint">{{ t }}</span>
-                        <span v-for="a in m.angles" :key="a" class="chip border border-chinese/20 bg-chinese/[0.04] text-chinese">{{ a }}</span>
-                      </div>
-                      <p v-if="m.source" class="text-xs leading-6 text-ink-faint">
-                        来源：<a
-                          v-if="sourceLink(m.source)"
-                          class="underline-offset-4 hover:underline"
-                          :href="sourceLink(m.source)!"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >{{ sourceHost(m.source) }}</a><template v-else>{{ m.source }}</template>
-                      </p>
-                      <p v-else-if="m.origin === 'ai'" class="text-xs leading-6 text-warn">AI 未标注来源，引用前请查证。</p>
-                      <p v-if="m.note" class="text-xs leading-6 text-ink-faint">备注：{{ m.note }}</p>
-                    </div>
-                  </details>
+                  <p v-if="m.source" class="mt-2 text-xs leading-6 text-ink-faint">
+                    来源：<a
+                      v-if="sourceLink(m.source)"
+                      class="underline-offset-4 hover:underline"
+                      :href="sourceLink(m.source)!"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >{{ sourceHost(m.source) }}</a><template v-else>{{ m.source }}</template>
+                  </p>
+                  <p v-else-if="m.origin === 'ai'" class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前请查证。</p>
+                  <p v-if="m.note" class="mt-1.5 text-xs leading-6 text-ink-faint">备注：{{ m.note }}</p>
+                  <div class="mt-3 flex flex-wrap items-center gap-2">
+                    <span v-for="t in m.themes" :key="t" class="chip border border-line text-ink-faint">{{ t }}</span>
+                    <span v-for="a in m.angles" :key="a" class="chip border border-chinese/20 bg-chinese/[0.04] text-chinese">{{ a }}</span>
+                  </div>
                   <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
                     <button v-if="m.verification !== 'verified'" class="btn-ghost h-8 text-chinese" :disabled="verifyLoadingId === m.id" @click="verifyMaterial(m)">
                       <Sparkles class="h-3.5 w-3.5" />{{ verifyLoadingId === m.id ? '核实中…' : 'AI 核实' }}

@@ -162,16 +162,11 @@ function startNewEssay() {
               :disabled="reviewing"
             />
           </div>
-          <details class="rounded-xl border border-line/70 px-3.5 py-2.5">
-            <summary class="cursor-pointer text-xs leading-6 text-ink-faint">辅助工具：拍照识别与素材引用</summary>
-            <div class="mt-3 space-y-3">
-              <div class="space-y-2">
-                <OcrInput :target-key="`${topic?.id ?? 'custom'}:${draftVersion}`" :disabled="reviewing || history" @recognized="appendOcr" />
-                <p id="essay-ocr-hint" class="text-xs leading-5 text-ink-faint">识别文字追加到文末，提交前可改。</p>
-              </div>
-              <WritingMaterialPicker v-model="materialIds" :max="10" :disabled="reviewing" />
-            </div>
-          </details>
+          <div class="space-y-2">
+            <OcrInput :target-key="`${topic?.id ?? 'custom'}:${draftVersion}`" :disabled="reviewing || history" @recognized="appendOcr" />
+            <p id="essay-ocr-hint" class="text-xs leading-5 text-ink-faint">识别文字追加到文末，提交前可改。</p>
+          </div>
+          <WritingMaterialPicker v-model="materialIds" :max="10" :disabled="reviewing" />
           <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
             <p class="text-xs text-ink-faint">{{ text.trim().length }} 字</p>
             <button type="button" class="btn-ghost min-h-11 sm:ml-auto" :disabled="reviewing || (!topicText.trim() && !text.trim())" @click="askCoach"><MessageCircle class="h-4 w-4" aria-hidden="true" />问写作教练</button>
