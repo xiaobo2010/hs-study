@@ -4,3 +4,17 @@ dist
 .DS_Store
 __pycache__/
 *.tsbuildinfo
+.env
+.env.*
+!.env.example
+!.env.production.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials/
+secrets/
+*.db
+*.sqlite
+*.sqlite3
+*.bak

@@ -1,5 +1,5 @@
 {
- "base": "local-user-home/hs-study/data/seeds/math/gaokao/release/questions_20261123_release.jsonl",
+ "base": "data/seeds/math/gaokao/release/questions_20261123_release.jsonl",
  "base_sha256": "487544f598ce9ff3782883ae4566a35d2d62663b8cf8954e4a11e22a7ef7881e",
  "delta": "/tmp/opencode/hs-math-supplement-20261127/proposed_delta_20261128.jsonl",
  "delta_records": 31,

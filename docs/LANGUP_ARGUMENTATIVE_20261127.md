@@ -69,9 +69,9 @@
 命令（在整合树内运行，使用既有后端 venv）：
 
 ```
-cd local-user-home/hs-study/.slim/worktrees/ai-essay-reliability/backend
+cd <repo>/.slim/worktrees/ai-essay-reliability/backend
 HS_TEST_DB=/tmp/opencode/hs_langup_claim_wt.db PYTHONDONTWRITEBYTECODE=1 \
-  local-user-home/hs-study/backend/.venv/bin/python -m pytest \
+  <repo>/backend/.venv/bin/python -m pytest \
   tests/test_wenshu_langup_argumentative.py \
   tests/test_import_langup_overlay_script.py \
   tests/test_seeds_import.py \

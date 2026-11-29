@@ -47,7 +47,7 @@ No SVG duplicate is stored here; deploy from these public paths.
 ## Build / reproduce
 
 ```bash
-cd local-user-home/hs-study
+cd <repo-root>
 backend/.venv/bin/python data/seeds/math/gaokao/supplements/20261128/build_editorial.py \
   --output /tmp/opencode/editorial-repro.jsonl
 # EXIT=0, sha256 40d6921f404f052ca3e925897927d72d0ab489aa9d2a1a0f08fbb48f2ed2b716
@@ -64,8 +64,8 @@ directory and the repository. It does not read or copy SVG assets.
 | File | Bytes | SHA-256 |
 |---|---:|---|
 | `editorial_validation.json` | 1681 | `8847d35ae37ee26ec7f0cd2aff59b4f34063fc6533fd0e3ddb2767d2bc2c9e35` |
-| `audit/legacy31_validation.json` | 12113 | `35c33653d00e7f132d14918af2cbc8784e7109ab9c20005a2bb408517724cb94` |
-| `audit/independent_review_legacy31.md` | 23744 | `b312214682c3de73f0813d32363c725c2c60f3639ecac1295d25ca4c91b5906b` |
+| `audit/legacy31_validation.json` | 12087 | `12546807cc3cf3b04362aa8082bfcd277ed8cee0d2d3e0f73ba556ca6ceaa49e` |
+| `audit/independent_review_legacy31.md` | 23638 | `082264738a27eb49ea1ea968bc376835e70817c471965b5a11dc45db377fd586` |
 | `audit/q16_REPORT.md` | 6175 | `57e38b3bd11dde4fca7d7b286a6c9cfd625c86c36e4b8040afef0e56a8b870e2` |
 | `audit/q16_VISUAL_REVIEW.md` | 1879 | `647fd7e9e421c2478eb25316f8bbd954e331b5c4e135f0c57ff52f51359764a1` |
 | `audit/q16_validation.json` | 13770 | `e7aafa40a93df69b2d6881f4bf6f2c17211b1582e6332284a45079cc754eede0` |

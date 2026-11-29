@@ -11,7 +11,7 @@
 | delta sha256 | `6402174bfb2bac2e82f91555fc904e5e7b77222e3392d1eef4370d3cb07d0a27` |
 | delta 大小/行数 | 87825 bytes / 31 行 |
 | delta mtime | 2026-11-27 23:00:07 +0800 |
-| base | `local-user-home/hs-study/data/seeds/math/gaokao/release/questions_20261123_release.jsonl` |
+| base | `data/seeds/math/gaokao/release/questions_20261123_release.jsonl` |
 | base sha256 | `487544f598ce9ff3782883ae4566a35d2d62663b8cf8954e4a11e22a7ef7881e`（与 delta_validation.json 一致） |
 | 生成器 | `build_batch.py`（22:59 版，已加 `legacy_row()` 剥离 `stem.difficulty_source`） |
 | 校验器 | `validate_delta.py`（23:00 版，已加 legacy 键集检查） |
@@ -161,7 +161,7 @@ a=0 时 `e^{ax}−1≡0`，f 在 R 上无定义（不是“偶函数”），舍
 
 ```bash
 # 6.1 快照
-sha256sum local-user-home/hs-study/data/seeds/math/gaokao/release/questions_20261123_release.jsonl
+sha256sum data/seeds/math/gaokao/release/questions_20261123_release.jsonl
 # 期望 487544f598ce9ff3782883ae4566a35d2d62663b8cf8954e4a11e22a7ef7881e
 sha256sum /tmp/opencode/hs-math-supplement-20261127/proposed_delta_20261128.jsonl
 # 期望 6402174bfb2bac2e82f91555fc904e5e7b77222e3392d1eef4370d3cb07d0a27
@@ -169,7 +169,7 @@ sha256sum /tmp/opencode/hs-math-supplement-20261127/proposed_delta_20261128.json
 # 6.2 字段边界 + 新增键（0 越界）
 python3 - <<'PY'
 import json
-base={json.loads(l)['source_key']:json.loads(l) for l in open('local-user-home/hs-study/data/seeds/math/gaokao/release/questions_20261123_release.jsonl')}
+base={json.loads(l)['source_key']:json.loads(l) for l in open('data/seeds/math/gaokao/release/questions_20261123_release.jsonl')}
 d=[json.loads(l) for l in open('/tmp/opencode/hs-math-supplement-20261127/proposed_delta_20261128.jsonl')]
 ALLOWED={'answer','explanation','explanation.text','explanation.solution_latex','explanation.raw_solution_latex','explanation.final_answer_mention','stem.warnings','stem.source.scope_note','stem.source.revision','stem.source.content_hash'}
 def walk(p,a,b,o):
@@ -194,7 +194,7 @@ print('ready figs:',sum(1 for r in d for f in r['stem']['figures'] if f['status'
 PY
 
 # 6.3 旧（已部署）schema 兼容 + hash 自洽（31/31）
-cd local-user-home/hs-study && backend/.venv/bin/python - <<'PY'
+cd <repo-root> && backend/.venv/bin/python - <<'PY'
 import subprocess,json
 src=subprocess.check_output(['git','show','HEAD:backend/app/schemas/math_bank.py'],text=True)
 ns={'__name__':'h'}; exec(compile(src,'H','exec'),ns)
@@ -292,7 +292,7 @@ python3 /tmp/opencode/hs-math-supplement-20261127/validate_delta.py; echo $?
 sha256sum /tmp/opencode/hs-math-supplement-20261127/proposed_delta_20261128.jsonl
 # 期望 3eb779bd9665e8103b7c3d362ff91407be057410125ef412c49fcf47a36278c0
 
-cd local-user-home/hs-study && backend/.venv/bin/python - <<'PY'
+cd <repo-root> && backend/.venv/bin/python - <<'PY'
 import subprocess,json
 src=subprocess.check_output(['git','show','HEAD:backend/app/schemas/math_bank.py'],text=True)
 ns={'__name__':'h'}; exec(compile(src,'H','exec'),ns)

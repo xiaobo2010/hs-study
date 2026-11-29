@@ -24,7 +24,7 @@
 
 ## 验证证据
 
-- 审核、记忆索引竞态、中英文入口及数学相关定向回归：141 passed。原始日志 `local-user-home/.local/share/opencode/shell/35017f718e6bc483c5bc880adef77e75d63b190d/sh_200c9bd6e001zjHGAQsg2gxATF.out`。
+- 审核、记忆索引竞态、中英文入口及数学相关定向回归：141 passed。原始日志 `sh_200c9bd6e001zjHGAQsg2gxATF.out`。
 - 数学视觉评分：`/tmp/opencode/hs-study-math-solution-final.log`，31 passed；fake upstream 验证收到原始图片字节、用户隔离、三态结果、幂等和计费。
 - TTS：`/tmp/opencode/hs-study-voice-final.log`，29 passed，包含云希白名单及透传。
 - 共享资料、迁移、索引和公共资源联合回归：`/tmp/opencode/hs-study-reference-final.log`，42 passed。
@@ -41,7 +41,7 @@
 
 - 提交 `e6bbe51` 已推送到 `origin/main`。
 - 数据库：迁移前备份 `/var/backups/hs-study/study-20261122T012253Z.dump`（含 sha256）；迁移由库属主 `postgres` 执行，应用角色 `hs_study` 不具备表属主权限，直接用应用账号会报 `must be owner of table`。库结构已到 `e4b7c2d8a901`（head），`reference_files` 已授予 `hs_study` 读写权限。
-- 后端：`backend-host` 新 release `/opt/hs-study/releases/0.1.3-20261122-092253`，`hs-study.service` 的 `release.conf` 覆盖指向该目录，`/healthz` 返回 200，OpenAPI 版本为 0.1.3 并包含 `/admin/references*`、`/math/solutions/grade`、`/references/search`。回滚：恢复 `/etc/systemd/system/hs-study.service.d/release.conf.bak-20261122` 并重启。
-- 前端：`frontend-host` 静态产物 `/www/study/prepared/0.1.3-20261122-092253/dist`，nginx `study.conf` root 已切换并 reload，回滚用 `study.conf.bak-20261122` 指回 0.1.2 目录。
+- 后端：`后端机` 新 release `/opt/hs-study/releases/0.1.3-20261122-092253`，`hs-study.service` 的 `release.conf` 覆盖指向该目录，`/healthz` 返回 200，OpenAPI 版本为 0.1.3 并包含 `/admin/references*`、`/math/solutions/grade`、`/references/search`。回滚：恢复 `/etc/systemd/system/hs-study.service.d/release.conf.bak-20261122` 并重启。
+- 前端：`前端机` 静态产物 `/www/study/prepared/0.1.3-20261122-092253/dist`，nginx `study.conf` root 已切换并 reload，回滚用 `study.conf.bak-20261122` 指回 0.1.2 目录。
 - 生产数据现状：共享资料 2279 条，其中 2273 条 `quarantined + pending`、6 条 `active + pending`，向量分片 19554 条；共享资料检索只命中 active 且已建索引的条目，其余需管理员在 `/admin/references` 复核保留。
 - 生产 AI 上游仍未配置（`ai_providers` 为空，启动日志提示「AI 上游未配置」），这是本次发布前就存在的状态：生成、批改、教练工具与手写评分等依赖模型的端点在生产不可用，需在运营台配置可用供应商后才会生效。

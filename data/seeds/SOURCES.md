@@ -3,7 +3,7 @@
 2026-11-25 作文练习统一为高中议论文，`chinese/composition-topics.md` 的 12 道平台自编题采用议论文要求。2026-11-27 复核更正：`langup-argumentative.json` 的 22 组题面此前仍多为生活场景陈述，已重写为可成立、可反驳的宏观论题（人的尊严、自由与秩序、技术与主体、教育公平、劳动价值、公共记忆、社会信任、理性与责任、生活意义），revision 为 `argumentative-langup-2026-11-27`，词语取自议论文词库并在 demo 中承担具体论证作用。题面质量由逐条 rubric 复核；自动化测试只做结构分类、词语是否在 demo/why 中被使用等辅助校验，不以词表判定语义。复核记录见 `docs/LANGUP_ARGUMENTATIVE_20261127.md`。`langup.json` 原始提取与 `langup-narrative.json` 历史快照不改动，后者不再加载。生产更新使用仅匹配现有受管记录的专用脚本，保留记录 ID，不运行通用种子导入。
 
 采集与整理日期：**2026-11-20**（UTC）
-落盘目录：`local-user-home/hs-study/data/seeds/`
+落盘目录：`data/seeds/`
 全部文件均为 **UTF-8 无 BOM**，行尾 LF。用途：后续导入 `content_items` / `words` / `knowledge_points` 表前的原始结构化文本。
 
 ## 总览
@@ -282,7 +282,7 @@
 
 ### 来源
 
-- 源文件：`local-user-home/桌面/文枢·高分作文工作台.html`
+- 源文件：`文枢·高分作文工作台.html（本地源文件，未入库）`
 - 源文件大小：655634 字节
 - 源文件 sha256：`14d2d271b0876187b5c4df1b8062bee2d7c522e0b57c586db81978995849dd1f`
 - 提取方式：Python `json.JSONDecoder.raw_decode` 解析页面内第一处 `window.SEED = ` 后的 JSON 对象；不执行页面 HTML/JS。`seed.raw.json` 为字节级原样切片，`seed.json` 及其他集合文件为等值 JSON。

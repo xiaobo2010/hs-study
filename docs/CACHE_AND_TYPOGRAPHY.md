@@ -33,7 +33,7 @@
 
 ## 服务端长缓存（已上线）
 
-已在 `frontend-host` 生效配置 `/etc/nginx/sites-enabled/study.conf` 的 `location /` 加上 `add_header Cache-Control $hs_study_cache_control always;`，策略写在 `http` 级文件 `/etc/nginx/conf.d/hs-study-cache.conf`：
+已在 `前端机` 生效配置 `/etc/nginx/sites-enabled/study.conf` 的 `location /` 加上 `add_header Cache-Control $hs_study_cache_control always;`，策略写在 `http` 级文件 `/etc/nginx/conf.d/hs-study-cache.conf`：
 
 | 路径 | Cache-Control |
 |---|---|
@@ -52,10 +52,10 @@
 
 | 项 | 值 |
 |---|---|
-| 站点 ZoneId | `edge-zone-id`（`xiaobocloud.fun`，CNAME 接入，加速区域 global，含中国大陆节点） |
-| 套餐 PlanId | `edge-plan-id`（`plan-free`，不限流量） |
+| 站点 ZoneId | `<edge-zone-id>`（`xiaobocloud.fun`，CNAME 接入，加速区域 global，含中国大陆节点） |
+| 套餐 PlanId | `<edge-plan-id>`（`plan-free`，不限流量） |
 | 加速域名 | `study.xiaobocloud.fun`，CNAME `study.xiaobocloud.fun.eo.dnse2.com` |
-| 回源 | IP `frontend-host-ip`，HTTPS 443，Host 头 `study.xiaobocloud.fun` |
+| 回源 | IP `<origin-ip>`，HTTPS 443，Host 头 `study.xiaobocloud.fun` |
 | 边缘证书 | EdgeOne 免费证书（TrustAsia DV，CN=study.xiaobocloud.fun，有效期至 2027-02-19） |
 | 归属权验证 | TXT `edgeonereclaim.xiaobocloud.fun`（Cloudflare） |
 | 证书委派验证 | CNAME `_dnsauth.study.xiaobocloud.fun` → `study.xiaobocloud.fun.eoacme0.com` |
@@ -74,7 +74,7 @@
 
 免费版没有 Cookie 维度的缓存键，所以鉴权相关响应一律 `no-store`，避免把登录后的页面串给其他用户。
 
-### 源站改动（frontend-host）
+### 源站改动（前端机）
 
 - `/assets/`、`/workspace-art/`、图标、`sw.js`、`offline.html`、证书校验目录改为免登录直取（构建产物不含密钥）。
 - `/api/` 与登录跳转加 `Cache-Control: no-store`。
@@ -82,7 +82,7 @@
 
 ### 回滚
 
-1. DNS：`python3 /tmp/opencode/edgeone/dns-switch.py rollback` 把 `study` 恢复成 A `frontend-host-ip` + AAAA `origin-ipv6`。
+1. DNS：`python3 /tmp/opencode/edgeone/dns-switch.py rollback` 把 `study` 恢复成 A `<origin-ip>` + AAAA `<origin-ipv6>`。
 2. nginx：还原 `/var/backups/hs-study/edgeone-20261122/study.conf` 后 `nginx -t` 并 reload。
 3. EdgeOne：把加速域名状态停用（`ModifyAccelerationDomainStatuses`）或直接解绑套餐。
 

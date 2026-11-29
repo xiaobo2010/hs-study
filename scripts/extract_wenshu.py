@@ -74,11 +74,11 @@ def main() -> int:
     parser.add_argument(
         "source",
         nargs="?",
-        default="local-user-home/桌面/文枢·高分作文工作台.html",
+        default="文枢·高分作文工作台.html",
     )
     parser.add_argument(
         "--out",
-        default="local-user-home/hs-study/data/seeds/chinese/wenshu",
+        default="data/seeds/chinese/wenshu",
     )
     args = parser.parse_args()
 
@@ -159,7 +159,7 @@ def main() -> int:
 
     manifest = {
         "source": {
-            "path": str(source.resolve()),
+            "path": source.name,
             "bytes": len(source_bytes),
             "sha256": sha256_bytes(source_bytes),
         },

@@ -8,7 +8,9 @@
 - `github.actor` 与 `github.triggering_actor` 都必须等于 `github.repository_owner`。`triggering_actor` 覆盖 rerun 场景，避免别人 rerun 已有 run 绕过审批。
 - 必须输入完整 40 位小写 `confirm_sha`，并且严格等于本次 `github.sha`；不接受短 SHA、大写或分支名。
 - workflow job 的 `if` 与 `scripts/release/deploy-approved.sh` 内部各校验一遍，双保险。
-- 不使用 `environment` required reviewers。当前私库套餐不支持该门禁，写一个假的 environment 只会制造“看起来有审批”的错觉。审批事实就是 owner 对 main 的 `workflow_dispatch`。
+- 部署 job 绑定 `production` environment：required reviewer 只有 owner，deployment branch policy 只允许 `main`；分支引用拿不到 environment，也进不了审批队列。
+- 部署凭据只存放在 `production` environment secrets，仓库级 Actions secrets 保持为空；SSH key 为专用部署密钥，与日常运维密钥分离。
+- `main` 由分支 ruleset 保护：只有 owner 能更新、删除或强推；其他协作者只能在分支上工作，进 `main` 与生产部署都由 owner 执行并审核。
 
 ## CI 成功门
 
@@ -135,10 +137,11 @@ gh workflow run deploy.yml --ref main \
 - 目标提交已在 `main`，且该 SHA 的 `CI` workflow 最近一次 push run 成功，backend/frontend 两个 job 都成功。
 - `prev_backend` 就是当前 systemd 服务工作目录，`prev_frontend` 就是当前 nginx server-level root。备份脚本会现场核对，不匹配直接失败。
 - `venv` 是现有生产 venv，且已包含 `pillow>=13` 等依赖。
+- dispatch 后 job 停在 `production` environment 审批（required reviewer 为 owner）；批准后才执行部署步骤。
 
 ## 本轮边界
 
-- 已配置 8 项 GitHub Actions secrets（后端/前端各 4 项：host、user、SSH key、known_hosts）。
+- 8 项部署凭据（后端/前端各 4 项：host、user、SSH key、known_hosts）存放在 `production` environment secrets，仓库级 Actions secrets 为空。
 - 首轮部署 run `46150822071` 在 migrate 阶段因表 owner 失败；后续 run `46152777244` 已完成备份、迁移与双机激活，生产基线为 `52f999b`、DB head `a4d8e2c7f901`。此前失败记录仅说明历史故障，不代表当前状态。
 - owner-apply 路径只应用 Alembic 离线生成 SQL，不手写 schema；生产迁移仍需主代理审阅后重新 dispatch。
 - 本轮依赖升级同步修改 CI 与部署门中的 Node 22 job 名称，并对齐依赖审计下界；相关改动必须一起提交。

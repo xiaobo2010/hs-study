@@ -32,6 +32,7 @@ jobs:
   deploy:
     name: Approved production deploy
     runs-on: ubuntu-latest
+    environment: production
     timeout-minutes: 120
     if: >-
       github.event_name == 'workflow_dispatch' &&
