@@ -10,7 +10,7 @@ export interface CoachConversationLike {
   title: string
 }
 
-const WENSHU_REVIEW_PREFIXES = ['wenshu:rewrite:', 'wenshu:langup:', 'wenshu:flow:'] as const
+const WENSHU_REVIEW_PREFIXES = ['wenshu:rewrite:', 'wenshu:langup:', 'wenshu:flow:', 'wenshu:recap:'] as const
 
 export function isWenshuReviewSource(source: string | undefined): boolean {
   const value = source ?? ''

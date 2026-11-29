@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { Brain, Camera, FileText, Paperclip, Send, Sparkles, X } from '@lucide/vue'
+import { Brain, Camera, ChevronLeft, ChevronRight, FileText, History, Paperclip, Send, Sparkles, X } from '@lucide/vue'
 import { ChatInput, EmptyState, subjectNames, subjectSoft, subjectText } from 'xiaobo-ui'
 import { useCoachStore, type CoachContext } from '@/stores/coach'
 import { useAuthStore } from '@/stores/auth'
@@ -14,7 +14,7 @@ import { coachDraft } from './drafts'
 import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import DictateButton from '@/components/audio/DictateButton.vue'
 import { appendTranscript, micSupported } from '@/lib/voice'
-import { demoMode, followUpsFor, startersFor } from './context'
+import { convPreview, convTime, convTitle, demoMode, followUpsFor, startersFor } from './context'
 import {
   FORBIDDEN_MESSAGE,
   GATEWAY_MESSAGE,
@@ -66,9 +66,24 @@ let accountGeneration = 0
 const sessionVersion = ref(0)
 const importBusy = ref(false)
 const importDone = ref<number | null>(null)
+const historyCollapsed = ref(true)
+const historyOpen = ref(false)
+const historyToggleRef = ref<HTMLElement | null>(null)
+const historyPanelRef = ref<HTMLElement | null>(null)
+const historyCloseRef = ref<HTMLElement | null>(null)
+const returningToCurrent = ref(false)
+const historyListId = useId()
+
+function isRecapSource(source: string | undefined): boolean {
+  return (source ?? '').startsWith('wenshu:recap:')
+}
+
+const recapConversations = computed(() => store.conversations.filter((item) => isRecapSource(item.context?.source)))
+const isRecapContext = computed(() => props.variant === 'embed' && isRecapSource(props.context?.source))
 
 function syncViewport() {
   isNarrow.value = narrowQuery?.matches ?? false
+  if (!isNarrow.value) historyOpen.value = false
 }
 
 onMounted(async () => {
@@ -122,6 +137,9 @@ watch(() => auth.user?.id ?? null, () => {
 }, { flush: 'post' })
 
 const active = computed(() => store.activeConversation)
+const isOldRecapSession = computed(
+  () => isRecapContext.value && active.value !== null && (active.value.context?.source ?? '') !== (props.context?.source ?? ''),
+)
 const messages = computed(() => active.value?.messages ?? [])
 const context = computed(() => props.context ?? active.value?.context ?? null)
 const subject = computed(() => context.value?.subject ?? 'brand')
@@ -139,9 +157,11 @@ const hiddenStarterCount = computed(() => starters.value.length - visibleStarter
 const lastMessage = computed(() => messages.value[messages.value.length - 1])
 const inputStatus = computed(() => {
   if (store.isActiveBusy) return lastMessage.value?.status === 'pending' ? 'pending' : 'streaming'
+  if (isOldRecapSession.value) return 'disabled'
   return loadingHistory.value || store.sessionsLoading || preparing.value || creating.value || historyRetrying.value ? 'disabled' : 'idle'
 })
 const followUps = computed(() => {
+  if (isOldRecapSession.value) return []
   if (!lastMessage.value) return []
   if (lastMessage.value.role !== 'assistant') return []
   if (lastMessage.value.status !== 'done') return []
@@ -179,6 +199,7 @@ const historyNoticeText = computed(() => {
   return historyRetrying.value ? '正在重新加载会话记录…' : ''
 })
 const historyRetrying = ref(false)
+const showOldNotice = computed(() => isOldRecapSession.value && !historyLoading.value)
 
 async function retryHistory() {
   if (historyRetrying.value || loadingHistory.value || store.sessionsLoading) return
@@ -287,7 +308,14 @@ watch(
   },
 )
 
+function blockOldRecap(): boolean {
+  if (!isOldRecapSession.value) return false
+  sendError.value = '正在查看历史复盘会话（只读）；点「返回当前复盘」后再操作。'
+  return true
+}
+
 async function doSend() {
+  if (blockOldRecap()) return
   const text = draft.value.trim()
   if (!text || text.length > 2000 || store.isActiveBusy || loadingHistory.value || store.sessionsLoading || preparing.value || creating.value || historyRetrying.value) return
   let outgoing = text
@@ -344,6 +372,7 @@ async function doSend() {
 }
 
 function useStarter(text: string) {
+  if (isOldRecapSession.value) return
   draft.value = [draft.value.trimEnd(), text].filter(Boolean).join('\n\n')
   inputRef.value?.focus()
 }
@@ -402,8 +431,68 @@ function onStop() {
   store.stop()
 }
 
+function selectRecapConversation(id: string) {
+  store.selectConversation(id)
+  historyOpen.value = false
+}
+
+async function backToCurrentRecap() {
+  if (!isRecapContext.value || props.context === null || returningToCurrent.value) return
+  returningToCurrent.value = true
+  try {
+    await store.prepareConversation(props.context!)
+  } catch {
+    if (!disposed) sendError.value = '返回当前复盘失败，请稍后重试。'
+  } finally {
+    returningToCurrent.value = false
+  }
+}
+
+const FOCUSABLE =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'
+
+function onHistoryKeydown(e: KeyboardEvent) {
+  if (e.defaultPrevented) return
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    historyOpen.value = false
+    return
+  }
+  if (e.key !== 'Tab') return
+  const panel = historyPanelRef.value
+  if (!panel) return
+  const focusables = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (el) => el.getClientRects().length > 0,
+  )
+  if (!focusables.length) return
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  const activeEl = document.activeElement
+  if (e.shiftKey) {
+    if (activeEl === first || !(activeEl instanceof Node) || !panel.contains(activeEl)) {
+      e.preventDefault()
+      last.focus()
+    }
+  } else if (activeEl === last || !(activeEl instanceof Node) || !panel.contains(activeEl)) {
+    e.preventDefault()
+    first.focus()
+  }
+}
+
+watch(historyOpen, (open) => {
+  if (open) {
+    document.addEventListener('keydown', onHistoryKeydown)
+    void nextTick(() => historyCloseRef.value?.focus())
+  } else {
+    document.removeEventListener('keydown', onHistoryKeydown)
+    const toggle = historyToggleRef.value
+    if (toggle && toggle.getClientRects().length > 0) toggle.focus()
+  }
+})
+
 async function onRetry(messageId: string) {
   if (preparing.value || creating.value) return
+  if (blockOldRecap()) return
   await store.retry(messageId)
 }
 
@@ -441,6 +530,7 @@ onBeforeUnmount(() => {
   disposed = true
   sessionVersion.value++
   narrowQuery?.removeEventListener('change', syncViewport)
+  document.removeEventListener('keydown', onHistoryKeydown)
 })
 
 defineExpose({ newConversation })
@@ -497,61 +587,163 @@ defineExpose({ newConversation })
       <p class="min-w-0 truncate text-sm text-ink-soft">
         当前情境：<span class="font-medium text-ink">{{ context.title }}</span>
       </p>
+      <button
+        v-if="isRecapContext"
+        ref="historyToggleRef"
+        type="button"
+        class="btn-ghost ml-auto h-9 shrink-0 gap-1.5 px-2.5 md:hidden"
+        aria-label="历史复盘"
+        :aria-expanded="historyOpen"
+        @click="historyOpen = true"
+      >
+        <History class="h-4 w-4" aria-hidden="true" /><span class="text-2xs">历史</span>
+      </button>
     </div>
 
-    <div class="relative min-h-0 flex-1 overflow-hidden" :class="{ 'coach-empty-region': isEmpty }">
-      <div v-if="isEmpty && historyNoticeText" class="flex h-full overflow-y-auto overscroll-contain">
-        <div class="coach-empty-content mx-auto w-full max-w-3xl px-4 py-5 text-center md:m-auto md:py-7">
-          <p class="card border-l-2 border-danger p-4 text-sm leading-6 text-danger" role="alert">{{ historyNoticeText }}</p>
-          <button class="btn-soft mt-3 min-h-10 px-4" :disabled="historyRetrying || historyLoading" @click="retryHistory">
-            {{ historyRetrying ? '重试中…' : '重试' }}
-          </button>
-        </div>
-      </div>
-
-      <div v-else-if="isEmpty" class="flex h-full overflow-y-auto overscroll-contain">
-        <div class="coach-empty-content mx-auto w-full max-w-3xl px-4 py-5 md:m-auto md:py-7">
-          <p v-if="historyLoading" class="text-center text-sm text-ink-faint" role="status">正在加载会话…</p>
-          <template v-else>
-          <EmptyState
-            class="coach-empty-state"
-            :icon="Sparkles"
-            title="今天想练什么？"
-            desc="贴题目或拍照，教练先问思路，再给提示。"
-          />
-          <div class="coach-starters mx-auto mt-3 flex max-w-md flex-wrap justify-center gap-2 md:mt-4">
+    <div class="flex min-h-0 flex-1 overflow-hidden">
+      <aside
+        v-if="isRecapContext"
+        class="hidden shrink-0 flex-col border-r border-line bg-paper transition-[width] duration-200 ease-out md:flex"
+        :class="historyCollapsed ? 'w-11 items-center pt-2' : 'w-[240px]'"
+        aria-label="写作复盘历史会话"
+      >
+        <button
+          v-if="historyCollapsed"
+          type="button"
+          class="btn-ghost h-9 w-9 p-0"
+          aria-label="展开历史复盘侧栏"
+          title="展开历史复盘"
+          :aria-expanded="false"
+          @click="historyCollapsed = false"
+        >
+          <ChevronRight class="h-4 w-4" aria-hidden="true" />
+        </button>
+        <template v-else>
+          <div class="flex shrink-0 items-center justify-between gap-2 px-3 pb-2 pt-1">
+            <p class="flex min-w-0 items-center gap-2 text-sm font-medium text-ink">
+              <History class="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />历史复盘
+            </p>
             <button
-              v-for="s in visibleStarters"
-              :key="s"
-              class="min-h-10 rounded-full border border-line bg-surface px-4 py-2 text-xs text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink"
-              @click="useStarter(s)"
-            >{{ s }}</button>
-            <button
-              v-if="hiddenStarterCount > 0"
-              class="min-h-9 rounded-full border border-dashed border-line bg-surface px-3.5 py-1.5 text-2xs text-ink-faint transition-colors hover:bg-sand/60 hover:text-ink"
-              @click="startersExpanded = true"
-            >更多建议（{{ hiddenStarterCount }}）</button>
-            <button
-              v-else-if="startersExpanded && isNarrow"
-              class="min-h-9 rounded-full border border-dashed border-line bg-surface px-3.5 py-1.5 text-2xs text-ink-faint transition-colors hover:bg-sand/60 hover:text-ink"
-              @click="startersExpanded = false"
-            >收起</button>
+              type="button"
+              class="btn-ghost h-8 w-8 shrink-0 p-0"
+              aria-label="收起历史复盘侧栏"
+              title="收起历史复盘"
+              :aria-expanded="true"
+              :aria-controls="historyListId"
+              @click="historyCollapsed = true"
+            >
+              <ChevronLeft class="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
-          </template>
-        </div>
-      </div>
+          <div :id="historyListId" class="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-2 pb-2">
+            <p v-if="!recapConversations.length" class="px-2 py-6 text-center text-xs text-ink-faint">暂无历史复盘</p>
+            <button
+              v-for="c in recapConversations"
+              :key="c.id"
+              type="button"
+              class="w-full min-w-0 rounded-lg px-3 py-2.5 text-left transition-colors"
+              :class="active?.id === c.id ? 'bg-ink/[0.05]' : 'hover:bg-ink/[0.03]'"
+              @click="selectRecapConversation(c.id)"
+            >
+              <span class="block truncate text-sm font-medium text-ink">{{ convTitle(c) }}</span>
+              <span class="mt-0.5 block truncate text-2xs text-ink-faint">{{ convPreview(c) }}</span>
+              <span v-if="convTime(c)" class="mt-0.5 block text-2xs text-ink-faint/80">{{ convTime(c) }}</span>
+            </button>
+          </div>
+        </template>
+      </aside>
 
-      <CoachMessageList
-        v-else-if="!isEmpty"
-        :key="active?.id ?? 'empty'"
-        class="mx-auto h-full"
-        :class="colWidth"
-        :conversation-id="active?.id ?? null"
-        :messages="messages"
-        :suggestable="suggestable"
-        @retry="onRetry"
-        @suggest="emit('suggest', $event)"
-      />
+      <div class="relative min-h-0 flex-1 overflow-hidden" :class="{ 'coach-empty-region': isEmpty }">
+        <div
+          v-if="historyOpen && isRecapContext"
+          class="fixed inset-0 z-40 flex flex-col bg-paper px-3 pb-[calc(env(safe-area-inset-bottom)_+_0.75rem)] pt-[calc(env(safe-area-inset-top)_+_0.75rem)] md:hidden"
+        >
+          <div
+            ref="historyPanelRef"
+            role="dialog"
+            aria-modal="true"
+            aria-label="历史复盘"
+            class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-line bg-surface"
+          >
+            <div class="flex items-center justify-between border-b border-line px-4 py-3">
+              <p class="flex items-center gap-2 text-sm font-medium text-ink">
+                <History class="h-4 w-4 text-ink-faint" aria-hidden="true" />历史复盘
+              </p>
+              <button ref="historyCloseRef" type="button" class="btn-ghost h-9 px-2.5" aria-label="关闭历史复盘" @click="historyOpen = false">
+                <X class="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div class="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-2">
+              <p v-if="!recapConversations.length" class="px-2 py-4 text-center text-xs text-ink-faint">暂无历史复盘</p>
+              <button
+                v-for="c in recapConversations"
+                :key="c.id"
+                type="button"
+                class="w-full min-w-0 rounded-lg px-2.5 py-2.5 text-left transition-colors"
+                :class="active?.id === c.id ? 'bg-ink/[0.04]' : 'hover:bg-ink/[0.03]'"
+                @click="selectRecapConversation(c.id)"
+              >
+                <span class="block truncate text-sm font-medium text-ink">{{ convTitle(c) }}</span>
+                <span class="mt-0.5 block truncate text-2xs text-ink-faint">{{ convPreview(c) }}</span>
+                <span v-if="convTime(c)" class="mt-0.5 block text-2xs text-ink-faint/80">{{ convTime(c) }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div v-if="isEmpty && historyNoticeText" class="flex h-full overflow-y-auto overscroll-contain">
+          <div class="coach-empty-content mx-auto w-full max-w-3xl px-4 py-5 text-center md:m-auto md:py-7">
+            <p class="card border-l-2 border-danger p-4 text-sm leading-6 text-danger" role="alert">{{ historyNoticeText }}</p>
+            <button class="btn-soft mt-3 min-h-10 px-4" :disabled="historyRetrying || historyLoading" @click="retryHistory">
+              {{ historyRetrying ? '重试中…' : '重试' }}
+            </button>
+          </div>
+        </div>
+
+        <div v-else-if="isEmpty" class="flex h-full overflow-y-auto overscroll-contain">
+          <div class="coach-empty-content mx-auto w-full max-w-3xl px-4 py-5 md:m-auto md:py-7">
+            <p v-if="historyLoading" class="text-center text-sm text-ink-faint" role="status">正在加载会话…</p>
+            <template v-else>
+            <EmptyState
+              class="coach-empty-state"
+              :icon="Sparkles"
+              title="今天想练什么？"
+              desc="贴题目或拍照，教练先问思路，再给提示。"
+            />
+            <div v-if="!isOldRecapSession" class="coach-starters mx-auto mt-3 flex max-w-md flex-wrap justify-center gap-2 md:mt-4">
+              <button
+                v-for="s in visibleStarters"
+                :key="s"
+                class="min-h-10 rounded-full border border-line bg-surface px-4 py-2 text-xs text-ink-soft transition-colors hover:bg-sand/60 hover:text-ink"
+                @click="useStarter(s)"
+              >{{ s }}</button>
+              <button
+                v-if="hiddenStarterCount > 0"
+                class="min-h-9 rounded-full border border-dashed border-line bg-surface px-3.5 py-1.5 text-2xs text-ink-faint transition-colors hover:bg-sand/60 hover:text-ink"
+                @click="startersExpanded = true"
+              >更多建议（{{ hiddenStarterCount }}）</button>
+              <button
+                v-else-if="startersExpanded && isNarrow"
+                class="min-h-9 rounded-full border border-dashed border-line bg-surface px-3.5 py-1.5 text-2xs text-ink-faint transition-colors hover:bg-sand/60 hover:text-ink"
+                @click="startersExpanded = false"
+              >收起</button>
+            </div>
+            </template>
+          </div>
+        </div>
+
+        <CoachMessageList
+          v-else-if="!isEmpty"
+          :key="active?.id ?? 'empty'"
+          class="mx-auto h-full"
+          :class="colWidth"
+          :conversation-id="active?.id ?? null"
+          :messages="messages"
+          :suggestable="suggestable"
+          :retry-disabled="isOldRecapSession"
+          @retry="onRetry"
+          @suggest="emit('suggest', $event)"
+        />
+      </div>
     </div>
 
     <CoachThinking v-if="statusPill" :label="statusPill" />
@@ -571,6 +763,19 @@ defineExpose({ newConversation })
     </div>
 
     <div class="relative mx-auto mt-2 w-full shrink-0 space-y-2 px-1" :class="colWidth">
+      <div
+        v-if="showOldNotice"
+        class="flex flex-wrap items-center gap-2 rounded-xl border border-brand/25 bg-brand/[0.04] px-3.5 py-2.5 text-xs leading-5 text-ink-soft"
+        role="status"
+      >
+        <span class="min-w-0 flex-1">正在查看历史复盘会话（只读），不能发送或重试。</span>
+        <button
+          type="button"
+          class="btn-soft h-8 shrink-0 px-3"
+          :disabled="returningToCurrent || historyLoading"
+          @click="backToCurrentRecap"
+        >{{ returningToCurrent ? '返回中…' : '返回当前复盘' }}</button>
+      </div>
       <p v-if="historyNoticeText && !isEmpty" role="alert" class="text-xs leading-5 text-danger">
         {{ historyNoticeText }}
         <button class="btn-soft ml-2 h-8 px-3" :disabled="historyRetrying || historyLoading" @click="retryHistory">
@@ -636,7 +841,7 @@ defineExpose({ newConversation })
         :max-height="120"
         :attachable="true"
         attach-label="引用资料库文件或记忆"
-        :placeholder="historyLoading ? '正在加载会话…' : '说说你卡在哪一步…'"
+        :placeholder="historyLoading ? '正在加载会话…' : isOldRecapSession ? '历史复盘会话只读，点「返回当前复盘」继续' : '说说你卡在哪一步…'"
         @send="doSend"
         @stop="onStop"
         @attach="sourcesOpen = !sourcesOpen"

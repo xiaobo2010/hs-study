@@ -81,6 +81,12 @@ class CoachLastMessageOut(APIModel):
     content: str
 
 
+class CoachSessionContextOut(APIModel):
+    subject: str
+    title: str
+    source: str | None = None
+
+
 class CoachSessionOut(APIModel):
     id: int
     title: str
@@ -88,6 +94,7 @@ class CoachSessionOut(APIModel):
     last_message: CoachLastMessageOut | None
     created_at: datetime
     updated_at: datetime
+    context: CoachSessionContextOut | None = None
 
 
 class CoachMessageOut(APIModel):

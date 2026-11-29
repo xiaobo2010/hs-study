@@ -17,8 +17,9 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.gateway import DONE_FRAME, Principal, handle_chat, sse_data_frame
+from app.ai.config import ai_settings
 from app.ai.memory_config import memory_settings
-from app.ai import registry
+from app.ai import quota, registry
 from app.ai.quota import PLAN_RANK
 from app.core.deps import CurrentUser, apply_user_scope, get_current_user
 from app.core.errors import error_body
@@ -28,6 +29,7 @@ from app.models import WritingVersion, WritingWork
 from app.schemas.coach import (
     CoachChatIn,
     CoachMessageSeedIn,
+    CoachSessionContextOut,
     CoachSessionCreateIn,
     CoachSessionDetailOut,
     CoachSessionOut,
@@ -38,7 +40,13 @@ from app.services.memory_retrieval import search_memory_context
 from app.models.reference import ReferenceDocument
 from app.services.coach_context_cache import context_key, get_context_cache, memory_key
 from app.services.coach_references import build_library_context
-from app.services.coach_tools import ToolState, run_tool_rounds
+from app.services.coach_tools import (
+    MAX_CALLS_PER_ROUND,
+    MAX_TOOL_ROUNDS,
+    TOOL_EXECUTION_TIMEOUT_S,
+    ToolState,
+    run_tool_rounds,
+)
 
 _logger = logging.getLogger(__name__)
 
@@ -78,7 +86,14 @@ MEMORY_BLOCK_HEADER = (
 COACH_MEMORY_TOP_K = 3
 COACH_MEMORY_QUERY_CHAR_LIMIT = 500
 COACH_RETRY_LOOKBACK = 50
-COACH_PENDING_STALE_SECONDS = 120
+COACH_PENDING_STALE_SECONDS = 900
+"""进行中的幂等占位多久后允许被接管。
+
+预算：4 次上游调用（3 轮工具 + 最终回复）× 默认 120s = 480s，
+外加 3 轮 × 6 个工具 × 15s 工具超时 = 270s，共 750s；
+取 900s 与前端 COACH_HEADERS_TIMEOUT_MS（15 分钟）对齐，避免接管仍在运行的请求而重复计费。
+"""
+COACH_PENDING_STALE_MARGIN_S = 60
 COACH_PROMPT_LAYERS = "coach-layers-v1"
 COACH_ATTEMPT_LIMIT = 2048
 
@@ -263,7 +278,32 @@ async def _session_message_count(db: AsyncSession, session_id: int) -> int:
     return int(count or 0)
 
 
-def _session_out(session: CoachSession, message_count: int, last: CoachMessage | None) -> CoachSessionOut:
+def _session_context(row: CoachMessage | None) -> CoachSessionContextOut | None:
+    if row is None:
+        return None
+    page = (row.meta or {}).get("pageContext")
+    if not isinstance(page, dict):
+        return None
+    subject = page.get("subject")
+    title = page.get("title")
+    if not isinstance(subject, str) or not subject.strip():
+        return None
+    if not isinstance(title, str) or not title.strip():
+        return None
+    source = page.get("source")
+    return CoachSessionContextOut(
+        subject=subject.strip(),
+        title=title.strip(),
+        source=source.strip() if isinstance(source, str) and source.strip() else None,
+    )
+
+
+def _session_out(
+    session: CoachSession,
+    message_count: int,
+    last: CoachMessage | None,
+    last_user: CoachMessage | None = None,
+) -> CoachSessionOut:
     from app.schemas.coach import CoachLastMessageOut
 
     return CoachSessionOut(
@@ -277,6 +317,7 @@ def _session_out(session: CoachSession, message_count: int, last: CoachMessage |
         ),
         created_at=session.created_at,
         updated_at=session.updated_at,
+        context=_session_context(last_user),
     )
 
 
@@ -299,20 +340,22 @@ async def _detail_out(db: AsyncSession, session: CoachSession) -> CoachSessionDe
     )
 
 
-async def _last_messages_by_session(db: AsyncSession, session_ids: list[int]) -> dict[int, CoachMessage]:
+async def _last_messages_by_session(
+    db: AsyncSession, session_ids: list[int], *, role: str | None = None
+) -> dict[int, CoachMessage]:
     if not session_ids:
         return {}
+    newest = select(func.max(CoachMessage.id)).where(CoachMessage.session_id.in_(session_ids))
+    if role is not None:
+        newest = newest.where(CoachMessage.role == role)
     rows = (
         await db.execute(
             select(CoachMessage)
             .where(CoachMessage.session_id.in_(session_ids))
-            .order_by(CoachMessage.id)
+            .where(CoachMessage.id.in_(newest.group_by(CoachMessage.session_id)))
         )
     ).scalars().all()
-    latest: dict[int, CoachMessage] = {}
-    for message in rows:
-        latest[message.session_id] = message
-    return latest
+    return {message.session_id: message for message in rows}
 
 
 async def _message_counts(db: AsyncSession, session_ids: list[int]) -> dict[int, int]:
@@ -592,8 +635,10 @@ async def list_sessions(
     session_ids = [s.id for s in sessions]
     counts = await _message_counts(db, session_ids)
     latest = await _last_messages_by_session(db, session_ids)
+    latest_user = await _last_messages_by_session(db, session_ids, role="user")
     return [
-        _session_out(session, counts.get(session.id, 0), latest.get(session.id))
+        _session_out(session, counts.get(session.id, 0), latest.get(session.id),
+                     latest_user.get(session.id))
         for session in sessions
     ]
 
@@ -641,7 +686,8 @@ async def update_session(
     await db.refresh(session)
     count = await _session_message_count(db, session.id)
     latest = await _last_messages_by_session(db, [session.id])
-    return _session_out(session, count, latest.get(session.id))
+    latest_user = await _last_messages_by_session(db, [session.id], role="user")
+    return _session_out(session, count, latest.get(session.id), latest_user.get(session.id))
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -747,6 +793,13 @@ def _pending_age(row: CoachMessage) -> float:
     if elapsed is None:
         elapsed = _elapsed_seconds(row.created_at)
     return elapsed if elapsed is not None else 0.0
+
+
+def _stale_window_seconds() -> float:
+    """单次对话最长执行预算；配置的上游超时变大时自动放宽接管窗口。"""
+    upstream = (MAX_TOOL_ROUNDS + 1) * max(ai_settings().request_timeout_s, 1.0)
+    tools = MAX_TOOL_ROUNDS * MAX_CALLS_PER_ROUND * TOOL_EXECUTION_TIMEOUT_S
+    return max(float(COACH_PENDING_STALE_SECONDS), upstream + tools + COACH_PENDING_STALE_MARGIN_S)
 
 
 async def _find_retry_message(db, session_id: int, retry_key: str) -> CoachMessage | None:
@@ -907,7 +960,7 @@ async def _prepare_chat(
             )
         state = _retry_state(previous)
         if state == "pending":
-            if _pending_age(previous) < COACH_PENDING_STALE_SECONDS:
+            if _pending_age(previous) < _stale_window_seconds():
                 return _in_progress_response()
             _logger.warning(
                 "coach stale pending attempt taken over session=%s message=%s", session.id, previous.id
@@ -915,6 +968,9 @@ async def _prepare_chat(
         elif state == "done":
             return _replay_response(session, payload, previous)
         reuse = previous
+    rejection = await _quota_rejection(db, user)
+    if rejection is not None:
+        return _quota_exceeded_response(rejection)
     if reuse is None:
         count = await _session_message_count(db, session.id)
         if count >= COACH_SESSION_MESSAGE_LIMIT:
@@ -1042,62 +1098,134 @@ class _CoachStreamResponse(StreamingResponse):
                 await self._close()
 
 
+def _stream_error_frame(code: str, message: str, request_id: str) -> bytes:
+    return sse_data_frame(
+        {"error": {"code": code, "message": message, "request_id": request_id}}
+    )
+
+
+def _response_error(response) -> tuple[str, str]:
+    try:
+        body = json.loads(response.body)
+    except (ValueError, TypeError):
+        body = None
+    error = body.get("error") if isinstance(body, dict) else None
+    if not isinstance(error, dict):
+        return "AI_UPSTREAM_ERROR", "AI 服务返回错误"
+    code = error.get("code")
+    message = error.get("message")
+    return (
+        code if isinstance(code, str) and code else "AI_UPSTREAM_ERROR",
+        message if isinstance(message, str) and message else "AI 服务返回错误",
+    )
+
+
+def _exception_error(exc: BaseException) -> tuple[str, str]:
+    if isinstance(exc, HTTPException):
+        code = exc.detail if isinstance(exc.detail, str) and exc.detail else "coach_internal_error"
+        return code, "请求未能完成，请稍后再试"
+    code = getattr(exc, "code", None)
+    if isinstance(code, str) and code:
+        message = getattr(exc, "message", None)
+        return code, message if isinstance(message, str) and message else "AI 服务返回错误"
+    return "coach_internal_error", "服务内部错误，请稍后再试"
+
+
+def _settle_running_tool_events(events: list[dict]) -> None:
+    for event in events:
+        if isinstance(event, dict) and event.get("status") == "running":
+            event["status"] = "error"
+            event["code"] = "tool_cancelled"
+            event["durationMs"] = 0
+
+
+async def _quota_rejection(db: AsyncSession, user: CurrentUser) -> str | None:
+    """额度耗尽必须在写入任何消息前拒绝，避免留下孤立的用户/助手消息。"""
+    try:
+        allowed, _used, _limit = await quota.peek(db, user.id, user.plan)
+    except Exception:
+        _logger.warning("coach quota preflight failed", exc_info=True)
+        return None
+    return None if allowed else "AI_QUOTA_EXCEEDED"
+
+
+def _quota_exceeded_response(code: str) -> JSONResponse:
+    content = error_body(code)
+    return JSONResponse(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        content=content,
+        headers={"X-AI-Request-Id": content["error"]["request_id"]},
+    )
+
+
 async def _stream_chat(
     db: AsyncSession, session: CoachSession, user: CurrentUser, payload: CoachChatIn, plan: _ChatPlan
 ) -> StreamingResponse:
     principal = Principal(user_id=user.id, role=user.role, plan=user.plan)
+    session_id = session.id
     tool_state = ToolState(
         allowed_courseware_ids={
             token for token in payload.library_item_ids if token.partition(":")[0] == "courseware"
         }
     )
-    try:
-        messages, tool_response = await run_tool_rounds(
-            db, user, principal, plan.messages, plan.request_id, use_memory=payload.use_memory,
-            model=plan.model, gateway=handle_chat, state=tool_state, assistant_id=plan.assistant_id,
-            options=plan.reasoning, use_search=payload.use_search,
-        )
-    except asyncio.CancelledError:
-        with anyio.CancelScope(shield=True):
-            await _finalize_assistant(
-                db, session.id, plan.assistant_id, b"", True, plan.request_id, plan.attempt,
-                tool_state.artifacts, tool_state.events,
-            )
-        raise
-    session = await _load_session(db, user, session.id)
-    if not _attempt_current(plan.assistant_id, plan.attempt):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="coach_request_superseded")
-    memory_used = plan.memory_used or bool(tool_state.memory_ids)
-    memory_count = max(plan.memory_count, len(tool_state.memory_ids))
-    assistant = await db.get(CoachMessage, plan.assistant_id)
-    if assistant is None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="coach_request_removed")
-    assistant.meta = _pending_meta(
-        request_id=plan.request_id, attempt=plan.attempt, started_at=plan.started_at,
-        retry_key=plan.retry_key, payload_hash=plan.payload_hash,
-        user_message_id=plan.user_message_id, memory_used=memory_used,
-        memory_count=memory_count, cache_hit=plan.cache_hit, use_search=payload.use_search,
-        artifacts=tool_state.artifacts, events=tool_state.events,
-    )
-    session.updated_at = datetime.now(timezone.utc)
-    await db.commit()
-    await db.refresh(assistant)
+    channel: asyncio.Queue = asyncio.Queue()
+    downstream: dict[str, StreamingResponse | None] = {"response": None}
 
-    response = tool_response or await handle_chat(
-        db, principal,
-        {"messages": messages, "stream": True, "model": plan.model, **plan.reasoning},
-        plan.request_id, allow_tools=True,
-    )
+    def _meta_frame(memory_used: bool, memory_count: int) -> bytes:
+        return sse_data_frame(
+            {
+                "type": "coach_meta",
+                "promptVersion": COACH_PROMPT_VERSION,
+                "requestId": plan.request_id,
+                "sessionId": session_id,
+                "userMessageId": plan.user_message_id,
+                "assistantMessageId": plan.assistant_id,
+                "memoryUsed": memory_used,
+                "memoryCount": memory_count,
+                "contextCache": {"hit": plan.cache_hit},
+            }
+        )
+
+    async def _on_tool_event(event: dict) -> None:
+        # 与响应流握手：帧被下游取走（生成器恢复）后才继续执行工具，
+        # 保证“进行中”状态真正写进 SSE 之后才开始耗时操作。
+        ack = asyncio.Event()
+        await channel.put(("tool", (event, ack)))
+        await ack.wait()
+
+    async def _run_tool_phase() -> None:
+        try:
+            messages, tool_response = await run_tool_rounds(
+                db, user, principal, plan.messages, plan.request_id, use_memory=payload.use_memory,
+                model=plan.model, gateway=handle_chat, state=tool_state,
+                assistant_id=plan.assistant_id, options=plan.reasoning,
+                use_search=payload.use_search, on_tool_event=_on_tool_event,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            _logger.warning("coach tool phase failed", exc_info=True)
+            with anyio.CancelScope(shield=True):
+                try:
+                    await db.rollback()
+                except Exception:
+                    _logger.warning("coach tool phase rollback failed", exc_info=True)
+            await channel.put(("error", exc))
+        else:
+            await channel.put(("ready", (messages, tool_response)))
+
+    phase = asyncio.create_task(_run_tool_phase())
     state = {"finalized": False}
 
     async def _finalize(raw: bytes, aborted: bool) -> None:
         if state["finalized"]:
             return
         state["finalized"] = True
+        _settle_running_tool_events(tool_state.events)
         with anyio.CancelScope(shield=True):
             try:
                 await _finalize_assistant(
-                    db, session.id, plan.assistant_id, raw, aborted, plan.request_id,
+                    db, session_id, plan.assistant_id, raw, aborted, plan.request_id,
                     plan.attempt, tool_state.artifacts, tool_state.events,
                 )
             except Exception:
@@ -1107,24 +1235,44 @@ async def _stream_chat(
                 except Exception:
                     pass
 
-    async def _close_upstream() -> None:
+    async def _stop_phase() -> None:
+        cancelled = not phase.done()
+        if cancelled:
+            phase.cancel()
         with anyio.CancelScope(shield=True):
             try:
-                if hasattr(response.body_iterator, "aclose"):
-                    await response.body_iterator.aclose()
+                await phase
+            except BaseException:
+                pass
+            if cancelled:
+                # 取消可能发生在工具写入中途，先回滚共享会话，避免把半成品提交上去。
+                try:
+                    await db.rollback()
+                except Exception:
+                    _logger.warning("coach tool phase rollback failed", exc_info=True)
+
+    async def _close_upstream() -> None:
+        response = downstream["response"]
+        with anyio.CancelScope(shield=True):
+            try:
+                iterator = getattr(response, "body_iterator", None)
+                if iterator is not None and hasattr(iterator, "aclose"):
+                    await iterator.aclose()
             except Exception:
                 _logger.warning("coach upstream stream close failed", exc_info=True)
 
     async def _close_unstarted() -> None:
+        await _stop_phase()
         await _close_upstream()
         await _finalize(b"", True)
-    if not isinstance(response, StreamingResponse) and response.status_code == 200:
-        completion = json.loads(response.body)
+
+    def _completed_stream(completion: dict):
+        choices = completion.get("choices", [])
+        choice = choices[0] if choices else {}
+        message = choice.get("message") or {}
+        base = {name: completion[name] for name in ("id", "model", "created") if name in completion}
+
         async def completed_stream():
-            choices = completion.get("choices", [])
-            choice = choices[0] if choices else {}
-            message = choice.get("message") or {}
-            base = {name: completion[name] for name in ("id", "model", "created") if name in completion}
             yield sse_data_frame({**base, "object": "chat.completion.chunk", "choices": [{
                 "index": 0, "delta": {"role": "assistant", "content": message.get("content", "")},
                 "finish_reason": None,
@@ -1133,57 +1281,110 @@ async def _stream_chat(
                 "index": 0, "delta": {}, "finish_reason": choice.get("finish_reason") or "stop",
             }], **({"usage": completion["usage"]} if "usage" in completion else {})})
             yield DONE_FRAME
-        response = StreamingResponse(completed_stream(), media_type="text/event-stream")
-    if not isinstance(response, StreamingResponse):
-        raw = sse_data_frame(json.loads(response.body))
-        await _finalize(raw, False)
-        return response
 
-    meta_frame = sse_data_frame(
-        {
-            "type": "coach_meta",
-            "promptVersion": COACH_PROMPT_VERSION,
-            "requestId": plan.request_id,
-            "sessionId": session.id,
-            "userMessageId": plan.user_message_id,
-            "assistantMessageId": plan.assistant_id,
-            "memoryUsed": memory_used,
-            "memoryCount": memory_count,
-            "contextCache": {"hit": plan.cache_hit},
-        }
-    )
+        return completed_stream()
 
     async def coach_stream():
         raw = bytearray()
         aborted = False
         try:
-            first = await anext(response.body_iterator, None)
-            yield meta_frame
+            yield _meta_frame(plan.memory_used, plan.memory_count)
+            yield sse_data_frame({"type": "coach_phase", "phase": "analysis"})
+            outcome = None
+            failure: BaseException | None = None
+            while outcome is None and failure is None:
+                kind, value = await channel.get()
+                if kind == "tool":
+                    event, ack = value
+                    yield sse_data_frame({"type": "coach_tool", "event": event})
+                    ack.set()
+                elif kind == "ready":
+                    outcome = value
+                else:
+                    failure = value
+            if failure is not None:
+                code, message = _exception_error(failure)
+                frame = _stream_error_frame(code, message, plan.request_id)
+                raw.extend(frame)
+                yield frame
+                yield DONE_FRAME
+                return
+            messages, tool_response = outcome
+            session_row = await _load_session(db, user, session_id)
+            if not _attempt_current(plan.assistant_id, plan.attempt):
+                frame = _stream_error_frame(
+                    "coach_request_superseded", "本次回复已被新的请求取代", plan.request_id
+                )
+                raw.extend(frame)
+                yield frame
+                yield DONE_FRAME
+                return
+            assistant = await db.get(CoachMessage, plan.assistant_id)
+            if assistant is None:
+                frame = _stream_error_frame(
+                    "coach_request_removed", "本次回复已被删除", plan.request_id
+                )
+                raw.extend(frame)
+                yield frame
+                yield DONE_FRAME
+                return
+            memory_used = plan.memory_used or bool(tool_state.memory_ids)
+            memory_count = max(plan.memory_count, len(tool_state.memory_ids))
+            assistant.meta = _pending_meta(
+                request_id=plan.request_id, attempt=plan.attempt, started_at=plan.started_at,
+                retry_key=plan.retry_key, payload_hash=plan.payload_hash,
+                user_message_id=plan.user_message_id, memory_used=memory_used,
+                memory_count=memory_count, cache_hit=plan.cache_hit, use_search=payload.use_search,
+                artifacts=tool_state.artifacts, events=tool_state.events,
+            )
+            session_row.updated_at = datetime.now(timezone.utc)
+            await db.commit()
+            await db.refresh(assistant)
+            if memory_used != plan.memory_used or memory_count != plan.memory_count:
+                yield _meta_frame(memory_used, memory_count)
             for artifact in tool_state.artifacts:
                 yield sse_data_frame({"type": "coach_artifact", "artifact": artifact})
-            if first is not None:
-                raw.extend(first if isinstance(first, bytes) else first.encode())
-                yield first
+            response = tool_response or await handle_chat(
+                db, principal,
+                {"messages": messages, "stream": True, "model": plan.model, **plan.reasoning},
+                plan.request_id, allow_tools=True,
+            )
+            downstream["response"] = response
+            if not isinstance(response, StreamingResponse):
+                if response.status_code != status.HTTP_200_OK:
+                    code, message = _response_error(response)
+                    frame = _stream_error_frame(code, message, plan.request_id)
+                    raw.extend(frame)
+                    yield frame
+                    yield DONE_FRAME
+                    return
+                response = StreamingResponse(
+                    _completed_stream(json.loads(response.body)), media_type="text/event-stream"
+                )
+                downstream["response"] = response
             async for chunk in response.body_iterator:
                 raw.extend(chunk if isinstance(chunk, bytes) else chunk.encode())
                 yield chunk
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, GeneratorExit):
             aborted = True
             raise
-        except GeneratorExit:
+        except Exception as exc:
+            _logger.warning("coach stream failed", exc_info=True)
             aborted = True
-            raise
-        except Exception:
-            aborted = True
-            raise
+            code, message = _exception_error(exc)
+            frame = _stream_error_frame(code, message, plan.request_id)
+            raw.extend(frame)
+            yield frame
+            yield DONE_FRAME
         finally:
+            await _stop_phase()
             await _close_upstream()
             await _finalize(bytes(raw), aborted)
 
     return _CoachStreamResponse(
         coach_stream(),
         _close_unstarted,
-        media_type=response.media_type,
+        media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",

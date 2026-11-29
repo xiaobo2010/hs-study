@@ -134,6 +134,32 @@ def test_delete_message_scoped_to_owner(client):
     assert detail.json()["messages"] == []
 
 
+def test_list_sessions_exposes_latest_user_message_context(client):
+    created = _create_session(client)
+
+    async def seed():
+        async with SessionLocal() as db:
+            session = await db.get(CoachSession, created["id"])
+            db.add(CoachMessage(
+                session_id=session.id, user_id=session.user_id, role="user", content="这篇作文怎么改",
+                meta={"pageContext": {"subject": "chinese", "title": "我的母亲", "source": "写作复盘"}},
+            ))
+            db.add(CoachMessage(
+                session_id=session.id, user_id=session.user_id, role="assistant",
+                content="先看结构", meta={},
+            ))
+            await db.commit()
+
+    run_async(seed())
+    other = _create_session(client, messages=[{"role": "user", "content": "无上下文"}])
+    items = {item["id"]: item for item in client.get("/api/v1/coach/sessions", headers=auth_headers()).json()}
+    assert items[created["id"]]["context"] == {
+        "subject": "chinese", "title": "我的母亲", "source": "写作复盘",
+    }
+    assert items[created["id"]]["lastMessage"]["role"] == "assistant"
+    assert items[other["id"]]["context"] is None
+
+
 def test_list_sessions_preview_and_pagination(client):
     for index in range(3):
         _create_session(

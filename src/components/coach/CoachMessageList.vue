@@ -2,10 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowDown, BookmarkPlus, Copy, RefreshCw, Wand2 } from '@lucide/vue'
 import { ChatMessage, TypingIndicator } from 'xiaobo-ui'
-import { useCoachStore, type CoachMessage } from '@/stores/coach'
+import { useCoachStore, type CoachMessage, type CoachToolEvent } from '@/stores/coach'
 import { saveWritingPractice } from '@/api/writingPractice'
 import { useAuthStore } from '@/stores/auth'
-import { coachErrorText } from './errors'
+import { coachErrorText, coachToolErrorText } from './errors'
 import { formatClock, shortRequestId } from './context'
 import CoachArtifactView from './CoachArtifact.vue'
 import { anchorScrollTop, resolveScrollIntent } from './scroll-follow'
@@ -14,6 +14,7 @@ const props = defineProps<{
   conversationId: string | null
   messages: CoachMessage[]
   suggestable?: boolean
+  retryDisabled?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -34,6 +35,14 @@ const savingIds = ref<Set<string>>(new Set())
 const savedIds = ref<Set<string>>(new Set())
 const saveErrors = ref<Record<string, string>>({})
 const isChinese = computed(() => coach.conversations.find((item) => item.id === props.conversationId)?.context?.subject === 'chinese')
+const TOOL_LABELS: Record<string, string> = {
+  search_references: '检索学科资料', search_web: '搜索网页', read_web_page: '读取网页',
+  fetch_web_resource: '抓取公开资料', read_web_capture: '读取已保存快照',
+  read_courseware_pages: '读取课件', get_math_bank_contract: '读取题库规则',
+  propose_math_questions: '整理题目候选', search_memories: '检索个人记忆',
+  read_memory: '读取个人记忆', save_memory: '保存个人记忆',
+  plot_function: '绘制函数图像', render_mermaid: '绘制结构图',
+}
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 let followFrame: number | null = null
@@ -134,6 +143,19 @@ async function copyMessage(m: CoachMessage) {
   }, 1600)
 }
 
+function toolLabel(event: CoachToolEvent): string {
+  return TOOL_LABELS[event.name] ?? '学习工具'
+}
+
+function toolOutcome(event: CoachToolEvent): string {
+  if (event.status === 'running') return '进行中'
+  if (event.status === 'success') {
+    return typeof event.durationMs === 'number' ? `完成 · ${(event.durationMs / 1000).toFixed(1)} 秒` : '完成'
+  }
+  const elapsed = typeof event.durationMs === 'number' ? ` · ${(event.durationMs / 1000).toFixed(1)} 秒` : ''
+  return `${coachToolErrorText(event.code)}${elapsed}`
+}
+
 async function savePractice(message: CoachMessage) {
   if (!message.content.trim() || message.status !== 'done' || !isChinese.value || savingIds.value.has(message.id) || savedIds.value.has(message.id)) return
   const conversation = coach.conversations.find((item) => item.id === props.conversationId)
@@ -225,6 +247,33 @@ watch(
 
       <div ref="contentRef" class="space-y-5">
         <template v-for="m in visible" :key="m.id">
+          <div
+            v-if="m.role === 'assistant' && m.progressPhase === 'analysis'"
+            class="rounded-xl border border-brand/20 bg-brand/[0.035] px-3.5 py-3 text-xs leading-5 text-ink-soft"
+            role="status"
+            aria-live="polite"
+          >AI 正在分析问题并判断是否需要检索资料、个人记忆或调用学习工具。可能需要一点时间，调用细节会显示在这里。</div>
+          <section
+            v-if="m.role === 'assistant' && m.toolEvents?.length"
+            class="space-y-2 rounded-xl border border-line bg-surface/80 p-3"
+            aria-label="AI 工具调用记录"
+          >
+            <h3 class="text-xs font-medium text-ink">AI 工具调用记录</h3>
+            <p class="text-2xs leading-5 text-ink-faint">以下摘要由 AI 生成，仅用于说明调用意图；结果以最终回复与资料卡片为准。</p>
+            <article
+              v-for="event in m.toolEvents"
+              :key="event.id"
+              class="rounded-lg bg-ink/[0.025] px-3 py-2.5"
+              :aria-label="`${toolLabel(event)}：${toolOutcome(event)}`"
+            >
+              <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <b class="text-xs font-medium text-ink">{{ toolLabel(event) }}</b>
+                <span class="text-2xs" :class="event.status === 'error' ? 'text-danger' : event.status === 'running' ? 'text-brand' : 'text-success'">{{ toolOutcome(event) }}</span>
+              </div>
+              <p class="mt-1 text-2xs leading-5 text-ink-soft">第 {{ event.round }} 轮 · {{ event.description }}</p>
+              <p class="mt-1 break-words text-2xs leading-5 text-ink-faint">{{ event.summary }}</p>
+            </article>
+          </section>
           <TypingIndicator v-if="m.status === 'pending'" label="教练正在思考" />
           <ChatMessage
             v-else
@@ -256,6 +305,8 @@ watch(
               <button
                 class="btn-ghost h-10 px-3 text-xs"
                 :aria-label="m.status === 'aborted' ? '重新生成这条回复' : '重试这条回复'"
+                :disabled="retryDisabled"
+                :title="retryDisabled ? '历史复盘为只读，请返回当前复盘后重试' : undefined"
                 @click="emit('retry', m.id)"
               >
                 <RefreshCw class="h-3.5 w-3.5" />{{ m.status === 'aborted' ? '重新生成' : '重试' }}
