@@ -690,64 +690,64 @@ watch(() => auth.user?.id, resetSession)
       </section>
 
       <section class="card min-w-0 p-4 sm:p-6" aria-label="AI 结构导图">
-      <div class="flex flex-wrap items-baseline gap-2">
-        <b class="font-display text-lg font-medium text-ink">AI 结构导图</b>
-        <span class="chip border border-chinese/25 text-chinese">按文章实际结构拆解</span>
-        <span v-if="structureFeedback" class="chip bg-success/10 text-success">已点评</span>
-        <span v-else-if="frameworkInput.points.length" class="chip bg-warn/10 text-warn">待点评</span>
-        <div class="ml-auto flex flex-wrap items-center gap-1.5" aria-label="点评图例">
-          <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS.good">亮点</span>
-          <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS.ok">合格</span>
-          <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS.warn">待调整</span>
-          <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS.bad">需重写</span>
-        </div>
-      </div>
-      <p class="mt-1 text-xs leading-6 text-ink-faint">和「作文写作 · 提纲」同一种 AI 思维导图：点节点跳到对应行，句子可改，改完可请 AI 点评。</p>
-
-      <div class="mt-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          class="btn-ghost h-9"
-          :disabled="feedbackPending || !frameworkInput.thesis.trim() || !frameworkInput.points.length"
-          @click="askFramework"
-        >
-          <PenLine class="h-3.5 w-3.5" aria-hidden="true" />{{ feedbackPending ? '点评中…' : '请 AI 点评结构' }}
-        </button>
-        <span v-if="!frameworkInput.points.length" class="text-xs text-ink-faint">AI 复盘后这里会画出结构导图</span>
-      </div>
-
-      <p v-if="structureError" class="mt-3 rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="status">{{ structureError }}</p>
-      <p v-if="feedbackError" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">{{ feedbackError }}</p>
-
-      <OutlineMindmap class="mt-3" :doc="structureDoc" :tones="tones" :selected-id="selectedId" label="复盘结构思维导图" @select="selectedId = $event" />
-      <OutlineTreeEditor
-        :doc="structureDoc"
-        :matched="feedbackMatch.matched"
-        :selected-id="selectedId"
-        :disabled="false"
-        @change="structureDoc = $event"
-        @select="selectedId = $event"
-      />
-
-      <div v-if="structureFeedback" class="mt-4 space-y-3">
-        <div class="rounded-xl bg-ink/[0.03] p-4">
-          <p class="text-xs font-medium text-ink-soft">整体建议</p>
-          <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ structureFeedback.overall }}</p>
-        </div>
-        <p v-if="matchedCount" class="text-xs leading-5 text-ink-faint">{{ matchedCount }} 个节点的点评已标在节点行和导图上。</p>
-        <p v-if="feedbackDrifted && feedbackMatch.unmatched.length" class="text-xs leading-5 text-ink-faint" role="status">点评提交后导图或题目有过改动，改过的节点归在下面。</p>
-        <div v-if="feedbackMatch.unmatched.length" class="rounded-xl border border-line p-4">
-          <p class="text-xs font-medium text-ink-soft">对应修改前的版本</p>
-          <div v-for="(entry, index) in feedbackMatch.unmatched" :key="index" class="mt-3 rounded-xl bg-ink/[0.03] p-3.5">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS[verdictTone(entry.verdict)]">{{ entry.verdict }}</span>
-              <p class="min-w-0 break-words text-xs leading-5 text-ink-faint">当时这段：{{ entry.anchor.slice(0, 40) || '（空）' }}</p>
-            </div>
-            <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ entry.comment }}</p>
+        <div class="flex flex-wrap items-baseline gap-2">
+          <b class="font-display text-lg font-medium text-ink">AI 结构导图</b>
+          <span class="chip border border-chinese/25 text-chinese">按文章实际结构拆解</span>
+          <span v-if="structureFeedback" class="chip bg-success/10 text-success">已点评</span>
+          <span v-else-if="frameworkInput.points.length" class="chip bg-warn/10 text-warn">待点评</span>
+          <div class="ml-auto flex flex-wrap items-center gap-1.5" aria-label="点评图例">
+            <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS.good">亮点</span>
+            <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS.ok">合格</span>
+            <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS.warn">待调整</span>
+            <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS.bad">需重写</span>
           </div>
         </div>
-      </div>
-    </section>
+        <p class="mt-1 text-xs leading-6 text-ink-faint">和「作文写作 · 提纲」同一种 AI 思维导图：点节点跳到对应行，句子可改，改完可请 AI 点评。</p>
+
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="btn-ghost h-9"
+            :disabled="feedbackPending || !frameworkInput.thesis.trim() || !frameworkInput.points.length"
+            @click="askFramework"
+          >
+            <PenLine class="h-3.5 w-3.5" aria-hidden="true" />{{ feedbackPending ? '点评中…' : '请 AI 点评结构' }}
+          </button>
+          <span v-if="!frameworkInput.points.length" class="text-xs text-ink-faint">AI 复盘后这里会画出结构导图</span>
+        </div>
+
+        <p v-if="structureError" class="mt-3 rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="status">{{ structureError }}</p>
+        <p v-if="feedbackError" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">{{ feedbackError }}</p>
+
+        <OutlineMindmap class="mt-3" :doc="structureDoc" :tones="tones" :selected-id="selectedId" label="复盘结构思维导图" @select="selectedId = $event" />
+        <OutlineTreeEditor
+          :doc="structureDoc"
+          :matched="feedbackMatch.matched"
+          :selected-id="selectedId"
+          :disabled="false"
+          @change="structureDoc = $event"
+          @select="selectedId = $event"
+        />
+
+        <div v-if="structureFeedback" class="mt-4 space-y-3">
+          <div class="rounded-xl bg-ink/[0.03] p-4">
+            <p class="text-xs font-medium text-ink-soft">整体建议</p>
+            <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ structureFeedback.overall }}</p>
+          </div>
+          <p v-if="matchedCount" class="text-xs leading-5 text-ink-faint">{{ matchedCount }} 个节点的点评已标在节点行和导图上。</p>
+          <p v-if="feedbackDrifted && feedbackMatch.unmatched.length" class="text-xs leading-5 text-ink-faint" role="status">点评提交后导图或题目有过改动，改过的节点归在下面。</p>
+          <div v-if="feedbackMatch.unmatched.length" class="rounded-xl border border-line p-4">
+            <p class="text-xs font-medium text-ink-soft">对应修改前的版本</p>
+            <div v-for="(entry, index) in feedbackMatch.unmatched" :key="index" class="mt-3 rounded-xl bg-ink/[0.03] p-3.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="chip h-6 px-2 text-2xs" :class="TONE_CHIP_CLASS[verdictTone(entry.verdict)]">{{ entry.verdict }}</span>
+                <p class="min-w-0 break-words text-xs leading-5 text-ink-faint">当时这段：{{ entry.anchor.slice(0, 40) || '（空）' }}</p>
+              </div>
+              <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ entry.comment }}</p>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <section class="card min-w-0 p-4 sm:p-5" aria-label="素材核对">
         <div class="flex flex-wrap items-baseline gap-2">
