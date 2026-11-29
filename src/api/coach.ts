@@ -13,6 +13,7 @@ import type {
   CoachSessionSummary,
   CoachStreamMeta,
   CoachStreamOptions,
+  CoachToolEvent,
   CoachWebSource,
 } from '../types/coach'
 
@@ -167,6 +168,8 @@ interface StreamChoice {
 
 interface StreamFrame {
   type?: unknown
+  phase?: unknown
+  event?: unknown
   promptVersion?: unknown
   requestId?: unknown
   sessionId?: unknown
@@ -351,6 +354,26 @@ function extractMeta(frame: StreamFrame, headerRequestId: string | undefined): C
   }
 }
 
+function parseToolEvent(value: unknown): CoachToolEvent | null {
+  if (value === null || typeof value !== 'object') return null
+  const raw = value as Record<string, unknown>
+  if (typeof raw.id !== 'string' || typeof raw.name !== 'string'
+    || typeof raw.description !== 'string' || typeof raw.summary !== 'string'
+    || (raw.status !== 'running' && raw.status !== 'success' && raw.status !== 'error')
+    || typeof raw.round !== 'number' || !Number.isSafeInteger(raw.round) || raw.round < 1) return null
+  return {
+    id: raw.id.slice(0, 80),
+    round: raw.round,
+    name: raw.name.slice(0, 80),
+    description: raw.description.slice(0, 300),
+    summary: raw.summary.slice(0, 500),
+    status: raw.status,
+    ...(typeof raw.code === 'string' ? { code: raw.code.slice(0, 120) } : {}),
+    ...(typeof raw.durationMs === 'number' && Number.isFinite(raw.durationMs)
+      ? { durationMs: Math.max(0, Math.round(raw.durationMs)) } : {}),
+  }
+}
+
 async function streamLiveChat(
   { messages, model, reasoningEnabled, reasoningEffort, useSearch, signal, onDelta, onArtifact }: CoachStreamOptions,
   tuning?: CoachStreamTuning,
@@ -434,6 +457,8 @@ export async function streamCoachSessionChat(
     onDelta,
     onMeta,
     onArtifact,
+    onToolEvent,
+    onPhase,
   } = options
   const { response, cleanup } = await postSse(
     `${COACH_PATH}/sessions/${sessionId}/chat`,
@@ -469,6 +494,15 @@ export async function streamCoachSessionChat(
       (raw) => {
         const frame = parseFrame(raw)
         if (frame === null) return
+        if (frame.type === 'coach_phase') {
+          if (frame.phase === 'analysis') onPhase?.('analysis')
+          return
+        }
+        if (frame.type === 'coach_tool') {
+          const event = parseToolEvent(frame.event)
+          if (event) onToolEvent?.(event)
+          return
+        }
         if (frame.type === 'coach_artifact') {
           const artifact = parseCoachArtifact(frame.artifact)
           if (artifact && !seenArtifacts.has(JSON.stringify(artifact)) && seenArtifacts.size < 12) {

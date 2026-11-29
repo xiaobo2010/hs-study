@@ -42,9 +42,32 @@ import type {
   CoachMessageStatus,
   CoachSessionDetail,
   CoachSessionSummary,
+  CoachContextRefKind,
+  CoachToolEvent,
 } from '../types/coach'
 
-export type { CoachContext, CoachConversation, CoachMessage, CoachMessageStatus } from '../types/coach'
+export type { CoachContext, CoachConversation, CoachMessage, CoachMessageStatus, CoachToolEvent } from '../types/coach'
+
+function sanitizeToolEvents(raw: unknown): CoachToolEvent[] {
+  if (!Array.isArray(raw)) return []
+  return raw.slice(0, 12).flatMap((item): CoachToolEvent[] => {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string'
+      || typeof item.description !== 'string' || typeof item.summary !== 'string'
+      || (item.status !== 'running' && item.status !== 'success' && item.status !== 'error')
+      || typeof item.round !== 'number' || !Number.isSafeInteger(item.round) || item.round < 1) return []
+    return [{
+      id: item.id.slice(0, 80),
+      round: item.round,
+      name: item.name.slice(0, 80),
+      description: item.description.slice(0, 300),
+      summary: item.summary.slice(0, 500),
+      status: item.status,
+      ...(typeof item.code === 'string' ? { code: item.code.slice(0, 120) } : {}),
+      ...(typeof item.durationMs === 'number' && Number.isFinite(item.durationMs)
+        ? { durationMs: Math.max(0, Math.round(item.durationMs)) } : {}),
+    }]
+  })
+}
 
 const STORAGE_KEY = 'hs-study-coach'
 const IMPORT_DISMISS_KEY = 'hs-study-coach-import-dismissed'
@@ -167,6 +190,9 @@ function sanitizeMessage(raw: unknown): CoachMessage | null {
   if (role === 'assistant') {
     const artifacts = parseCoachArtifacts(raw.artifacts)
     if (artifacts.length) message.artifacts = artifacts
+    const toolEvents = sanitizeToolEvents(raw.toolEvents)
+    if (toolEvents.length) message.toolEvents = toolEvents
+    if (raw.progressPhase === 'analysis') message.progressPhase = 'analysis'
   }
   return message
 }
@@ -297,6 +323,7 @@ function statusFromMeta(meta: Record<string, unknown> | null): CoachMessageStatu
 }
 
 function mapSummary(summary: CoachSessionSummary, context: CoachContext | null): CoachConversation {
+  const summaryContext = sanitizeContext(summary.context)
   const last = summary.lastMessage
   const messages: CoachMessage[] = last
     ? [
@@ -312,7 +339,7 @@ function mapSummary(summary: CoachSessionSummary, context: CoachContext | null):
   return {
     id: String(summary.id),
     title: summary.title,
-    context,
+    context: context ?? summaryContext,
     messages,
     createdAt: summary.createdAt,
     updatedAt: summary.updatedAt,
@@ -324,7 +351,18 @@ function mapDetail(detail: CoachSessionDetail, context: CoachContext | null): Co
   if (!context) {
     for (const message of [...detail.messages].reverse()) {
       if (message.role !== 'user') continue
-      const restored = sanitizeContext(message.meta?.pageContext)
+      const pageContext = sanitizeContext(message.meta?.pageContext)
+      const rawRef = message.meta?.contextRef
+      const refKind = rawRef !== null && typeof rawRef === 'object' && 'kind' in rawRef
+        ? rawRef.kind
+        : undefined
+      const validRefKind: CoachContextRefKind | null = refKind === 'composition_work' || refKind === 'word' || refKind === 'problem'
+        ? refKind
+        : null
+      const restored = pageContext && isRecord(rawRef) && validRefKind !== null
+        && typeof rawRef.id === 'number' && Number.isSafeInteger(rawRef.id) && rawRef.id > 0
+        ? { ...pageContext, ref: { kind: validRefKind, id: rawRef.id } }
+        : pageContext
       if (restored) {
         context = restored
         break
@@ -345,6 +383,8 @@ function mapDetail(detail: CoachSessionDetail, context: CoachContext | null): Co
       ...(artifacts.length ? { artifacts } : {}),
     }
     const meta = m.meta
+    const toolEvents = sanitizeToolEvents(meta?.toolEvents)
+    if (toolEvents.length) message.toolEvents = toolEvents
     if (meta !== null && typeof meta.errorCode === 'string' && meta.errorCode !== '') {
       message.errorCode = meta.errorCode
     }
@@ -628,7 +668,7 @@ export const useCoachStore = defineStore('coach', {
       this.sessionsLoading = true
       this.sessionsError = null
       try {
-        const summaries = await fetchCoachSessions()
+        const summaries = await fetchCoachSessions({ limit: 100 })
         if (epoch !== accountEpoch) return
         const byId = new Map(this.conversations.map((c) => [c.id, c]))
         this.conversations = summaries.map((summary) => {
@@ -974,6 +1014,8 @@ export const useCoachStore = defineStore('coach', {
       if (useMock) {
         message.content = ''
         message.status = 'pending'
+        delete message.toolEvents
+        delete message.progressPhase
         delete message.errorCode
         delete message.requestId
         delete message.memoryCount
@@ -991,6 +1033,8 @@ export const useCoachStore = defineStore('coach', {
       }
       message.content = ''
       message.status = 'pending'
+      delete message.toolEvents
+      delete message.progressPhase
       delete message.errorCode
       delete message.requestId
       delete message.memoryCount
@@ -1016,6 +1060,24 @@ export const useCoachStore = defineStore('coach', {
       this.persist()
     },
 
+    setProgressPhase(conversationId: string, handle: StreamHandle, phase: 'analysis'): void {
+      if (handle.epoch !== accountEpoch || handle.controller.signal.aborted || activeStreams.get(conversationId) !== handle) return
+      const message = this.conversations.find((c) => c.id === conversationId)?.messages.find((m) => m.id === handle.messageId)
+      if (message?.role === 'assistant') message.progressPhase = phase
+    },
+
+    collectToolEvent(conversationId: string, handle: StreamHandle, event: CoachToolEvent): void {
+      if (handle.epoch !== accountEpoch || handle.controller.signal.aborted || activeStreams.get(conversationId) !== handle) return
+      const message = this.conversations.find((c) => c.id === conversationId)?.messages.find((m) => m.id === handle.messageId)
+      if (!message || message.role !== 'assistant') return
+      const events = message.toolEvents ?? []
+      const index = events.findIndex((item) => item.id === event.id)
+      message.toolEvents = index < 0
+        ? [...events.slice(-11), event]
+        : events.map((item, itemIndex) => itemIndex === index ? event : item)
+      if (message.status === 'pending') message.status = 'streaming'
+    },
+
     flushBuffer(conversationId: string, handle: StreamHandle): void {
       if (handle.epoch !== accountEpoch) return
       if (handle.buffer === '') return
@@ -1025,6 +1087,7 @@ export const useCoachStore = defineStore('coach', {
       const message = conversation?.messages.find((m) => m.id === handle.messageId)
       if (!message) return
       if (message.status === 'pending') message.status = 'streaming'
+      delete message.progressPhase
       message.content += chunk
     },
 
@@ -1044,6 +1107,7 @@ export const useCoachStore = defineStore('coach', {
       if (message && conversation) {
         this.flushBuffer(conversationId, handle)
         message.status = patch.status
+        delete message.progressPhase
         if (patch.status === 'error') {
           message.errorCode = patch.errorCode ?? 'unknown'
           if (patch.requestId !== undefined) message.requestId = patch.requestId
@@ -1157,6 +1221,8 @@ export const useCoachStore = defineStore('coach', {
           ...request,
           signal: handle.controller.signal,
           onArtifact: (artifact) => this.collectArtifact(conversationId, handle, artifact),
+          onPhase: (phase) => this.setProgressPhase(conversationId, handle, phase),
+          onToolEvent: (event) => this.collectToolEvent(conversationId, handle, event),
           onDelta: (delta) => {
             if (delta === '') return
             handle.buffer += delta

@@ -60,6 +60,16 @@ async def assert_settled_once(request_id):
     assert len(logs) == 1
 
 
+async def assert_no_base_settle(request_id):
+    """首帧即断流：工具阶段被取消，基础 request 不应产生用量行。"""
+    assert gateway.pending_settles() == 0
+    async with SessionLocal() as db:
+        logs = list((await db.scalars(
+            select(AiUsageLog).where(AiUsageLog.request_id == request_id)
+        )).all())
+    assert logs == []
+
+
 def test_asgi_send_failure_after_chunk_closes_coach_stream(client, monkeypatch):
     captured = []
     monkeypatch.setattr(
@@ -87,7 +97,7 @@ def test_asgi_send_failure_after_chunk_closes_coach_stream(client, monkeypatch):
             assert gateway._get_slots().in_use == baseline
             assert await gateway.drain_settles(timeout=5) is True
 
-        await assert_settled_once(request_id)
+        await assert_no_base_settle(request_id)
         rows = await assistant_row(session["id"])
         assert [row.role for row in rows] == ["user", "assistant"]
         assert rows[1].content == ""
@@ -126,7 +136,7 @@ def test_asgi_disconnect_old_spec_closes_coach_stream(client, monkeypatch):
             assert gateway._get_slots().in_use == baseline
             assert await gateway.drain_settles(timeout=5) is True
 
-        await assert_settled_once(request_id)
+        await assert_no_base_settle(request_id)
         rows = await assistant_row(session["id"])
         assert rows[1].meta["aborted"] is True
         assert "status" not in rows[1].meta
@@ -159,7 +169,7 @@ def test_asgi_unstarted_response_finalizes_interrupted(client, monkeypatch):
             assert gateway._get_slots().in_use == baseline
             assert await gateway.drain_settles(timeout=5) is True
 
-        await assert_settled_once(request_id)
+        await assert_no_base_settle(request_id)
         rows = await assistant_row(session["id"])
         assert rows[1].content == ""
         assert rows[1].meta["aborted"] is True

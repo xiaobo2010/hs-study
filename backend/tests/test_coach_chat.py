@@ -602,6 +602,22 @@ def test_idempotent_fresh_pending_conflicts_with_retry_after(client, monkeypatch
     assert len(captured) == 1
 
 
+def test_idempotent_recent_pending_inside_extended_window_is_not_taken_over(client, monkeypatch):
+    captured = []
+    monkeypatch.setattr(providers, "chat_completion_stream", make_fake_stream(captured))
+    session = create_session(client)
+    first = chat_request(client, session["id"], {"content": "长任务", "useMemory": False}, key="intent-long")
+    assistant_id = parse_data_frames(first.text)[0]["assistantMessageId"]
+    mark_pending(assistant_id, seconds=COACH_PENDING_STALE_SECONDS - 60)
+
+    response = chat_request(client, session["id"], {"content": "长任务", "useMemory": False}, key="intent-long")
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "coach_request_in_progress"
+    assert response.headers["Retry-After"] == "2"
+    assert len(captured) == 1
+    assert len(rows_for(session["id"])) == 2
+
+
 def test_idempotent_stale_pending_takeover_fences_old_finalizer(client, monkeypatch):
     captured = []
     monkeypatch.setattr(

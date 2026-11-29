@@ -155,7 +155,10 @@ def test_search_success_persists_artifact_and_emits_sse(client, monkeypatch):
     frames = parse_data_frames(stream_chat(
         client, session["id"], {"content": "找点素材", "useMemory": False, "useSearch": True},
     ))
-    artifact = frames[1]["artifact"]
+    artifact = next(
+        frame["artifact"] for frame in frames
+        if isinstance(frame, dict) and frame.get("type") == "coach_artifact"
+    )
     assert artifact["type"] == "web_sources" and artifact["title"] == "网页来源"
     assert artifact["provider"] == "tavily" and artifact["searchedAt"] == SEARCHED_AT
     assert artifact["results"] == [{
@@ -167,7 +170,7 @@ def test_search_success_persists_artifact_and_emits_sse(client, monkeypatch):
     message = detail["messages"][-1]
     assert message["meta"]["artifacts"] == [artifact]
     assert message["meta"]["contextCache"]["useSearch"] is True
-    assert {"round": 0, "name": "search_web", "code": "success"}.items() <= message["meta"]["toolEvents"][0].items()
+    assert {"round": 1, "name": "search_web", "code": "success"}.items() <= message["meta"]["toolEvents"][0].items()
 
 
 def test_failed_search_has_no_fake_sources_and_sanitized_error(client, monkeypatch):

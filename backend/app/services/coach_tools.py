@@ -9,7 +9,8 @@ import logging
 import math
 import re
 import time
-from typing import Annotated, Literal
+from urllib.parse import urlsplit, urlunsplit
+from typing import Annotated, Awaitable, Callable, Literal
 from dataclasses import dataclass, field
 
 from fastapi import HTTPException
@@ -31,6 +32,7 @@ from app.services.web_fetch import WebFetchError
 
 _logger = logging.getLogger(__name__)
 MAX_TOOL_ROUNDS = 3
+TOOL_EXECUTION_TIMEOUT_S = 15
 MAX_CALLS_PER_ROUND = 6
 TOOL_PROMPT = (
     "需要资料时自主调用 search_references，返回的 reviewStatus 只是审核状态，不代表标准答案。"
@@ -805,7 +807,8 @@ async def select_tool_stream(response: StreamingResponse):
 async def run_tool_rounds(db, user, principal, messages: list[dict], request_id: str,
                           *, use_memory: bool, model: str, gateway, state: ToolState,
                           assistant_id: int | None = None, options: dict | None = None,
-                          use_search: bool = True):
+                          use_search: bool = True,
+                          on_tool_event: Callable[[dict], Awaitable[None]] | None = None):
     original_messages = [dict(message) for message in messages]
     messages = [dict(message) for message in messages]
     search_ready = use_search and web_search_available()
@@ -905,13 +908,26 @@ async def run_tool_rounds(db, user, principal, messages: list[dict], request_id:
         for call in valid:
             started = time.monotonic()
             name = call["function"]["name"]
+            progress = {
+                "id": f"{round_index + 1}-{len(state.events) + 1}",
+                "round": round_index + 1,
+                "name": name,
+                "description": DESCRIPTIONS.get(name, "执行学习工具操作。"),
+                "summary": _tool_progress_summary(name, call["function"]["arguments"]),
+                "status": "running",
+                "code": "running",
+            }
+            state.events.append(progress)
+            if on_tool_event is not None:
+                await on_tool_event(dict(progress))
+            event_index = len(state.events) - 1
             code = "success"
             try:
                 result = await asyncio.wait_for(execute_tool(
                     db, user, name, call["function"]["arguments"], use_memory=use_memory,
                     request_id=request_id, call_id=call["id"], state=state,
                     use_search=use_search,
-                ), timeout=15)
+                ), timeout=TOOL_EXECUTION_TIMEOUT_S)
             except (ValueError, ValidationError, HTTPException, TimeoutError, WebFetchError, MathIntakeError, MathIntakeAIError) as exc:
                 if isinstance(exc, TimeoutError):
                     await db.rollback()
@@ -921,21 +937,96 @@ async def run_tool_rounds(db, user, principal, messages: list[dict], request_id:
                     )
                 )
                 result = {"error": {"code": code}}
+            except asyncio.CancelledError:
+                # 取消可能落在工具写入中途，回滚半成品后再上抛。
+                await db.rollback()
+                raise
             except Exception:
                 code = "tool_failed"
                 _logger.warning("coach tool failed: %s", name)
                 await db.rollback()
                 result = {"error": {"code": code}}
-            state.events.append({"round": round_index, "name": name, "code": code,
-                                 "durationMs": int((time.monotonic() - started) * 1000)})
+            completed = {
+                **state.events[event_index],
+                "code": code,
+                "status": "success" if code == "success" else "error",
+                "durationMs": int((time.monotonic() - started) * 1000),
+            }
+            state.events[event_index] = completed
+            if on_tool_event is not None:
+                await on_tool_event(dict(completed))
             await persist_tool_state(db, assistant_id, state)
             _logger.info("coach tool result name=%s code=%s round=%d", name, code, round_index)
             messages.append({"role": "tool", "tool_call_id": call["id"],
                              "content": json.dumps(result, ensure_ascii=False)})
         if round_index == MAX_TOOL_ROUNDS - 1:
             state.events.append({"round": round_index, "code": "tool_round_limit"})
-    failures = [event["code"] for event in state.events if event["code"] != "success"]
+    failures = [
+        event["code"] for event in state.events
+        if event.get("status") != "running" and event.get("code") != "success"
+    ]
     messages.append({"role": "system", "content":
         "工具阶段结束。现在给学生最终回复；工具错误表示操作未完成，不能写成成功。已有图像已展示，不要重复生成。"
         + ("工具错误/限制：" + ",".join(failures) if failures else "")})
     return messages, None
+
+
+def _tool_progress_summary(name: str, raw_arguments: str) -> str:
+    try:
+        arguments = json.loads(raw_arguments)
+    except (ValueError, TypeError):
+        return "正在检查工具参数。"
+    if not isinstance(arguments, dict):
+        return "正在检查工具参数。"
+
+    def value(key: str, limit: int = 240) -> str:
+        item = arguments.get(key)
+        if not isinstance(item, (str, int, float)):
+            return ""
+        return " ".join(str(item).split())[:limit]
+
+    query = value("query")
+    raw_url = value("url", 320)
+    url = _tool_url_label(raw_url)
+    details = {
+        "search_references": f"检索词：{query}" if query else "按当前问题检索共享参考资料。",
+        "search_web": f"搜索词：{query}" if query else "根据当前问题搜索公开网页。",
+        "search_memories": f"检索词：{query}" if query else "检索当前账户的个人记忆。",
+        "read_web_page": f"网页：{url}" if url else "读取指定网页正文。",
+        "fetch_web_resource": f"抓取来源：{url}" if url else "抓取指定公开来源并保存为私有快照。",
+        "read_web_capture": f"读取私有快照 #{value('captureId')}，从第 {value('offset') or '0'} 字开始。",
+        "read_courseware_pages": f"读取课件 {value('itemId')} 的第 {_pages_label(arguments.get('pages'))} 页。",
+        "read_memory": f"读取个人记忆 #{value('memoryId')}。",
+        "save_memory": f"保存个人记忆：{value('title', 100) or '未命名'}。",
+        "plot_function": f"绘制函数：{value('expression', 160)}",
+        "render_mermaid": f"绘制结构图：{value('title', 100) or '未命名'}",
+        "get_math_bank_contract": "读取题库候选格式与复核规则。",
+        "propose_math_questions": f"整理候选：{value('title', 100)}；题目数：{len(arguments.get('questions', [])) if isinstance(arguments.get('questions'), list) else 0}。候选仅存入当前账户，需人工复核。",
+    }
+    return " ".join(details.get(name, "正在执行这项学习操作。").split())[:240]
+
+
+def _pages_label(raw: object) -> str:
+    if not isinstance(raw, list):
+        return "若干"
+    pages = [
+        str(item) for item in raw[:12]
+        if isinstance(item, int) and not isinstance(item, bool)
+    ]
+    return "、".join(pages) if pages else "若干"
+
+
+def _tool_url_label(raw: str) -> str:
+    if not raw:
+        return ""
+    try:
+        parts = urlsplit(raw)
+        hostname = parts.hostname
+        if not parts.scheme or not hostname:
+            return "已提供网页链接"
+        host = f"[{hostname}]" if ":" in hostname else hostname
+        if parts.port is not None:
+            host = f"{host}:{parts.port}"
+        return urlunsplit((parts.scheme, host, parts.path, "", ""))[:240]
+    except ValueError:
+        return "已提供网页链接"

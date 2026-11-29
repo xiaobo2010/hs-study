@@ -195,7 +195,8 @@ def test_plain_chat_reuses_paid_completion_once(client, monkeypatch):
     frames = parse_data_frames(stream_chat(client, session["id"], {"content": "你好", "useMemory": False}))
     assert len(calls) == 1 and streams == []
     assert frames[0]["type"] == "coach_meta"
-    assert frames[1]["choices"][0]["delta"]["content"] == "只回答一次"
+    assert frames[1] == {"type": "coach_phase", "phase": "analysis"}
+    assert [f["choices"][0]["delta"]["content"] for f in frames[1:] if isinstance(f, dict) and f.get("choices")] == ["只回答一次"]
     assert frames[-1] == "[DONE]"
     async def check():
         async with SessionLocal() as db:
@@ -249,7 +250,11 @@ def test_live_plain_stream_yields_before_upstream_completion(client, monkeypatch
                                   user=user, db=db, idempotency_key=None)
             iterator = response.body_iterator
             assert b"coach_meta" in await anext(iterator)
-            assert b"first" in await anext(iterator)
+            while True:
+                chunk = await anext(iterator)
+                if b"first" in chunk:
+                    break
+                assert b"coach_phase" in chunk or b"coach_tool" in chunk
             assert len(captured) == 1
             released = True
             remaining = b"".join([chunk async for chunk in iterator])
@@ -298,8 +303,9 @@ def test_fragmented_tool_delta_arguments_are_aggregated_once(client, monkeypatch
     session = create_session(client)
     frames = parse_data_frames(stream_chat(client, session["id"], {"content": "plot", "useMemory": False}))
     assert len(calls) == 2
-    assert frames[1]["artifact"]["spec"]["functions"][0]["expression"] == "x^2"
-    assert frames[2]["choices"][0]["delta"]["content"] == "done"
+    artifacts = [f["artifact"] for f in frames if isinstance(f, dict) and f.get("type") == "coach_artifact"]
+    assert artifacts[0]["spec"]["functions"][0]["expression"] == "x^2"
+    assert [f["choices"][0]["delta"]["content"] for f in frames if isinstance(f, dict) and f.get("choices")] == ["done"]
 
 
 def test_explicit_tools_unsupported_falls_back_but_real_error_does_not(client, monkeypatch):
@@ -331,8 +337,10 @@ def test_explicit_tools_unsupported_falls_back_but_real_error_does_not(client, m
     monkeypatch.setattr(providers, "chat_completion", unavailable)
     response = client.post(f"/api/v1/coach/sessions/{session['id']}/chat", headers=auth_headers(),
                            json={"content": "again", "useMemory": False})
-    assert response.status_code == 502
-    assert response.json()["error"]["code"] == "AI_UPSTREAM_UNAVAILABLE"
+    assert response.status_code == 200
+    frames = parse_data_frames(response.text)
+    errors = [f["error"] for f in frames if isinstance(f, dict) and f.get("error")]
+    assert errors and errors[0]["code"] == "AI_UPSTREAM_UNAVAILABLE"
 
 
 def test_tool_identity_memory_disabled_and_cross_user(client, monkeypatch):
@@ -401,12 +409,13 @@ def test_round_billing_and_artifacts_persist_before_final_content(client, monkey
     raw = stream_chat(client, session["id"], {"content": "画图", "useMemory": False})
     frames = parse_data_frames(raw)
     assert frames[0]["type"] == "coach_meta"
-    assert [f["artifact"]["type"] for f in frames[1:3]] == ["plot", "mermaid"]
-    assert "choices" in frames[3]
+    artifacts = [f["artifact"] for f in frames if isinstance(f, dict) and f.get("type") == "coach_artifact"]
+    assert [f["type"] for f in artifacts] == ["plot", "mermaid"]
+    assert any(f.get("choices") for f in frames if isinstance(f, dict))
     assert not any(s["function"]["name"] in coach_tools.MEMORY_TOOLS for s in rounds[0]["tools"])
     detail = client.get(f"/api/v1/coach/sessions/{session['id']}", headers=auth_headers()).json()
     meta = detail["messages"][-1]["meta"]
-    assert meta["artifacts"] == [f["artifact"] for f in frames[1:3]]
+    assert meta["artifacts"] == artifacts
     assert meta["contextCache"] == {"hit": False, "useSearch": True}
     async def logs():
         async with SessionLocal() as db:
@@ -415,6 +424,74 @@ def test_round_billing_and_artifacts_persist_before_final_content(client, monkey
     assert len(usage) == 3
     assert sum(":tools:" in key for key, _ in usage) == 2
     assert all(status == "success" for _, status in usage)
+
+
+def test_tool_running_event_streams_before_tool_executes(client, monkeypatch):
+    from app.routers.coach import chat
+    from app.schemas.coach import CoachChatIn
+
+    monkeypatch.setattr(providers, "chat_completion_stream", make_fake_stream([]))
+    rounds = fake_completions(monkeypatch, [
+        completion([tool_call("plot_function", {"expression": "x^2"})]),
+        completion(),
+    ])
+    session = create_session(client)
+
+    async def check():
+        entered = asyncio.Event()
+        release = asyncio.Event()
+        original = coach_tools.execute_tool
+
+        async def slow_execute(*args, **kwargs):
+            entered.set()
+            await release.wait()
+            return await original(*args, **kwargs)
+
+        monkeypatch.setattr(coach_tools, "execute_tool", slow_execute)
+        async with SessionLocal() as db:
+            user = user_context((await db.scalars(select(User))).one())
+            response = await chat(session["id"], CoachChatIn(content="画图", use_memory=False),
+                                  user=user, db=db, idempotency_key=None)
+            iterator = response.body_iterator
+            frames = []
+            while True:
+                frame = json.loads((await anext(iterator)).decode()[6:])
+                frames.append(frame)
+                if frame.get("type") == "coach_tool":
+                    break
+            assert frames[0]["type"] == "coach_meta"
+            assert {"type": "coach_phase", "phase": "analysis"} in frames
+            running = frames[-1]["event"]
+            assert running["status"] == "running" and running["code"] == "running"
+            assert running["name"] == "plot_function" and running["round"] == 1
+            assert running["description"] and running["summary"] == "绘制函数：x^2"
+            # 握手确认：下游未取走下一帧前，工具不得开始执行。
+            await asyncio.sleep(0.05)
+            assert not entered.is_set(), "running event must be streamed before the tool runs"
+            assert len(rounds) == 1, "gateway must not advance before the tool finishes"
+
+            release.set()
+            remaining = b"".join([chunk async for chunk in iterator])
+            rest = parse_data_frames(remaining.decode())
+            completed = [
+                frame["event"] for frame in rest
+                if isinstance(frame, dict) and frame.get("type") == "coach_tool"
+            ]
+            assert len(completed) == 1 and len(rounds) == 2
+            terminal = completed[0]
+            assert terminal["id"] == running["id"] and terminal["round"] == 1
+            assert terminal["status"] == "success" and terminal["code"] == "success"
+            assert terminal["name"] == "plot_function" and terminal["description"]
+            assert isinstance(terminal["durationMs"], int) and terminal["durationMs"] >= 0
+            assert rest[-1] == "[DONE]"
+            assert any(frame.get("choices") for frame in rest if isinstance(frame, dict))
+
+        detail = client.get(f"/api/v1/coach/sessions/{session['id']}", headers=auth_headers()).json()
+        events = detail["messages"][-1]["meta"]["toolEvents"]
+        assert [event["status"] for event in events] == ["success"]
+        assert events[0]["code"] == "success" and isinstance(events[0]["durationMs"], int)
+
+    run(check())
 
 
 def test_unsupported_tools_fallback_does_not_claim_success(client, monkeypatch):
@@ -447,7 +524,8 @@ def test_artifacts_survive_upstream_stream_interruption(client, monkeypatch):
     fake_completions(monkeypatch, [completion([tool_call("plot_function", {"expression": "x"})]), completion()])
     session = create_session(client)
     frames = parse_data_frames(stream_chat(client, session["id"], {"content": "图", "useMemory": False}))
-    assert frames[1]["type"] == "coach_artifact"
+    artifacts = [f for f in frames if isinstance(f, dict) and f.get("type") == "coach_artifact"]
+    assert len(artifacts) == 1
     detail = client.get(f"/api/v1/coach/sessions/{session['id']}", headers=auth_headers()).json()
     assistant = detail["messages"][-1]
     assert len(assistant["meta"]["artifacts"]) == 1
@@ -480,12 +558,109 @@ def test_auto_save_and_idempotency_header_replays_without_duplicate_calls(client
     run(check())
 
 
+def test_tool_progress_summary_hides_memory_content_and_formats_pages():
+    summary = coach_tools._tool_progress_summary(
+        "save_memory", json.dumps({"title": "学习偏好", "content": "我的私密内容"})
+    )
+    assert "学习偏好" in summary and "私密" not in summary
+    pages = coach_tools._tool_progress_summary(
+        "read_courseware_pages", json.dumps({"itemId": "courseware:1", "pages": [1, 2, 3]})
+    )
+    assert "第 1、2、3 页" in pages
+    url = coach_tools._tool_progress_summary(
+        "read_web_page", json.dumps({"url": "https://user:secret@example.com/a?token=private#frag"})
+    )
+    assert "example.com/a" in url
+    assert "secret" not in url and "token" not in url and "private" not in url
+    capped = coach_tools._tool_progress_summary(
+        "plot_function", json.dumps({"expression": "x" * 500})
+    )
+    assert len(capped) <= 240
+    assert coach_tools._tool_progress_summary(
+        "read_courseware_pages", "{bad json"
+    ) == "正在检查工具参数。"
+
+
+def test_quota_preflight_rejects_before_creating_messages(client, monkeypatch):
+    from app.ai import quota
+
+    calls = []
+
+    def stream(payload, meta):
+        calls.append(payload)
+        raise AssertionError("quota rejection must not reach upstream")
+
+    monkeypatch.setattr(providers, "chat_completion_stream", stream)
+    session = create_session(client)
+
+    async def exhausted(*args):
+        return (False, 1, 0)
+
+    monkeypatch.setattr(quota, "peek", exhausted)
+    response = client.post(f"/api/v1/coach/sessions/{session['id']}/chat", headers=auth_headers(),
+                           json={"content": "额度用完", "useMemory": False})
+    assert response.status_code == 429
+    body = response.json()["error"]
+    assert body["code"] == "AI_QUOTA_EXCEEDED"
+    assert response.headers["X-AI-Request-Id"] == body["request_id"]
+    assert calls == []
+
+    async def check():
+        async with SessionLocal() as db:
+            assert list((await db.scalars(select(CoachMessage))).all()) == []
+            assert list((await db.scalars(select(AiUsageLog))).all()) == []
+
+    run(check())
+
+
+def test_client_abort_mid_tool_marks_running_event_cancelled(client, monkeypatch):
+    from app.routers.coach import chat
+    from app.schemas.coach import CoachChatIn
+
+    monkeypatch.setattr(providers, "chat_completion_stream", make_fake_stream([]))
+    rounds = fake_completions(monkeypatch, [completion([tool_call("plot_function", {"expression": "x"})])])
+    session = create_session(client)
+
+    async def check():
+        release = asyncio.Event()
+        original = coach_tools.execute_tool
+
+        async def blocked_execute(*args, **kwargs):
+            await release.wait()
+            return await original(*args, **kwargs)
+
+        monkeypatch.setattr(coach_tools, "execute_tool", blocked_execute)
+        async with SessionLocal() as db:
+            user = user_context((await db.scalars(select(User))).one())
+            response = await chat(session["id"], CoachChatIn(content="画图", use_memory=False),
+                                  user=user, db=db, idempotency_key=None)
+            iterator = response.body_iterator
+            while True:
+                frame = json.loads((await anext(iterator)).decode()[6:])
+                if frame.get("type") == "coach_tool":
+                    break
+            assert frame["event"]["status"] == "running"
+            await iterator.aclose()
+            assert await drain_settles(timeout=5) is True
+            message = (await db.scalars(
+                select(CoachMessage).where(CoachMessage.role == "assistant")
+            )).one()
+            await db.refresh(message)
+            events = message.meta["toolEvents"]
+            assert [event["status"] for event in events] == ["error"]
+            assert events[0]["code"] == "tool_cancelled"
+            assert message.meta["aborted"] is True
+            assert message.content == ""
+
+    run(check())
+
+
 def test_tool_round_quota_rechecked_before_each_call(client, monkeypatch):
     from app.ai import quota
     peeks = []
     async def peek(*args):
         peeks.append(True)
-        return (len(peeks) == 1, len(peeks), 1)
+        return (len(peeks) <= 2, len(peeks), 1)
     monkeypatch.setattr(quota, "peek", peek)
     stream = []
     monkeypatch.setattr(providers, "chat_completion_stream", make_fake_stream(stream))
@@ -493,9 +668,12 @@ def test_tool_round_quota_rechecked_before_each_call(client, monkeypatch):
     session = create_session(client)
     response = client.post(f"/api/v1/coach/sessions/{session['id']}/chat", headers=auth_headers(),
                            json={"content": "画图", "useMemory": False})
-    assert response.status_code == 429
-    assert response.json()["error"]["code"] == "AI_QUOTA_EXCEEDED"
-    assert len(peeks) == 2 and len(captured) == 1 and not stream
+    assert response.status_code == 200
+    frames = parse_data_frames(response.text)
+    errors = [f["error"] for f in frames if isinstance(f, dict) and f.get("error")]
+    assert errors and errors[0]["code"] == "AI_QUOTA_EXCEEDED"
+    assert frames[-1] == "[DONE]"
+    assert len(peeks) == 3 and len(captured) == 1 and not stream
     detail = client.get(f"/api/v1/coach/sessions/{session['id']}", headers=auth_headers()).json()
     assert len(detail["messages"][-1]["meta"]["artifacts"]) == 1
 
@@ -513,7 +691,14 @@ def test_client_generator_close_keeps_artifacts_aborted_and_settles(client, monk
                                   user=user, db=db, idempotency_key=None)
             iterator = response.body_iterator
             assert json.loads((await anext(iterator)).decode()[6:])["type"] == "coach_meta"
-            assert json.loads((await anext(iterator)).decode()[6:])["type"] == "coach_artifact"
+            frames = []
+            while True:
+                frame = json.loads((await anext(iterator)).decode()[6:])
+                frames.append(frame)
+                if frame.get("type") == "coach_artifact":
+                    break
+            while not frames[-1].get("choices"):
+                frames.append(json.loads((await anext(iterator)).decode()[6:]))
             await iterator.aclose()
             assert await drain_settles(timeout=5) is True
             message = (await db.scalars(select(CoachMessage).where(CoachMessage.role == "assistant"))).one()

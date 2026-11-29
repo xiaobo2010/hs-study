@@ -624,6 +624,7 @@ watch(() => auth.user?.id, resetSession)
         </div>
         <div class="mt-3 h-[24rem] min-h-0 overflow-hidden rounded-2xl border border-line sm:h-[26rem] lg:h-auto lg:flex-1">
           <CoachPanel
+            v-if="sessionKey"
             :key="panelKey"
             variant="embed"
             :context="context"

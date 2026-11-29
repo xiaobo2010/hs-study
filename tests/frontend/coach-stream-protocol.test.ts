@@ -105,6 +105,31 @@ test('session stream ends at [DONE] without waiting for EOF', async () => {
   assert.equal(metas[0]?.assistantMessageId, 3)
 })
 
+test('session stream delivers analysis phase and tool progress events', async () => {
+  const source = pushStream()
+  const phases: string[] = []
+  const tools: unknown[] = []
+  stubFetch(async () => sseResponse(source))
+  source.push(frame(META))
+  source.push(frame({ type: 'coach_phase', phase: 'analysis' }))
+  source.push(frame({ type: 'coach_tool', event: {
+    id: '1-1', round: 1, name: 'search_references', description: '检索资料',
+    summary: '检索词：作文结构', status: 'running', code: 'running',
+  } }))
+  source.push(frame({ type: 'coach_tool', event: {
+    id: '1-1', round: 1, name: 'search_references', description: '检索资料',
+    summary: '检索词：作文结构', status: 'success', code: 'success', durationMs: 42,
+  } }))
+  source.push(DONE)
+  await streamCoachSessionChat(sessionOptions({
+    onPhase: (phase) => phases.push(phase),
+    onToolEvent: (event) => tools.push(event),
+  }), SAFE_TUNING)
+  assert.deepEqual(phases, ['analysis'])
+  assert.deepEqual(tools.map((event) => (event as { status: string }).status), ['running', 'success'])
+  assert.equal((tools[1] as { durationMs: number }).durationMs, 42)
+})
+
 test('session stream EOF without [DONE] is stream_truncated', async () => {
   const source = pushStream()
   const deltas: string[] = []

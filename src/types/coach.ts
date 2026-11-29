@@ -6,6 +6,19 @@ export type CoachRole = 'user' | 'assistant'
 
 export type CoachMessageStatus = 'pending' | 'streaming' | 'done' | 'error' | 'aborted'
 
+export type CoachToolCallStatus = 'running' | 'success' | 'error'
+
+export interface CoachToolEvent {
+  id: string
+  round: number
+  name: string
+  description: string
+  summary: string
+  status: CoachToolCallStatus
+  code?: string
+  durationMs?: number
+}
+
 export type CoachContextRefKind = 'composition_work' | 'word' | 'problem'
 
 export interface CoachPlotFunction {
@@ -96,6 +109,8 @@ export interface CoachMessage {
   serverId?: number
   memoryCount?: number
   artifacts?: CoachArtifact[]
+  toolEvents?: CoachToolEvent[]
+  progressPhase?: 'analysis'
 }
 
 export interface CoachConversation {
@@ -144,6 +159,7 @@ export interface CoachSessionSummary {
   lastMessage: { role: string; content: string } | null
   createdAt: string
   updatedAt: string
+  context?: { subject: string; title: string; source?: string } | null
 }
 
 export interface CoachSessionMessageOut {
@@ -178,6 +194,8 @@ export interface CoachSessionStreamOptions {
   onDelta: (delta: string) => void
   onMeta?: (meta: CoachStreamMeta) => void
   onArtifact?: (artifact: CoachArtifact) => void
+  onToolEvent?: (event: CoachToolEvent) => void
+  onPhase?: (phase: 'analysis') => void
 }
 
 export interface CoachModelInfo {
