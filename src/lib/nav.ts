@@ -13,7 +13,6 @@ import {
   NotebookPen,
   PenLine,
   Repeat,
-  ScrollText,
   Sigma,
   Sunrise,
   UserRound,
@@ -43,8 +42,7 @@ export const navGroups: NavGroup[] = [
     label: '语文',
     key: 'chinese',
     items: [
-      { to: '/chinese/composition', title: '作文工作台', icon: PenLine },
-      { to: '/chinese/dictation', title: '理解性默写', icon: ScrollText },
+      { to: '/chinese', title: '语文学习', icon: BookOpen },
     ],
   },
   {
@@ -81,7 +79,7 @@ export const navGroups: NavGroup[] = [
 
 export const mobileNavItems: MobileNavItem[] = [
   { to: '/', title: '今日', icon: Sunrise, key: 'brand' },
-  { to: '/chinese/composition', title: '语文', icon: BookOpen, key: 'chinese' },
+  { to: '/chinese', title: '语文', icon: BookOpen, key: 'chinese' },
   { to: '/math/diagnose', title: '数学', icon: Sigma, key: 'math' },
   { to: '/english/words', title: '英语', icon: Languages, key: 'english' },
   { to: '/profile', title: '我的', icon: UserRound, key: 'brand' },

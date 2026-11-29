@@ -106,16 +106,16 @@ onMounted(loadTopics)
       <ul class="mt-2 space-y-1 text-xs leading-6 text-ink-faint">
         <li v-for="requirement in selection.requirements" :key="requirement">· {{ requirement }}</li>
       </ul>
-      <div v-if="selection.angleHints.length" class="mt-3 border-t border-line pt-3">
-        <p class="mb-2 text-xs font-medium text-ink-soft">思考角度</p>
-        <div class="flex flex-wrap gap-1.5">
+      <details v-if="selection.angleHints.length" class="mt-3 border-t border-line pt-3">
+        <summary class="cursor-pointer text-xs font-medium text-ink-soft">查看思考角度（{{ selection.angleHints.length }}）</summary>
+        <div class="mt-2 flex flex-wrap gap-1.5">
           <span
             v-for="hint in selection.angleHints"
             :key="hint"
             class="rounded-full border border-chinese/20 bg-chinese/[0.04] px-2.5 py-0.5 text-xs leading-5 text-chinese"
           >{{ hint }}</span>
         </div>
-      </div>
+      </details>
       <button type="button" :disabled="disabled" class="btn-ghost mt-4 min-h-11 text-xs" @click="useCustom">录入自己的题目</button>
     </template>
     <div v-else class="mt-3">

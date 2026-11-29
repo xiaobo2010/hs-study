@@ -2,6 +2,7 @@
 import { useRouter } from 'vue-router'
 import { Home, PenLine } from '@lucide/vue'
 import { goW } from './wenshuNav'
+import OvenLoader from './OvenLoader.vue'
 
 defineProps<{
   loading?: boolean
@@ -17,7 +18,9 @@ const router = useRouter()
 </script>
 
 <template>
-  <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint" role="status">正在加载作文书库…</div>
+  <div v-if="loading" class="card p-4">
+    <OvenLoader label="正在加载作文书库…" />
+  </div>
   <div v-else-if="error" class="card border-danger/30 p-5" role="alert">
     <p class="font-display text-lg font-medium text-ink">作文书库暂时连不上</p>
     <p class="mt-1.5 text-sm leading-6 text-ink-soft">书库加载失败，批改、大纲、片段修改仍可用</p>

@@ -500,24 +500,26 @@ onMounted(() => {
       <section v-show="step === 'topic'" class="min-w-0" aria-label="一、审题">
         <div class="grid items-start gap-4 xl:grid-cols-[15rem_minmax(0,1fr)]">
           <aside class="card min-w-0 p-3 xl:sticky xl:top-20" aria-label="题目列表">
-            <div class="flex flex-wrap items-center gap-1.5 px-1 pb-2">
-              <span class="text-xs font-medium tracking-[0.12em] text-ink-faint">练习主题</span>
-              <button
-                type="button"
-                class="chip border"
-                :class="!motherFilter ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-                @click="mutate((m) => { m.practice.mother = '' })"
-              >全部</button>
-              <button
-                v-for="mo in lib.data?.mothers ?? []"
-                :key="mo.id"
-                type="button"
-                class="chip border"
-                :class="motherFilter === mo.id ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
-                :title="mo.desc"
-                @click="mutate((m) => { m.practice.mother = mo.id })"
-              >{{ mo.name }}</button>
-            </div>
+            <details class="px-1 pb-2">
+              <summary class="cursor-pointer text-xs font-medium tracking-[0.12em] text-ink-faint">筛选练习主题</summary>
+              <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  class="chip border"
+                  :class="!motherFilter ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+                  @click="mutate((m) => { m.practice.mother = '' })"
+                >全部</button>
+                <button
+                  v-for="mo in lib.data?.mothers ?? []"
+                  :key="mo.id"
+                  type="button"
+                  class="chip border"
+                  :class="motherFilter === mo.id ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'"
+                  :title="mo.desc"
+                  @click="mutate((m) => { m.practice.mother = mo.id })"
+                >{{ mo.name }}</button>
+              </div>
+            </details>
             <div class="max-h-[24rem] space-y-1 overflow-y-auto">
               <button
                 v-for="q in qlist"
