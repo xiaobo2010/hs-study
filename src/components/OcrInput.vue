@@ -248,7 +248,7 @@ async function recognize() {
         :aria-describedby="hintId"
         @click="recognize"
       >
-        <Loader2 v-if="busy" class="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
+        <Loader2 v-if="busy && !$slots.pending" class="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
         {{ busy ? '识别中…' : failure ? '重试识别' : '开始识别' }}
       </button>
       <button v-if="busy" type="button" class="btn-ghost min-h-11 px-3 text-xs" @click="cancelRun">取消识别</button>
@@ -257,6 +257,7 @@ async function recognize() {
     <p :id="hintId" class="text-xs leading-5 text-ink-soft">
       {{ useMock ? '演示模式不上传，按顺序追加。' : '识别时上传，按顺序追加。' }}
     </p>
+    <slot v-if="busy" name="pending" />
     <ol v-if="queue.length" class="list-decimal space-y-1 pl-5 text-sm text-ink">
       <li v-for="item in queue" :key="item.id" class="marker:text-ink-soft">
         <div class="flex min-w-0 items-center justify-between gap-2">

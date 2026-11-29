@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChineseOvenLoader from './ChineseOvenLoader.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ChevronDown } from '@lucide/vue'
 import { fetchWritingMaterials } from '@/api/chinese'
@@ -34,7 +35,7 @@ onMounted(loadMaterials)
       <ChevronDown class="h-4 w-4 shrink-0 group-open:rotate-180" aria-hidden="true" />
     </summary>
     <div class="px-3.5 pb-3.5">
-      <p v-if="loading" role="status" class="text-xs text-ink-faint">正在加载素材…</p>
+      <ChineseOvenLoader v-if="loading" compact />
       <p v-else-if="error" role="alert" class="text-xs text-danger">
         素材加载失败：{{ error }}
         <button type="button" class="ml-1 rounded-sm underline" @click="loadMaterials">重试</button>

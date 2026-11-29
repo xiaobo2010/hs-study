@@ -3,9 +3,9 @@ import { reactive, ref } from 'vue'
 import { isNavigationFailure, useRouter } from 'vue-router'
 import { BookmarkPlus } from '@lucide/vue'
 import { createWritingMaterial } from '@/api/chinese'
-import OcrInput from '@/components/OcrInput.vue'
+import OcrInput from './ChineseOcrInput.vue'
 import WebSearchButton from '@/components/search/WebSearchButton.vue'
-import CompositionExitHeader from './CompositionExitHeader.vue'
+import ChineseOvenLoader from './ChineseOvenLoader.vue'
 import WritingMasthead from './WritingMasthead.vue'
 import { materialKinds, splitMaterialTags } from './materialForm'
 import { appendRecognizedText, useWritingLeaveGuard, writingErrorText } from './writingDraft'
@@ -50,17 +50,16 @@ async function saveMaterial() {
   if (!saved.value) return
 
   try {
-    const failure = await router.push('/chinese/materials')
-    if (isNavigationFailure(failure)) error.value = '素材已保存，点右上角「退出」返回素材库。'
+    const failure = await router.push('/chinese/materials?tab=mine')
+    if (isNavigationFailure(failure)) error.value = '素材已保存，可从左上角返回素材库。'
   } catch {
-    error.value = '素材已保存，点右上角「退出」返回素材库。'
+    error.value = '素材已保存，可从左上角返回素材库。'
   }
 }
 </script>
 
 <template>
   <div class="min-w-0">
-    <CompositionExitHeader title="录入写作素材" to="/chinese/materials" />
     <WritingMasthead
       class="mt-4"
       title="录入写作素材"
@@ -132,6 +131,7 @@ async function saveMaterial() {
         <button type="submit" class="btn-ink" :disabled="saving || saved">
           <BookmarkPlus class="h-4 w-4" aria-hidden="true" />{{ saving ? '保存中…' : '保存素材' }}
         </button>
+        <ChineseOvenLoader v-if="saving" compact />
         <p v-if="error" class="text-sm text-danger" role="alert">{{ error }}</p>
       </div>
     </form>

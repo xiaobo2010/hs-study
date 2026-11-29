@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChineseOvenLoader from './ChineseOvenLoader.vue'
 import { computed, onMounted, ref } from 'vue'
 import { ChevronDown, Download } from '@lucide/vue'
 import { ApiError } from '@/api/client'
@@ -173,7 +174,7 @@ onMounted(async () => {
       <p v-if="worksError" class="card border-danger/30 p-4 text-sm leading-6 text-danger">
         习作库加载失败：{{ worksError }}
       </p>
-      <div v-if="worksLoading" class="card p-8 text-center text-sm text-ink-faint">正在加载习作库…</div>
+      <ChineseOvenLoader v-if="worksLoading" class="card p-8" />
       <div v-else-if="!works.length" class="card p-8 text-center text-[15px] text-ink-faint">
         还没有习作记录，去「习作批改」提交第一篇吧。
       </div>

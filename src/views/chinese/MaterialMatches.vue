@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChineseOvenLoader from './ChineseOvenLoader.vue'
 import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Copy, Search } from '@lucide/vue'
@@ -171,7 +172,7 @@ function scoreText(m: WenshuMaterialMatch): string {
 function openMatch(m: WenshuMaterialMatch): void {
   if (m.scope === 'personal') {
     const bare = m.materialId.replace(/^writing_material:/, '')
-    void router.push({ path: '/library', query: { purpose: 'material', item: `writing_material:${bare}` } })
+    void router.push({ path: '/chinese/materials', query: { tab: 'mine', item: bare } })
     return
   }
   goMaterials(router, m.materialId)
@@ -250,8 +251,9 @@ function matchKey(m: WenshuMaterialMatch): string {
 
     <div class="mt-3 flex flex-wrap items-center gap-2">
       <button type="button" class="btn-ink h-9" :disabled="busy" @click="search">
-        <Search class="h-4 w-4" aria-hidden="true" />{{ busy ? '检索中…' : '查找相关素材' }}
+        <Search class="h-4 w-4" aria-hidden="true" />查找相关素材
       </button>
+      <ChineseOvenLoader v-if="busy" compact />
     </div>
 
     <div v-if="error" class="mt-3 rounded-xl border border-danger/30 p-3.5" role="alert">

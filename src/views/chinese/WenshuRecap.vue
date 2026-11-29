@@ -4,7 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { Bot, Copy, Layers, PenLine, Quote as QuoteIcon, Sparkles, Undo2 } from '@lucide/vue'
 import CoachPanel from '@/components/coach/CoachPanel.vue'
 import { coachDraft } from '@/components/coach/drafts'
-import OcrInput from '@/components/OcrInput.vue'
+import ChineseOvenLoader from './ChineseOvenLoader.vue'
+import OcrInput from './ChineseOcrInput.vue'
 import { createWritingMaterial, fetchFrameworkFeedback } from '@/api/chinese'
 import { useAuthStore } from '@/stores/auth'
 import { useCoachStore, type CoachContext } from '@/stores/coach'
@@ -503,6 +504,30 @@ function appendOcr(recognized: string): void {
   showToast('识别文字已追加到文末，发送前可改')
 }
 
+// 带入新的复盘来源时保留正在写的草稿：已有内容就合并，合不下就明确拒绝并原样留下两份。
+function applyHandoff(handoff: NonNullable<ReturnType<typeof takeHandoff>>): void {
+  const incoming = handoff.text ?? ''
+  const existing = text.value.trim()
+  if (existing && existing !== incoming.trim()) {
+    const merged = mergeRecapText(text.value, incoming)
+    if (!merged.ok) {
+      showToast(merged.reason)
+      return
+    }
+    text.value = merged.text
+    showToast('新的待复盘内容已接在草稿后面，原草稿保留')
+  } else {
+    const adopted = adoptRecapText(incoming)
+    if (!adopted.ok) {
+      showToast(adopted.reason)
+      return
+    }
+    if (text.value !== adopted.text) text.value = adopted.text
+    showToast('已带入待复盘内容，草稿保留')
+  }
+  if (handoff.topicText) topicText.value = handoff.topicText
+}
+
 onMounted(() => {
   alive = true
   void boot()
@@ -510,18 +535,7 @@ onMounted(() => {
 
 async function boot(): Promise<void> {
   const handoff = takeHandoff('recap') ?? takeHandoff('rewrite') ?? takeHandoff('parse')
-  if (handoff) {
-    const adopted = adoptRecapText(handoff.text)
-    if (adopted.ok) {
-      mutate((m) => {
-        m.drafts.rewrite = adopted.text
-      })
-      topicText.value = handoff.topicText ?? ''
-      showToast('已带入待复盘内容，草稿保留')
-    } else {
-      showToast(adopted.reason)
-    }
-  }
+  if (handoff) applyHandoff(handoff)
   const f = route.query.from
   if (typeof f === 'string') from.value = f
   let loaded = false
@@ -557,7 +571,18 @@ onBeforeUnmount(() => {
   epoch += 1
 })
 
-watch(from, resetSession)
+watch(() => route.query.from, (raw) => {
+  const next = typeof raw === 'string' ? raw : ''
+  if (next === from.value) return
+  from.value = next
+  // 同一页面切换来源时，如果外面又放了新的 handoff，也接住它；正文由 applyHandoff 决定合并或保留。
+  const handoff = takeHandoff('recap') ?? takeHandoff('rewrite') ?? takeHandoff('parse')
+  if (handoff) applyHandoff(handoff)
+})
+watch(from, () => {
+  // 只重置复盘结果会重置会话 key；正文草稿是用户的输入，始终原样保留。
+  resetSession()
+})
 watch(() => auth.user?.id, resetSession)
 </script>
 
@@ -630,6 +655,7 @@ watch(() => auth.user?.id, resetSession)
             :context="context"
             suggestable
             wide
+            chinese
             :before-send="beforeSend"
             @suggest="onSuggest"
             @sent="onSent"
@@ -716,6 +742,7 @@ watch(() => auth.user?.id, resetSession)
           </button>
           <span v-if="!frameworkInput.points.length" class="text-xs text-ink-faint">AI 复盘后这里会画出结构导图</span>
         </div>
+        <ChineseOvenLoader v-if="feedbackPending" compact class="mt-2" />
 
         <p v-if="structureError" class="mt-3 rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="status">{{ structureError }}</p>
         <p v-if="feedbackError" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger" role="alert">{{ feedbackError }}</p>
