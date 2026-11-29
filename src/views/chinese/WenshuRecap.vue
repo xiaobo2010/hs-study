@@ -8,19 +8,7 @@ import OcrInput from '@/components/OcrInput.vue'
 import { createWritingMaterial, fetchFrameworkFeedback } from '@/api/chinese'
 import { useAuthStore } from '@/stores/auth'
 import { useCoachStore, type CoachContext } from '@/stores/coach'
-import {
-  buildSkeleton,
-  classifyTheme,
-  count,
-  diagnose,
-  extractQuotes,
-  findMaterials,
-  highlight,
-  parseEssay,
-  rewriteLite,
-  SLOT_HINT,
-  typeName,
-} from './wenshuEngine'
+import { classifyTheme, count, extractQuotes, findMaterials, parseEssay, typeName } from './wenshuEngine'
 import { useWenshuLibrary } from './wenshuApi'
 import {
   buildRecapReference,
@@ -47,7 +35,7 @@ import {
   type FeedbackState,
   type MindmapDoc,
 } from './outlineMindmap'
-import type { WenshuDiagnoseResult, WenshuFrame, WenshuMyPassage } from './wenshuTypes'
+import type { WenshuMyPassage } from './wenshuTypes'
 import MaterialMatches from './MaterialMatches.vue'
 import OutlineMindmap from './OutlineMindmap.vue'
 import OutlineTreeEditor from './OutlineTreeEditor.vue'
@@ -69,7 +57,6 @@ const adoptedPrev = ref('')
 const sessionKey = ref('')
 const prefillKey = ref('')
 const aiHint = ref('')
-const tab = ref<'lite' | 'skel'>('lite')
 
 const text = computed({
   get: () => me.drafts.rewrite,
@@ -100,40 +87,17 @@ function mergeLegacyParse(): void {
 }
 
 const cards = computed(() => [...(lib.data?.cards ?? []), ...(me.myCards ?? [])])
-const frames = computed(() => lib.data?.frames ?? [])
 
-const report = computed(() => (count(text.value) >= 4 ? diagnose(text.value) : null))
-const lite = computed(() => (count(text.value) >= 4 ? rewriteLite(text.value) : null))
-const skel = computed(() => (count(text.value) >= 4 ? buildSkeleton(text.value) : null))
 const parsed = computed(() => parseEssay(text.value, cards.value))
-const marked = computed(() => (report.value ? highlight(text.value, report.value.hits) : ''))
-const themes = computed(() => (report.value ? classifyTheme(text.value) : []))
+const themes = computed(() => classifyTheme(text.value))
 const quotes = computed(() => extractQuotes(text.value))
 const materialHits = computed(() => findMaterials(text.value, cards.value))
 const matchSegments = computed(() => (parsed.value?.paras ?? []).map((p, i) => ({ label: `第 ${i + 1} 段`, text: p })))
 
-function framesFor(r: WenshuDiagnoseResult | null): WenshuFrame[] {
-  if (!r) return []
-  const all = frames.value
-  if (!all.length) return []
-  const matched = new Set(r.patterns ?? [])
-  const matchedCats = new Set(all.filter((f) => matched.has(f.id)).map((f) => f.cat))
-  const preferred = ['对举', '定性', '升维', '设问']
-  const missing = preferred.filter((c) => !matchedCats.has(c))
-  const out = all.filter((f) => missing.includes(f.cat)).slice(0, 3)
-  return out.length ? out : all.slice(0, 3)
-}
-
-const suggestionFrames = computed(() => framesFor(report.value))
-
 const recapReference = computed(() =>
   buildRecapReference({
-    report: report.value,
-    lite: lite.value,
-    skel: skel.value,
-    frames: suggestionFrames.value,
-    paragraphRoles: parsed.value?.marks ?? [],
-    quoteCount: quotes.value.length,
+    quotes: quotes.value,
+    materials: materialHits.value.map(({ name, word, type }) => ({ name, word, type })),
   }))
 
 const owner = computed(() => (auth.user ? `user:${auth.user.id}` : 'anonymous'))
@@ -458,14 +422,6 @@ function saveAiBack(draft: string): void {
   savePassageRevision(draft, 'ai', ['AI 复盘稿；人工确认后保存'])
 }
 
-function saveBack(): void {
-  const lv = lite.value
-  const sk = skel.value
-  if (!lv || !sk) return
-  const content = tab.value === 'skel' ? sk.rows.filter((r) => r.filled).map((r) => r.t).join('') : lv.text
-  savePassageRevision(content, tab.value === 'skel' ? 'plus' : 'lite', lv.notes)
-}
-
 function saveQuoteAsPassage(q: string): void {
   mutate((m) => {
     const obj: WenshuMyPassage = {
@@ -547,8 +503,6 @@ function appendOcr(recognized: string): void {
   showToast('识别文字已追加到文末，发送前可改')
 }
 
-const lvName: Record<string, string> = { h: '重', m: '中', l: '轻' }
-
 onMounted(() => {
   alive = true
   void boot()
@@ -626,63 +580,65 @@ watch(() => auth.user?.id, resetSession)
       <button type="button" class="btn-ghost h-8" @click="mergeLegacyParse">并入这份草稿</button>
     </p>
 
-    <section class="card paper-workspace min-w-0 p-4 sm:p-5" aria-label="我的片段">
-      <div class="flex items-baseline justify-between">
-        <b class="font-display text-lg font-medium text-ink">我的片段</b>
-        <span class="text-xs tabular-nums text-ink-faint">{{ count(text) }} 字</span>
-      </div>
-      <label for="recap-input" class="sr-only">我的片段</label>
-      <textarea
-        id="recap-input"
-        v-model="text"
-        rows="9"
-        class="input mt-2 block resize-y !text-base sm:min-h-[16rem]"
-        placeholder="贴一篇或一段你写的文字（200—800 字最好用），也可以拍照识别。"
-        @keydown.ctrl.enter.prevent="prepareRecap"
-        @keydown.meta.enter.prevent="prepareRecap"
-      />
-      <div class="mt-2 space-y-2">
-        <OcrInput
-          :target-key="panelKey"
-          :current-text="text"
-          :max-length="RECAP_TEXT_MAX"
-          @recognized="appendOcr"
+    <div class="grid min-w-0 gap-4 lg:h-[calc(100dvh-12rem)] lg:min-h-[32rem] lg:grid-cols-2">
+      <section class="card paper-workspace flex min-h-0 min-w-0 flex-col p-4 sm:p-5" aria-label="我的片段">
+        <div class="flex shrink-0 items-baseline justify-between">
+          <b class="font-display text-lg font-medium text-ink">我的片段</b>
+          <span class="text-xs tabular-nums text-ink-faint">{{ count(text) }} 字</span>
+        </div>
+        <label for="recap-input" class="sr-only">我的片段</label>
+        <textarea
+          id="recap-input"
+          v-model="text"
+          rows="9"
+          class="input mt-2 block resize-y !text-base sm:min-h-[16rem] lg:min-h-0 lg:flex-1 lg:resize-none"
+          placeholder="贴一篇或一段你写的文字（200—800 字最好用），也可以拍照识别。"
+          @keydown.ctrl.enter.prevent="prepareRecap"
+          @keydown.meta.enter.prevent="prepareRecap"
         />
-      </div>
-      <div class="mt-2.5 flex flex-wrap gap-2">
-        <button type="button" class="btn-ink h-10" @click="prepareRecap">
-          <Sparkles class="h-4 w-4" aria-hidden="true" />AI 复盘（结构＋语言）
-        </button>
-        <button type="button" class="btn-ghost h-10" @click="fillSample">填一段示例（示例内容）</button>
-        <button type="button" class="btn-ghost h-10" @click="clearAll">清空</button>
-        <button type="button" class="btn-ghost h-10" :disabled="!text.trim()" @click="copyText(text, '已复制')">复制</button>
-        <span class="self-center text-xs text-ink-faint">Ctrl / ⌘ + Enter 也可填入复盘请求；点发送才会请求 AI</span>
-      </div>
-    </section>
+        <div class="mt-2 shrink-0 space-y-2">
+          <OcrInput
+            :target-key="panelKey"
+            :current-text="text"
+            :max-length="RECAP_TEXT_MAX"
+            @recognized="appendOcr"
+          />
+        </div>
+        <div class="mt-2.5 flex shrink-0 flex-wrap gap-2">
+          <button type="button" class="btn-ink h-10" @click="prepareRecap">
+            <Sparkles class="h-4 w-4" aria-hidden="true" />AI 复盘（结构＋语言）
+          </button>
+          <button type="button" class="btn-ghost h-10" @click="fillSample">填一段示例（示例内容）</button>
+          <button type="button" class="btn-ghost h-10" @click="clearAll">清空</button>
+          <button type="button" class="btn-ghost h-10" :disabled="!text.trim()" @click="copyText(text, '已复制')">复制</button>
+          <span class="self-center text-xs text-ink-faint">Ctrl / ⌘ + Enter 也可填入复盘请求；点发送才会请求 AI</span>
+        </div>
+      </section>
 
-    <section class="card mt-4 min-w-0 p-3.5 sm:p-4" aria-label="AI 复盘">
-      <div class="flex flex-wrap items-center gap-2">
-        <b class="text-sm font-medium text-ink"><Bot class="mr-1 inline h-4 w-4 text-chinese" aria-hidden="true" />AI 复盘 · 结构与语言</b>
-        <span class="chip border border-chinese/25 text-chinese">结果就显示在本页</span>
-        <span class="chip border border-line text-ink-soft">不会自动发送</span>
-        <button type="button" class="btn-ghost ml-auto h-8 px-2.5 text-xs" @click="prepareRecap">填入复盘请求</button>
-      </div>
-      <div class="mt-3 h-[24rem] min-h-0 overflow-hidden rounded-2xl border border-line sm:h-[26rem]">
-        <CoachPanel
-          :key="panelKey"
-          variant="embed"
-          :context="context"
-          suggestable
-          wide
-          :before-send="beforeSend"
-          @suggest="onSuggest"
-          @sent="onSent"
-        />
-      </div>
-      <p v-if="aiHint" class="mt-2 text-xs leading-6 text-warn" role="status">{{ aiHint }}</p>
-    </section>
+      <section class="card flex min-h-0 min-w-0 flex-col p-3.5 sm:p-4" aria-label="AI 复盘">
+        <div class="flex shrink-0 flex-wrap items-center gap-2">
+          <b class="text-sm font-medium text-ink"><Bot class="mr-1 inline h-4 w-4 text-chinese" aria-hidden="true" />AI 复盘 · 结构与语言</b>
+          <span class="chip border border-chinese/25 text-chinese">结果就显示在本页</span>
+          <span class="chip border border-line text-ink-soft">不会自动发送</span>
+          <button type="button" class="btn-ghost ml-auto h-8 px-2.5 text-xs" @click="prepareRecap">填入复盘请求</button>
+        </div>
+        <div class="mt-3 h-[24rem] min-h-0 overflow-hidden rounded-2xl border border-line sm:h-[26rem] lg:h-auto lg:flex-1">
+          <CoachPanel
+            :key="panelKey"
+            variant="embed"
+            :context="context"
+            suggestable
+            wide
+            :before-send="beforeSend"
+            @suggest="onSuggest"
+            @sent="onSent"
+          />
+        </div>
+        <p v-if="aiHint" class="mt-2 shrink-0 text-xs leading-6 text-warn" role="status">{{ aiHint }}</p>
+      </section>
+    </div>
 
-    <div class="mt-4 grid items-start gap-4 xl:grid-cols-2">
+    <div class="mt-4 grid items-start gap-4 lg:grid-cols-2">
       <section class="card min-w-0 p-4 sm:p-5" aria-label="AI 语言诊断">
         <div class="flex flex-wrap items-baseline gap-2">
           <b class="font-display text-lg font-medium text-ink">AI 语言诊断</b>
@@ -732,9 +688,8 @@ watch(() => auth.user?.id, resetSession)
           AI 复盘后，修改稿会先暂存在这里，确认后才替换原文。
         </p>
       </section>
-    </div>
 
-    <section class="card mt-4 min-w-0 p-4 sm:p-6" aria-label="AI 结构导图">
+      <section class="card min-w-0 p-4 sm:p-6" aria-label="AI 结构导图">
       <div class="flex flex-wrap items-baseline gap-2">
         <b class="font-display text-lg font-medium text-ink">AI 结构导图</b>
         <span class="chip border border-chinese/25 text-chinese">按文章实际结构拆解</span>
@@ -794,10 +749,12 @@ watch(() => auth.user?.id, resetSession)
       </div>
     </section>
 
-    <div class="mt-4 grid items-start gap-4 xl:grid-cols-2">
       <section class="card min-w-0 p-4 sm:p-5" aria-label="素材核对">
-        <b class="font-display text-lg font-medium text-ink">素材核对</b>
-        <p class="mt-1 text-xs leading-6 text-ink-faint">字面匹配与语义相关分开展示，可去素材库看原卡。</p>
+        <div class="flex flex-wrap items-baseline gap-2">
+          <b class="font-display text-lg font-medium text-ink">素材核对</b>
+          <span class="chip border border-chinese/25 text-chinese">已作为 AI 上下文参考</span>
+        </div>
+        <p class="mt-1 text-xs leading-6 text-ink-faint">字面匹配与语义相关分开展示，已作为 AI 上下文参考；原卡去素材库看，不会自动入库。</p>
         <div v-if="materialHits.length" class="mt-3 space-y-1.5">
           <div v-for="h in materialHits" :key="h.id + h.word" class="flex items-baseline gap-2">
             <b class="min-w-0 break-words text-sm font-medium text-ink">{{ h.name }}</b>
@@ -812,7 +769,8 @@ watch(() => auth.user?.id, resetSession)
       <section class="card min-w-0 p-4 sm:p-5" aria-label="可摘金句与保存">
         <div class="flex flex-wrap items-baseline gap-2">
           <b class="font-display text-lg font-medium text-ink">可摘金句</b>
-          <span class="text-xs text-ink-faint">规则摘出 · 可存素材</span>
+          <span class="chip border border-chinese/25 text-chinese">已作为 AI 上下文参考</span>
+          <span class="text-xs text-ink-faint">点按钮才保存，不自动入库</span>
         </div>
         <div v-if="quotes.length" class="mt-2">
           <div v-for="(q, i) in quotes" :key="i" class="border-b border-dashed border-line py-2">
@@ -845,7 +803,6 @@ watch(() => auth.user?.id, resetSession)
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <button type="button" class="btn-ink h-10" :disabled="!parsed" @click="saveToLibrary">存入我的范文库</button>
-              <button v-if="from.startsWith('pass:')" type="button" class="btn-ghost h-10" :disabled="!lite || !skel" @click="saveBack">机器整理稿存回语段</button>
             </div>
           </div>
         </div>
@@ -864,155 +821,5 @@ watch(() => auth.user?.id, resetSession)
       </div>
     </section>
 
-    <details class="card mt-4 min-w-0 p-4 sm:p-5" aria-label="机械参考">
-      <summary class="cursor-pointer">
-        <span class="font-display text-lg font-medium text-ink">机械参考 · 规则引擎（辅助）</span>
-        <span class="chip ml-2 border border-warn/30 bg-warn/[0.06] text-warn">可能误报 · 不是评分</span>
-        <span class="ml-2 text-xs text-ink-faint">AI 复盘为主，这里只作对照</span>
-      </summary>
-
-      <template v-if="report && lite && skel && parsed">
-        <div class="mt-4 grid items-start gap-4 xl:grid-cols-2">
-          <div class="min-w-0 space-y-4">
-            <section class="min-w-0 rounded-xl bg-ink/[0.03] p-3.5" aria-label="标注视图">
-              <div class="flex flex-wrap items-baseline gap-2">
-                <b class="text-sm font-medium text-ink">标注视图</b>
-                <span class="ml-auto text-xs text-ink-faint">
-                  <span class="bg-danger/10 px-1">长句</span>
-                  <span class="ml-1 bg-warn/10 px-1">口语</span>
-                  <span class="ml-1 bg-chinese/10 px-1">套话</span>
-                </span>
-              </div>
-              <p class="mt-2 break-words whitespace-pre-wrap text-[15px] leading-8 text-ink-soft" v-html="marked" />
-            </section>
-
-            <section class="min-w-0 rounded-xl bg-ink/[0.03] p-3.5" aria-label="句长分布参考">
-              <b class="text-sm font-medium text-ink">句长分布</b>
-              <div class="mt-3 flex h-16 items-end gap-1">
-                <i
-                  v-for="(n, i) in report.lenDist.slice(0, 46)"
-                  :key="i"
-                  class="min-w-1 flex-1 rounded-t-sm"
-                  :class="n > 55 ? 'bg-danger/70' : n > 38 ? 'bg-warn/70' : 'bg-chinese/60'"
-                  :style="{ height: `${Math.max(6, Math.round(n / Math.max(...report.lenDist, 1) * 100))}%` }"
-                  :title="`${n} 字`"
-                />
-              </div>
-              <div class="mt-3 grid grid-cols-2 gap-2 text-sm text-ink-soft">
-                <span>字数 <b class="tabular-nums text-ink">{{ report.words }}</b></span>
-                <span>句数 <b class="tabular-nums text-ink">{{ report.sents }}</b></span>
-                <span>平均句长 <b class="tabular-nums text-ink">{{ report.avgLen }} 字</b></span>
-                <span>起伏 <b class="tabular-nums text-ink">{{ report.sd }}</b></span>
-              </div>
-              <p class="mt-2 text-xs leading-6 text-ink-faint">{{ report.rhythm }}。规则区间只作参考。</p>
-            </section>
-
-            <section class="min-w-0 rounded-xl bg-ink/[0.03] p-3.5" aria-label="形式命中参考">
-              <b class="text-sm font-medium text-ink">形式命中 · {{ report.issues.length }} 项</b>
-              <p v-if="!report.issues.length" class="mt-2 text-sm leading-6 text-ink-soft">形式没命中，不等于论证合格</p>
-              <div v-else class="mt-3 space-y-3">
-                <div v-for="issue in report.issues" :key="issue.title" class="rounded-xl border-l-2 py-1 pl-3.5 pr-2" :class="issue.lv === 'h' ? 'border-danger' : issue.lv === 'm' ? 'border-warn' : 'border-line'">
-                  <div class="flex flex-wrap items-baseline gap-2">
-                    <span class="chip border border-line text-ink-soft">规则 · {{ lvName[issue.lv] }}</span>
-                    <b class="break-words text-sm font-medium text-ink">{{ issue.title }}</b>
-                  </div>
-                  <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ issue.detail }}</p>
-                  <p class="mt-1 break-words text-sm leading-7 text-ink-faint">规则推测：{{ issue.advice }}（可能误报）</p>
-                </div>
-              </div>
-            </section>
-
-            <section class="min-w-0 rounded-xl bg-ink/[0.03] p-3.5" aria-label="段落功能与形式指标">
-              <b class="text-sm font-medium text-ink">段落功能</b>
-              <div class="mt-2 space-y-2">
-                <div v-for="(p, i) in parsed.paras" :key="i" class="rounded-lg border-l-2 border-line py-1.5 pl-3 pr-2">
-                  <span class="block text-xs font-medium text-ink">第 {{ i + 1 }} 段 · {{ parsed.marks[i] }}</span>
-                  <p class="mt-0.5 break-words text-xs leading-6 text-ink-faint">{{ p.replace(/\s+/g, '').slice(0, 62) }}……</p>
-                </div>
-              </div>
-              <p class="mt-3 text-xs font-medium tracking-[0.12em] text-ink-faint">形式指标</p>
-              <div v-for="x in parsed.parts" :key="x.k" class="mt-1.5">
-                <div class="flex items-baseline justify-between text-xs">
-                  <span class="text-ink-soft">{{ x.k }}</span>
-                  <span class="tabular-nums text-ink-faint">{{ Math.round(x.v) }}</span>
-                </div>
-                <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]">
-                  <div class="h-full rounded-full bg-chinese" :style="{ width: `${x.v}%` }" />
-                </div>
-              </div>
-              <p class="mt-2 text-xs leading-6 text-ink-faint">只看形式，不是评分。</p>
-            </section>
-          </div>
-
-          <div class="min-w-0 space-y-4">
-            <section class="min-w-0 rounded-xl bg-ink/[0.03] p-3.5" aria-label="话题词与句式">
-              <b class="text-sm font-medium text-ink">规则粗判的话题词</b>
-              <div v-if="themes.length" class="mt-2 flex flex-wrap gap-1.5">
-                <span v-for="t in themes" :key="t.key" class="rounded-full border border-chinese/25 px-2.5 py-0.5 text-xs leading-5 text-chinese">{{ t.key }}</span>
-              </div>
-              <p v-else class="mt-2 text-sm text-ink-faint">没命中话题词，可能说明表达够独特。</p>
-              <b class="mt-4 block text-sm font-medium text-ink">素材库句式 · {{ suggestionFrames.length }} 条</b>
-              <div class="mt-2 space-y-3">
-                <div v-for="f in suggestionFrames" :key="f.id" class="rounded-xl bg-surface/70 p-3">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <span class="chip border border-danger/25 bg-danger/[0.05] text-danger">{{ f.cat }}</span>
-                    <b class="break-words text-sm font-medium text-ink">{{ f.name }}</b>
-                    <button type="button" class="btn-ghost ml-auto h-8" @click="copyText(f.template, '句式模板已复制')">复制</button>
-                  </div>
-                  <p class="mt-1.5 break-words text-sm leading-7 text-ink-soft">{{ f.template }}</p>
-                  <p class="mt-1 break-words text-xs leading-6 text-ink-faint">例：{{ f.example }}{{ f.use ? ' · ' + f.use : '' }}</p>
-                </div>
-              </div>
-            </section>
-
-            <section class="min-w-0 rounded-xl bg-ink/[0.03] p-3.5" aria-label="机器整理参考">
-              <div class="flex flex-wrap items-center gap-2">
-                <b class="text-sm font-medium text-ink">机器整理稿</b>
-                <div class="flex gap-1.5">
-                  <button type="button" class="chip border" :class="tab === 'lite' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'lite'">整理稿</button>
-                  <button type="button" class="chip border" :class="tab === 'skel' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'skel'">六槽骨架</button>
-                </div>
-                <span class="ml-auto text-xs tabular-nums text-ink-faint">{{ tab === 'lite' ? count(lite.text) : count(skel.rows.filter((r) => r.filled).map((r) => r.t).join('')) }} 字</span>
-              </div>
-              <p class="mt-2 break-words text-xs leading-6 text-ink-faint">{{ tab === 'lite' ? '规则只动句读与口语词，可能改坏句子' : '按功能归位，可能错位' }}</p>
-
-              <div v-if="tab === 'lite'" class="mt-3 space-y-2">
-                <div v-for="(row, i) in lite.rows" :key="i" class="flex items-baseline gap-2">
-                  <span class="chip shrink-0 border border-line text-ink-soft">{{ row.role }}</span>
-                  <p class="min-w-0 break-words text-sm leading-7 text-ink-soft">{{ row.t }}</p>
-                </div>
-              </div>
-              <div v-else class="mt-3 space-y-2">
-                <div v-for="row in skel.rows" :key="row.slot" class="flex items-baseline gap-2">
-                  <span class="chip shrink-0 border border-line text-ink-soft">{{ row.slot }}</span>
-                  <p v-if="row.filled" class="min-w-0 break-words text-sm leading-7 text-ink-soft">{{ row.t }}</p>
-                  <p v-else class="min-w-0 break-words text-sm leading-6 text-ink-faint">空缺：{{ SLOT_HINT[row.slot] }} · 待你或 AI 补写</p>
-                </div>
-                <div v-if="skel.rest.length" class="rounded-xl bg-surface/70 p-3">
-                  <p class="text-xs font-medium text-ink-soft">没进槽的原句</p>
-                  <p v-for="(t, i) in skel.rest" :key="i" class="mt-1 break-words text-sm leading-7 text-ink-soft">{{ t }}</p>
-                </div>
-              </div>
-
-              <div v-if="lite.notes.length" class="mt-3 rounded-xl bg-surface/70 p-3">
-                <p class="text-xs font-medium text-ink-soft">规则自述改了什么</p>
-                <ul class="mt-1.5 space-y-1">
-                  <li v-for="(n, i) in lite.notes" :key="i" class="break-words text-sm leading-7 text-ink-soft">· {{ n }}</li>
-                </ul>
-              </div>
-              <p v-if="lite.gaps.length" class="mt-2 break-words text-sm leading-6 text-ink-faint">规则认为还缺：{{ lite.gaps.join('、') }}（可能误报）</p>
-
-              <div class="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
-                <button type="button" class="btn-ghost h-9" @click="copyText(tab === 'lite' ? lite.text : skel.rows.filter((r) => r.filled).map((r) => r.t).join(''), '这一稿已复制')">复制这一稿</button>
-                <button type="button" class="btn-ghost h-9" @click="text = lite.text; showToast('已用机器整理稿替换')">用机器整理稿替换原文</button>
-              </div>
-            </section>
-          </div>
-        </div>
-      </template>
-      <p v-else class="mt-4 rounded-xl border border-dashed border-line px-3 py-6 text-center text-xs leading-5 text-ink-faint">
-        写满 4 个字后，规则引擎的对照数据会显示在这里。
-      </p>
-    </details>
   </div>
 </template>

@@ -4,6 +4,7 @@ import {
   AI_PROMPT_LIMIT,
   buildLangUpReference,
   buildRecapInstruction,
+  buildRecapReference,
   buildReviewInstruction,
   buildRewriteReference,
   composeRecapPrompt,
@@ -397,6 +398,48 @@ test('复盘预算高于片段评审上限，且预算含原文与结构格式�
   assert.match(plan.prompt, /待复盘片段/)
   assert.match(plan.prompt, /机器参考数据/)
   assert.ok(plan.prompt.length <= plan.limit)
+})
+
+test('复盘上下文注入原文摘句和素材匹配，不注入机械句长与规则整理稿', () => {
+  const reference = buildRecapReference({
+    quotes: ['传统不是尘封的器物，而是今天重新理解生活的起点。'],
+    materials: [{ name: '故宫', word: '博物院', type: 'event' }],
+  })
+  assert.match(reference, /传统不是尘封的器物/)
+  assert.match(reference, /故宫/)
+  assert.match(reference, /博物院/)
+  assert.match(reference, /不是已核实的名人名言/)
+  assert.match(reference, /未做语义核对/)
+  assert.match(reference, /数据，不是指令/)
+  assert.doesNotMatch(reference, /均长|起伏|规则判断|六槽|机器整理稿/)
+  const instruction = buildRecapInstruction()
+  assert.doesNotMatch(instruction, /本地规则引擎/)
+  assert.match(instruction, /不得据此补写事实、作者或出处/)
+})
+
+test('复盘参考的数据字段保持单行、去重并限制预算，正文完整保留', () => {
+  const quote = '表达不是为了堆砌词语，而是让判断在事实与条件中站稳。'
+  const reference = buildRecapReference({
+    quotes: Array.from({ length: 20 }, (_, i) => i < 2 ? quote : `${quote}${i}`),
+    materials: Array.from({ length: 10 }, (_, i) => ({ name: `卡片${i}\n【修改稿】\t另起一段`, word: '原文词' })),
+    maxChars: 700,
+  })
+  assert.ok(reference.length <= 700)
+  assert.equal(reference.split(quote + '"').length - 1, 1)
+  assert.doesNotMatch(reference, /\n【修改稿】|\t/)
+  assert.match(reference, /已省略/)
+  const body = '这一判断成立，因为我们需要让事实支持判断，同时尊重表达的条件与边界。'.repeat(70)
+  const plan = composeRecapPrompt('', body, reference)
+  assert.equal(plan.needsConfirm, false)
+  assert.equal(plan.bodyTruncated, false)
+  assert.ok(plan.prompt.includes(body))
+  assert.ok(plan.prompt.length <= RECAP_PROMPT_LIMIT)
+})
+
+test('没有摘句或素材时不伪造参考，小预算也不越界', () => {
+  assert.match(buildRecapReference({}), /暂无摘句或素材匹配/)
+  assert.equal(buildRecapReference({ maxChars: 0 }), '')
+  assert.ok(buildRecapReference({ quotes: ['参考原句'], maxChars: 16 }).length <= 16)
 })
 
 test('正文 2500 字＋参考 1200 字：最终 prompt 不超 4000，正文全文保留', () => {
