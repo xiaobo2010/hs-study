@@ -9,7 +9,6 @@ import WenshuPractice from './WenshuPractice.vue'
 import WenshuQuestions from './WenshuQuestions.vue'
 import WenshuRecap from './WenshuRecap.vue'
 import WenshuWorkbench from './WenshuWorkbench.vue'
-import WenshuDirectory from './WenshuDirectory.vue'
 import { wenshuToast, useWenshuMe } from './wenshuStore'
 import { essayFlowRedirect, findWenshuDirItem, normalizeWenshuView, type WenshuViewName } from './wenshuNav'
 
@@ -38,7 +37,7 @@ watch(current, (w) => {
   if (w === 'cards') {
     void router.replace({ path: '/chinese/materials', query: rest })
   } else if (w === 'mine') {
-    void router.replace({ path: '/library', query: { ...rest, tab: 'practice' } })
+    void router.replace({ path: '/chinese/practices', query: rest })
   }
 }, { immediate: true })
 </script>
@@ -48,8 +47,6 @@ watch(current, (w) => {
     <Transition name="fade" mode="out-in">
       <EssayWorkspace v-if="mode === 'essay' && historyTab" />
       <div v-else-if="mode !== 'essay'" class="min-w-0">
-        <WenshuDirectory :current="current" class="mb-5 md:hidden" />
-
         <header v-if="current !== 'home' && meta" class="mb-4 min-w-0">
           <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">{{ meta.group }}</p>
           <h1 class="mt-1 break-words font-display text-2xl font-medium leading-snug text-ink">{{ meta.item.title }}</h1>

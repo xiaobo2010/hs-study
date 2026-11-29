@@ -31,6 +31,7 @@ const ui = useUiStore()
 const userStore = useUserStore()
 const plan = ref<PlanKey | null>(null)
 const isCoachPage = computed(() => route.name === 'coach')
+const isChineseWorkspace = computed(() => route.meta.chineseWorkspace === true)
 const mobileNavExpanded = ref(false)
 const isMobileWorkspace = computed(() =>
   route.path === '/chinese/composition'
@@ -111,6 +112,13 @@ function openCoach() {
           <component :is="Component" :badge="badge?.text" :badge-class="badge?.class" />
         </RouterView>
       </CoachWorkspace>
+      <RouterView v-else-if="isChineseWorkspace" v-slot="{ Component }">
+        <component :is="Component">
+          <template #header-end>
+            <AccountMenu :subtitle="`连续学习 ${study.streak} 天`" :badge="badge?.text" :badge-class="badge?.class" />
+          </template>
+        </component>
+      </RouterView>
       <div v-else class="shell-layout min-h-screen bg-paper" :data-sidebar-collapsed="ui.sidebarCollapsed">
         <Transition name="fade">
           <CompositionRail
@@ -162,6 +170,6 @@ function openCoach() {
         </div>
       </div>
     </Transition>
-    <CoachDrawer />
+    <CoachDrawer :chinese="isChineseWorkspace" />
   </div>
 </template>

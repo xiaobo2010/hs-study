@@ -2,7 +2,7 @@ import { createDoc, docFromPlainText, isFeedbackState, isMindmapDoc, MINDMAP_MAX
 import { count, SLOTS, splitSent } from './wenshuEngine'
 import type { WenshuFlowDoc, WenshuFlowPara, WenshuFlowReviewSession, WenshuParaMode } from './wenshuTypes'
 
-export const FLOW_STEPS = ['topic', 'outline', 'write', 'review'] as const
+export const FLOW_STEPS = ['topic', 'outline', 'write', 'fulltext', 'review'] as const
 export type FlowStep = (typeof FLOW_STEPS)[number]
 
 export function isFlowStep(value: unknown): value is FlowStep {
@@ -340,6 +340,7 @@ export function flowStepReady(doc: WenshuFlowDoc): Record<FlowStep, boolean> {
     topic: Boolean(doc.topicText.trim() || doc.title.trim()),
     outline: Boolean(doc.claim.trim() || doc.outline.root.children.length || doc.outline.root.text.trim()),
     write: flowWordCount(doc) >= 30 && flowTransitionBlockers(doc).length === 0,
+    fulltext: Boolean(flowFullText(doc).trim()),
     review: false,
   }
 }

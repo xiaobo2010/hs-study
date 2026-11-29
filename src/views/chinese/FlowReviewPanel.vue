@@ -11,6 +11,7 @@ import { askCoachPolish } from './wenshuCoach'
 import { count } from './wenshuEngine'
 import { usePracticeSaver } from './wenshuPracticeSave'
 import { copyText, showToast } from './wenshuStore'
+import ChineseOvenLoader from './ChineseOvenLoader.vue'
 import { flowArchivePayload, flowFullText, flowReviewContentKey, flowTransitionBlockers } from './compositionFlow'
 import type { WenshuEssay, WenshuFlowDoc, WenshuFlowReviewSession } from './wenshuTypes'
 
@@ -197,6 +198,7 @@ async function archive(): Promise<void> {
       }}</span>
     </div>
 
+    <ChineseOvenLoader v-if="reviewing || saving" class="mt-3" />
     <p v-if="reviewing" class="mt-3 text-sm text-ink-faint" role="status">评析中，草稿已保留</p>
     <p v-if="saving" class="mt-3 text-sm text-ink-faint" role="status">正在保存到我的练习…</p>
     <p v-if="transitionBlockers.length" class="mt-3 text-xs leading-6 text-danger">

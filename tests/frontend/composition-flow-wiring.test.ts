@@ -127,13 +127,13 @@ test('每日一句与今日素材预览高度、行高与操作区对齐统一',
   assert.ok(!src.includes("split('；')[0]"), '适用说明不丢尾部')
 })
 
-test('全屏退出统一走 CompositionExitHeader 的显式 exit 回调', () => {
+test('作文返回保留显式 exit 回调，录素材使用语文外壳的返回与离开保护', () => {
   const header = read('src/views/chinese/CompositionExitHeader.vue')
   assert.ok(header.includes('exit?: () => void | Promise<void>'))
   assert.ok(!header.includes('useAttrs'), '不能靠 attrs 判定 exit 监听（会被 emits 声明吞掉）')
   assert.ok(!header.includes('defineEmits'))
   assert.ok(header.includes('btn-ghost h-8 px-2'))
-  assert.ok(header.includes('退出'))
+  assert.ok(header.includes('ArrowLeft'))
 
   const practice = read('src/views/chinese/WenshuPractice.vue')
   assert.ok(practice.includes(':exit="exitFlow"'))
@@ -142,11 +142,44 @@ test('全屏退出统一走 CompositionExitHeader 的显式 exit 回调', () => 
   const review = read('src/views/chinese/WenshuAiReview.vue')
   assert.ok(review.includes('btn-ghost h-8 px-2'))
 
-  for (const rel of ['src/views/chinese/EssayWorkspace.vue', 'src/views/chinese/OutlineWorkspace.vue', 'src/views/chinese/MaterialCreateView.vue']) {
+  for (const rel of ['src/views/chinese/EssayWorkspace.vue', 'src/views/chinese/OutlineWorkspace.vue']) {
     const src = read(rel)
     assert.ok(src.includes('<CompositionExitHeader'), `${rel} 要用统一退出头`)
     assert.ok(!src.includes('back-to'), `${rel} 左上返回链接应删掉`)
   }
+  const material = read('src/views/chinese/MaterialCreateView.vue')
+  assert.ok(material.includes('useWritingLeaveGuard'))
+  assert.ok(!material.includes('<CompositionExitHeader'))
+  const shell = read('src/views/chinese/ChineseWorkspaceShell.vue')
+  assert.ok(shell.includes('/chinese/materials/new'))
+  assert.ok(shell.includes('ArrowLeft'))
+})
+
+test('作文流程内联：去掉固定遮罩和 body 锁定，保留退出/返回与保存守卫', () => {
+  const practice = read('src/views/chinese/WenshuPractice.vue')
+  assert.ok(!practice.includes('fixed inset-0 z-[45]'))
+  assert.ok(!practice.includes("document.body.style.overflow"))
+  assert.ok(practice.includes(':exit="exitFlow"'))
+  assert.ok(practice.includes('useWritingLeaveGuard'))
+  assert.ok(practice.includes('onBeforeRouteUpdate'))
+  assert.ok(practice.includes('flushWenshuMe'))
+  assert.ok(practice.includes('ChineseOvenLoader'))
+
+  const outline = read('src/views/chinese/FlowOutlinePanel.vue')
+  for (const type of ['分论点', '方法论', '总结', '中心论点']) {
+    assert.ok(outline.includes(type), `新增类型缺：${type}`)
+  }
+  assert.ok(outline.includes('提纲条目'))
+  assert.ok(outline.includes('上移'))
+  assert.ok(outline.includes('下移'))
+
+  const fulltext = read('src/views/chinese/FlowFullTextPanel.vue')
+  assert.ok(fulltext.includes('全文预览'))
+  assert.ok(fulltext.includes('复制全文'))
+
+  const flow = read('src/views/chinese/compositionFlow.ts')
+  assert.ok(flow.includes("'topic', 'outline', 'write', 'fulltext', 'review'"))
+  assert.ok(flow.includes('autofillFlowFromOutline') || read('src/views/chinese/flowOutline.ts').includes('autofillFlowFromOutline'))
 })
 
 test('范文库与语段赏析只按六大母题筛选', () => {

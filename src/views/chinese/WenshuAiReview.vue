@@ -418,6 +418,7 @@ function save(): void {
               :context="context"
               suggestable
               wide
+              chinese
               :before-send="beforeSend"
               @suggest="onSuggest"
               @sent="onSent"

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ArrowDown, ArrowUp, ChevronsRight, ImagePlus, Merge, Plus, Scissors, Trash2, X } from '@lucide/vue'
-import OcrInput from '@/components/OcrInput.vue'
+import OcrInput from './ChineseOcrInput.vue'
 import { appendOcrText } from '@/lib/ocr-text'
 import { FLOW_PARA_MAX, splitArticleParagraphs, splitFlowImportItem, type FlowImportDest, type FlowImportItem } from './compositionFlow'
 import type { WenshuParaMode } from './wenshuTypes'
