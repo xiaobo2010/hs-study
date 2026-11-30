@@ -108,12 +108,15 @@ export interface AdminAiOverview {
 
 export interface AdminAiStatus {
   upstreamConfigured: boolean
-  defaultModel: string
+  defaultModel: string | null
   ocrMode: string
   ocrEngine: string
   providersEnabled: number
   modelCount: number
   rateLimitStore: 'redis' | 'memory'
+  pendingSettlements?: number
+  settlementFailures?: number
+  activeReservations?: number
   slots: { limit: number; inUse: number; waiting: number }
 }
 

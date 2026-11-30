@@ -26,6 +26,12 @@ export const NETWORK_MESSAGE = '网络连接失败，请检查网络后重试'
 export const GATEWAY_MESSAGE = '服务暂时不可用，请稍后重试'
 export const INVALID_RESPONSE_MESSAGE = '返回异常，请重新登录或重试'
 
+const SERVICE_ERROR_MESSAGES = new Map([
+  ['idempotency_store_unavailable', '暂时无法确认请求结果。请稍后检查是否已生效，再用原请求重试。'],
+  ['rating_storage_unavailable', '评价服务暂不可用，请稍后重试。'],
+  ['AI_QUOTA_UNAVAILABLE', '暂时无法确认 AI 额度，请稍后重试。'],
+])
+
 export function notWiredError(feature: string): ApiError {
   return new ApiError('not_wired', `${feature}尚未接入真实后端`, 0)
 }
@@ -121,6 +127,9 @@ export async function parseApiError(response: Response, rawText?: string): Promi
     return new ApiError(code === 'http_401' ? 'unauthorized' : code, UNAUTHORIZED_MESSAGE, 401, requestId)
   }
   if (response.status === 403) {
+    if (code === 'rating_successful_usage_required') {
+      return new ApiError(code, '成功使用这个渠道模型后才能评价。', 403, requestId)
+    }
     return new ApiError(code === 'http_403' ? 'forbidden' : code, FORBIDDEN_MESSAGE, 403, requestId)
   }
   if (!response.ok) {
@@ -128,6 +137,8 @@ export async function parseApiError(response: Response, rawText?: string): Promi
       return new ApiError('network_error', NETWORK_MESSAGE, 0, requestId)
     }
     if (response.status === 502 || response.status === 503 || response.status === 504) {
+      const serviceMessage = response.status === 503 ? SERVICE_ERROR_MESSAGES.get(code) : undefined
+      if (serviceMessage) return new ApiError(code, serviceMessage, response.status, requestId)
       return new ApiError('gateway_unavailable', GATEWAY_MESSAGE, response.status, requestId)
     }
     return new ApiError(code, message, response.status, requestId)

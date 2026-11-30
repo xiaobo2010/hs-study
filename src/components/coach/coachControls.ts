@@ -5,8 +5,10 @@ import { fetchLibrary } from '@/api/library'
 import { uploadCourseware } from '@/api/courseware'
 import { useCoachStore } from '@/stores/coach'
 import { useMock } from '@/lib/mode'
+import { captureCacheScope, isCacheScopeCurrent, type CacheScopeToken } from '@/lib/local-cache'
 import { isPlanGate, planGateAllows, planGateLabel, type CoachPlanGate } from './planGate'
-import type { CoachModelInfo } from '@/types/coach'
+import { createCoachRatingController, normalizeCoachRating, ratingTargetIdOf } from './coachModelRating'
+import type { CoachModelInfo, CoachModelRating, ModelRatingValue } from '@/types/coach'
 
 export type { CoachPlanGate }
 export { planGateLabel }
@@ -22,6 +24,9 @@ export interface CoachModelOption {
   defaultReasoningEffort: string | null
   minPlan: CoachPlanGate | null
   available?: boolean
+  ratingTargetId: number | null
+  providerName: string | null
+  rating: CoachModelRating | null
 }
 
 export interface CoachSourceRef {
@@ -76,6 +81,9 @@ function normalizeModel(name: string, info: CoachModelInfo | undefined, gate: Re
     defaultReasoningEffort: defaultEffort !== null && efforts.includes(defaultEffort) ? defaultEffort : efforts[0] ?? defaultEffort,
     minPlan: isPlanGate(gate[name]) ? gate[name] : null,
     available: info?.available !== false,
+    ratingTargetId: ratingTargetIdOf(info?.ratingTargetId),
+    providerName: textOf(info?.providerName, '') || null,
+    rating: normalizeCoachRating(info?.rating),
   }
 }
 
@@ -94,9 +102,18 @@ function refFromLibrary(item: { id: string; kind: string; title: string; summary
 }
 
 const DEMO_MODELS: CoachModelOption[] = [
-  { name: 'deepseek-flash', displayName: 'DeepSeek Flash', logoUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAATUlEQVR42u3WsQkAMAgEQDdJnQncf7KkThEIQsDi5Cvh4TqNMbNVAggICAgICAgIqNhclwE6Qe97ICAgICCnoxvIPwQEBAQEBAQE9CUbOUMqvM6jEiMAAAAASUVORK5CYII=', contextWindow: 128000, maxOutputTokens: 8192, capabilities: ['text', 'vision'], reasoningEfforts: [], defaultReasoningEffort: null, minPlan: null },
-  { name: 'demo-reasoner', displayName: '演示推理模型', logoUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAVElEQVR42u3WwQkAIAgAwJZpssZviHr3CKIkIk58CcKBKKZc6lOZgICAgICAgICANjvbJIBG0HodCMiWnYwshPI1KJD1Ncgd8g8BAQEBAQEBAV3IDtlSepTHQA1gAAAAAElFTkSuQmCC', contextWindow: 200000, maxOutputTokens: 16384, capabilities: ['text', 'reasoning', 'thinking_toggle'], reasoningEfforts: ['low', 'medium', 'high', 'max'], defaultReasoningEffort: 'medium', minPlan: null },
-  { name: 'demo-vision', displayName: '演示视觉模型', logoUrl: null, contextWindow: 65536, maxOutputTokens: 4096, capabilities: ['text', 'vision', 'thinking_toggle'], reasoningEfforts: [], defaultReasoningEffort: null, minPlan: 'premium' },
+  {
+    name: 'deepseek-flash', displayName: 'DeepSeek Flash', logoUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAATUlEQVR42u3WsQkAMAgEQDdJnQncf7KkThEIQsDi5Cvh4TqNMbNVAggICAgICAgIqNhclwE6Qe97ICAgICCnoxvIPwQEBAQEBAQE9CUbOUMqvM6jEiMAAAAASUVORK5CYII=', contextWindow: 128000, maxOutputTokens: 8192, capabilities: ['text', 'vision'], reasoningEfforts: [], defaultReasoningEffort: null, minPlan: null,
+    ratingTargetId: 1, providerName: '演示渠道', rating: { likes: 3, dislikes: 0, sample: 3, myRating: null, canRate: true, reason: null },
+  },
+  {
+    name: 'demo-reasoner', displayName: '演示推理模型', logoUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAAAVElEQVR42u3WwQkAIAgAwJZpssZviHr3CKIkIk58CcKBKKZc6lOZgICAgICAgICANjvbJIBG0HodCMiWnYwshPI1KJD1Ncgd8g8BAQEBAQEBAV3IDtlSepTHQA1gAAAAAElFTkSuQmCC', contextWindow: 200000, maxOutputTokens: 16384, capabilities: ['text', 'reasoning', 'thinking_toggle'], reasoningEfforts: ['low', 'medium', 'high', 'max'], defaultReasoningEffort: 'medium', minPlan: null,
+    ratingTargetId: 2, providerName: '演示渠道', rating: { likes: 1, dislikes: 1, sample: 2, myRating: null, canRate: true, reason: null },
+  },
+  {
+    name: 'demo-vision', displayName: '演示视觉模型', logoUrl: null, contextWindow: 65536, maxOutputTokens: 4096, capabilities: ['text', 'vision', 'thinking_toggle'], reasoningEfforts: [], defaultReasoningEffort: null, minPlan: 'premium',
+    ratingTargetId: 3, providerName: '演示渠道', rating: { likes: 0, dislikes: 0, sample: 0, myRating: null, canRate: false, reason: 'successful_usage_required' },
+  },
 ]
 
 const DEMO_FILES: CoachSourceRef[] = [
@@ -135,10 +152,31 @@ const ui = reactive({
 })
 
 let modelsSeq = 0
+let modelScope: CacheScopeToken | null = null
 let fileSeq = 0
 let memorySeq = 0
 
 export const coachControls = ui
+
+const ratingController = createCoachRatingController<CoachModelOption>({ models: () => ui.models })
+
+export function ratingPendingFor(model: CoachModelOption): boolean {
+  return ratingController.pendingFor(model)
+}
+
+export function ratingErrorFor(model: CoachModelOption): string {
+  return ratingController.errorFor(model)
+}
+
+export function rateCoachModelOption(model: CoachModelOption, value: ModelRatingValue): Promise<boolean> {
+  if (!modelScope || !isCacheScopeCurrent(modelScope)) return Promise.resolve(false)
+  return ratingController.vote(model, value)
+}
+
+export function withdrawCoachModelOptionRating(model: CoachModelOption): Promise<boolean> {
+  if (!modelScope || !isCacheScopeCurrent(modelScope)) return Promise.resolve(false)
+  return ratingController.withdraw(model)
+}
 
 export const reasoningEnabled = computed(() => coachStore().reasoningEnabled)
 
@@ -270,29 +308,44 @@ export function setLibraryItemIds(ids: string[]): void {
   coachStore().setLibraryItemIds([...new Set(ids)].slice(0, COACH_MAX_REFS))
 }
 
-export async function loadCoachModels(): Promise<void> {
-  if (ui.modelsLoaded || ui.modelsLoading) return
+export async function loadCoachModels({ refresh = false } = {}): Promise<void> {
+  if (!modelScope || !isCacheScopeCurrent(modelScope)) {
+    modelScope = captureCacheScope()
+    modelsSeq += 1
+    ratingController.reset()
+    ui.models = []
+    ui.defaultModel = null
+    ui.plan = null
+    ui.modelsLoaded = false
+    ui.modelsLoading = false
+    ui.modelsError = false
+  }
+  if (ui.modelsLoading || (ui.modelsLoaded && (!refresh || useMock || ui.models.some(ratingPendingFor)))) return
+  const scope = modelScope
   const token = ++modelsSeq
   ui.modelsLoading = true
   ui.modelsError = false
   try {
     if (useMock) {
-      ui.models = [...DEMO_MODELS]
+      ui.models = DEMO_MODELS.map((model) => ({ ...model, rating: model.rating ? { ...model.rating } : null }))
       ui.defaultModel = DEMO_MODELS[0].name
       ui.plan = 'owner'
     } else {
-      const wire = await fetchCoachModels()
-      if (token !== modelsSeq) return
+      const [wire, plan] = await Promise.all([fetchCoachModels(), loadCoachPlan()])
+      if (token !== modelsSeq || !isCacheScopeCurrent(scope)) return
       const names = stringList(wire.models)
       ui.models = names.map((name) => normalizeModel(name, wire.modelInfo[name], wire.modelGate))
       ui.defaultModel = textOf(wire.default, '') || null
-      ui.plan = await loadCoachPlan()
+      ui.plan = plan
     }
     const effective = ui.models.find((item) => item.name === effectiveModelName.value) ?? null
     if (effective) normalizeControlsFor(effective)
     ui.modelsLoaded = true
   } catch {
-    if (token === modelsSeq) ui.modelsError = true
+    if (token === modelsSeq && isCacheScopeCurrent(scope)) {
+      ui.modelsLoaded = false
+      ui.modelsError = true
+    }
   } finally {
     if (token === modelsSeq) ui.modelsLoading = false
   }

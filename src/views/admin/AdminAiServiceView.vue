@@ -352,10 +352,13 @@ async function loadProviders(silent = false) {
   }
   try {
     const page = await fetchAdminAiProviders()
-    if (token !== provSeq) return
+    if (token !== provSeq) return null
     providers.value = page.items
+    provError.value = false
+    return page.items
   } catch {
     if (token === provSeq) provError.value = true
+    return null
   } finally {
     if (token === provSeq) provLoading.value = false
   }
@@ -539,10 +542,14 @@ async function doDelete(p: AdminAiProvider) {
   provBusyId.value = p.id
   try {
     await deleteAdminAiProvider(p.id)
-    providers.value = providers.value.filter((it) => it.id !== p.id)
+    const refreshed = await loadProviders(true)
+    const retained = refreshed?.find((provider) => provider.id === p.id)
     void loadStatus(true)
+    if (modelsLoaded) void loadModels()
     pushToast(
-      providers.value.length === 0 ? `「${p.name}」已删除，删光后回落环境变量上游` : `「${p.name}」已删除`,
+      refreshed === null ? `「${p.name}」的请求已完成，暂时无法刷新上游状态。`
+        : retained ? `「${p.name}」已停用，保留历史评价关联。`
+          : `「${p.name}」已删除。`,
     )
   } catch (e) {
     failToast(e)
@@ -733,7 +740,7 @@ onBeforeUnmount(() => {
           <dl v-else-if="status" class="mt-4 grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <dt class="text-2xs text-ink-faint">默认模型</dt>
-              <dd class="mt-0.5 truncate font-mono text-sm text-ink">{{ status.defaultModel }}</dd>
+              <dd class="mt-0.5 truncate font-mono text-sm text-ink">{{ status.defaultModel ?? '暂无可用模型' }}</dd>
             </div>
             <div>
               <dt class="text-2xs text-ink-faint">启用上游</dt>
@@ -762,6 +769,18 @@ onBeforeUnmount(() => {
                   <div class="h-full rounded-full bg-brand" :style="{ width: `${slotsPct}%` }" />
                 </div>
               </dd>
+            </div>
+            <div v-if="status.pendingSettlements != null">
+              <dt class="text-2xs text-ink-faint">待结算请求</dt>
+              <dd class="mt-0.5 tabular-nums text-sm text-ink">{{ status.pendingSettlements }}</dd>
+            </div>
+            <div v-if="status.settlementFailures != null">
+              <dt class="text-2xs text-ink-faint">结算失败次数</dt>
+              <dd class="mt-0.5 tabular-nums text-sm" :class="status.settlementFailures > 0 ? 'text-warn' : 'text-ink'">{{ status.settlementFailures }}</dd>
+            </div>
+            <div v-if="status.activeReservations != null">
+              <dt class="text-2xs text-ink-faint">活动额度预留</dt>
+              <dd class="mt-0.5 tabular-nums text-sm text-ink">{{ status.activeReservations }}</dd>
             </div>
           </dl>
           <p v-if="status && !status.upstreamConfigured" class="mt-3 text-2xs text-warn">
@@ -972,7 +991,7 @@ onBeforeUnmount(() => {
       <div class="card min-w-0 p-4 md:p-5">
         <div class="flex items-baseline justify-between gap-3">
           <h2 class="font-display text-lg font-medium text-ink">上游列表</h2>
-          <p class="text-2xs text-ink-faint">删除后，关联模型需在模型库存中重新绑定</p>
+          <p class="text-2xs text-ink-faint">有历史评价关联的上游会保留并停用。删除后，关联模型需在模型库存中重新绑定。</p>
         </div>
         <div class="mt-4">
           <Skeleton v-if="provLoading" :lines="3" />

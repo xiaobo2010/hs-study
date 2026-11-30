@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Brain, ChevronDown, Globe, Sparkles } from '@lucide/vue'
 import ModelLogo from '@/components/ModelLogo.vue'
+import { useAuthStore } from '@/stores/auth'
+import CoachModelRating from './CoachModelRating.vue'
 import {
   coachControls,
   currentModel,
@@ -14,6 +16,9 @@ import {
   modelSelectionMessage,
   modelSelectionState,
   planGateLabel,
+  rateCoachModelOption,
+  ratingErrorFor,
+  ratingPendingFor,
   reasoningAvailable,
   reasoningEfforts,
   reasoningEnabled,
@@ -25,9 +30,11 @@ import {
   setUseSearch,
   thinkingToggleAvailable,
   useSearchEnabled,
+  withdrawCoachModelOptionRating,
   type CoachModelOption,
 } from './coachControls'
 
+const auth = useAuthStore()
 const rootRef = ref<HTMLElement | null>(null)
 const listOpen = ref(false)
 
@@ -52,7 +59,7 @@ function contextLabel(model: CoachModelOption): string {
 
 function toggleList() {
   listOpen.value = !listOpen.value
-  if (listOpen.value) void loadCoachModels()
+  if (listOpen.value) void loadCoachModels({ refresh: true })
 }
 
 function choose(model: CoachModelOption) {
@@ -70,6 +77,11 @@ function onDocumentPointer(e: PointerEvent) {
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') listOpen.value = false
 }
+
+watch(() => auth.user?.id ?? null, () => {
+  listOpen.value = false
+  void loadCoachModels()
+})
 
 onMounted(() => {
   document.addEventListener('pointerdown', onDocumentPointer)
@@ -89,7 +101,6 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="btn-ghost h-10 max-w-[15rem] min-w-0 gap-2 px-3"
-        aria-haspopup="listbox"
         :aria-expanded="listOpen"
         @click="toggleList"
       >
@@ -104,7 +115,7 @@ onBeforeUnmount(() => {
       <div
         v-if="listOpen"
         class="absolute bottom-full left-0 z-20 mb-2 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-line bg-surface shadow-pop"
-        role="listbox"
+        role="group"
         aria-label="选择模型"
       >
         <div class="border-b border-line px-4 py-3">
@@ -125,16 +136,15 @@ onBeforeUnmount(() => {
           暂无可用模型，请等管理员配置
         </p>
         <ul v-else class="max-h-[50vh] overflow-y-auto p-1.5">
-          <li v-for="model in coachControls.models" :key="model.name">
+          <li v-for="model in coachControls.models" :key="model.name" class="rounded-lg px-1 pb-1">
             <button
               type="button"
-              role="option"
               class="flex w-full min-w-0 items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors"
               :class="[
                 currentModelName === model.name ? 'bg-brand/[0.07]' : 'hover:bg-ink/[0.03]',
                 modelBlocked(model) ? 'cursor-not-allowed opacity-60' : '',
               ]"
-              :aria-selected="currentModelName === model.name"
+              :aria-pressed="currentModelName === model.name"
               :disabled="modelBlocked(model)"
               @click="choose(model)"
             >
@@ -151,7 +161,8 @@ onBeforeUnmount(() => {
                 <span class="mt-0.5 block break-all font-mono text-2xs text-ink-faint">{{ model.name }}</span>
                 <span class="mt-0.5 block text-2xs text-ink-faint">
                   {{ contextLabel(model) }}
-                  <span v-if="modelBlocked(model)" class="text-warn">需{{ planGateLabel(model.minPlan) }}</span>
+                  <span v-if="model.available === false" class="text-warn">渠道暂不可用</span>
+                  <span v-else-if="modelBlocked(model)" class="text-warn">需{{ planGateLabel(model.minPlan) }}</span>
                 </span>
               </span>
               <span
@@ -160,6 +171,14 @@ onBeforeUnmount(() => {
                 aria-hidden="true"
               />
             </button>
+            <CoachModelRating
+              v-if="model.rating"
+              :model="model"
+              :busy="ratingPendingFor(model)"
+              :error="ratingErrorFor(model)"
+              @rate="rateCoachModelOption(model, $event)"
+              @withdraw="withdrawCoachModelOptionRating(model)"
+            />
           </li>
         </ul>
       </div>

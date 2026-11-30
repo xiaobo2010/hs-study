@@ -393,6 +393,9 @@ export async function fetchMockAdminAiStatus(): Promise<AdminAiStatus> {
     providersEnabled: providers.filter((p) => p.enabled).length,
     modelCount: models.length,
     rateLimitStore: 'redis',
+    pendingSettlements: 0,
+    settlementFailures: 0,
+    activeReservations: 3,
     slots: { limit: 8, inUse: 3, waiting: 0 },
   }
 }

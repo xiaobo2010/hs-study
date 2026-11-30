@@ -112,7 +112,9 @@ function newIdempotencyKey(): string {
 
 function errorText(error: unknown, uploaded: boolean): string {
   if (error instanceof ApiError) {
-    if (error.code === 'AI_QUOTA_EXCEEDED') return 'AF 余额不足，补充后可重试。'
+    if (error.code === 'idempotency_in_progress' || error.code === 'idempotency_store_unavailable') return error.message
+    if (error.code === 'AI_QUOTA_EXCEEDED') return '当前 AI 额度不足，请查看账户用量后再试。'
+    if (error.code === 'AI_QUOTA_UNAVAILABLE') return error.message
     if (error.status === 429) return '请求过于频繁，请稍后重试。'
     if (error.code === 'storage_quota_exceeded') return '图片存储空间不足，释放空间后可重试。'
     if (error.code === 'AI_NO_PROVIDER') return '图片识别服务暂不可用，请稍后重试。'
@@ -162,7 +164,7 @@ async function recognize() {
         item.text = text
       } catch (error) {
         if (activeRun !== run) return
-        if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+        if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.code !== 'idempotency_in_progress') {
           item.idempotencyKey = undefined
           if (error.status === 404) {
             item.asset = undefined

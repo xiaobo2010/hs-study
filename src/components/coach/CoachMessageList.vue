@@ -44,6 +44,11 @@ const TOOL_LABELS: Record<string, string> = {
   propose_math_questions: '整理题目候选', search_memories: '检索个人记忆',
   read_memory: '读取个人记忆', save_memory: '保存个人记忆',
   plot_function: '绘制函数图像', render_mermaid: '绘制结构图',
+  get_learning_profile: '查看学习档案', list_mistakes: '查看错题记录',
+  read_mistake: '读取错题详情', calculate_math: '数学计算',
+  ocr_attached_asset: '识别附加图片', search_math_bank: '检索数学题库',
+  read_math_bank_question: '读取数学题', search_my_library: '检索资料库',
+  read_reference_context: '读取资料上下文',
 }
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
