@@ -113,14 +113,6 @@ class CoachSessionDetailOut(APIModel):
     updated_at: datetime
 
 
-class CoachChatMetaOut(APIModel):
-    prompt_version: str
-    request_id: str
-    session_id: int
-    user_message_id: int | None
-    assistant_message_id: int
-
-
 def to_coach_message_out(message) -> CoachMessageOut:
     return CoachMessageOut(
         id=message.id,

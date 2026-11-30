@@ -111,17 +111,9 @@ def test_monthly_limit_zero_returns_429(client):
     client.get("/api/v1/ai/quota", headers=FREE)
     target = user_id_of("uid-student")
     updated = client.put(
-        f"/api/v1/ai/quota/{target}/limit", headers=OWNER, json={"limit_count": 0}
+        f"/api/v1/admin/users/{target}/quota/limit", headers=OWNER, json={"limit": 0}
     )
     assert updated.status_code == 200
     denied = client.post("/api/v1/ai/chat/completions", headers=FREE, json=_chat_body())
     assert denied.status_code == 429
     assert denied.json()["error"]["code"] == "AI_QUOTA_EXCEEDED"
-
-
-def test_quota_admin_view_uses_target_plan(client):
-    client.get("/api/v1/ai/quota", headers=PREMIUM)
-    target = user_id_of("uid-premium")
-    body = client.get(f"/api/v1/ai/quota/{target}", headers=OWNER).json()
-    assert body["fuel"]["plan"] == "premium"
-    assert body["fuel"]["limit"] == ai_settings().monthly_af_premium

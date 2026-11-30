@@ -35,11 +35,6 @@ export interface WebExtractResult {
   requestId?: string
 }
 
-export interface WebSearchStatus {
-  available: boolean
-  provider: string
-}
-
 const BLOCKED_HOST = /^(?:localhost|(?:.*\.)?(?:localhost|local|internal|lan|home|corp|intranet))$/i
 const PUBLIC_HOST = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/
@@ -126,10 +121,6 @@ export function parseWebExtractResult(value: unknown): WebExtractResult {
     truncated: cut || value.truncated === true,
     ...(typeof value.requestId === 'string' && value.requestId ? { requestId: value.requestId.slice(0, 80) } : {}),
   }
-}
-
-export function fetchWebSearchStatus(): Promise<WebSearchStatus> {
-  return requestJson<WebSearchStatus>(`${WEB_SEARCH_PATH}/status`)
 }
 
 export function describeWebSearchError(error: unknown): string {

@@ -38,7 +38,7 @@ export default {
 组件与映射从包入口导入：
 
 ```ts
-import { AppSidebar, MobileNav, PageHeader, ProgressRing, subjectText } from 'xiaobo-ui'
+import { AppSidebar, MobileNav, PageHeader, subjectText } from 'xiaobo-ui'
 import type { NavGroup } from 'xiaobo-ui'
 ```
 
@@ -61,14 +61,12 @@ import type { NavGroup } from 'xiaobo-ui'
 |---|---|
 | `AppSidebar` / `MobileNav` | 桌面侧栏 / 移动底 tab，同一份 NavGroup 数据驱动 |
 | `PageHeader` | 页头（eyebrow / 标题 / 描述 / accent 身份色） |
-| `ProgressRing` | 环形进度，吃 `currentColor` |
 
 ### 通用状态与语义
 
 | 组件 | 用法 |
 |---|---|
 | `SegmentedTabs` | `<SegmentedTabs v-model="tab" :tabs="tabs" accent="chinese" />`，chip 风格页内 tab，自带 `role=tablist`、方向键漫游 |
-| `FeedbackNote` | `<FeedbackNote kind="issue" anchor="原句" note="批注" />`，三色批注语义（issue / highlight / suggestion）全局唯一 |
 | `StatusChip` | `<StatusChip tone="success" label="已掌握" dot />`，语义徽章（neutral / brand / success / warn / danger） |
 | `Skeleton` | `<Skeleton variant="text" :lines="3" />` 或 `block` / `circle`，加载占位 |
 | `EmptyState` | `title` / `desc` / `icon` prop + `icon`、`action` 插槽 |

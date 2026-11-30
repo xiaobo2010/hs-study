@@ -43,13 +43,6 @@ _KINDS = set(MEMORY_KINDS)
 _STATUSES = set(MEMORY_STATUSES)
 
 
-class MemoryLimitError(Exception):
-    def __init__(self, used: int, limit: int, plan: str):
-        self.used = used
-        self.limit = limit
-        self.plan = plan
-
-
 def _memory_response(item: MemoryItem, chunk_count: int | None = None) -> MemoryOut:
     return to_memory_out(item, chunk_count)
 

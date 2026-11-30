@@ -165,16 +165,6 @@ const SELECTION_MESSAGE: Record<CoachModelSelectionState, string> = {
   'need-choice': '默认模型对你的档位不可用，请手动选择一个模型。',
 }
 
-const SELECTION_LABEL: Record<CoachModelSelectionState, string> = {
-  ready: '',
-  loading: '读取模型中…',
-  error: '模型列表读取失败',
-  empty: '暂无可用模型',
-  'invalid-selection': '模型已失效 · 请重选',
-  'config-error': '模型配置错误 · 请选择',
-  'need-choice': '请选择模型',
-}
-
 export const effectiveModelName = computed<string | null>(() => {
   const explicit = coachStore().model
   if (explicit) return explicit
@@ -199,8 +189,6 @@ export const modelSelectionState = computed<CoachModelSelectionState>(() => {
 })
 
 export const modelSelectionMessage = computed(() => SELECTION_MESSAGE[modelSelectionState.value])
-
-export const modelSelectionLabel = computed(() => SELECTION_LABEL[modelSelectionState.value])
 
 export const currentModel = computed(() => ui.models.find((item) => item.name === effectiveModelName.value) ?? null)
 
@@ -444,8 +432,4 @@ export function toggleRef(ref: CoachSourceRef): void {
 export function removeRef(id: string): void {
   const state = coachStore()
   state.setLibraryItemIds(state.libraryItemIds.filter((item) => item !== id))
-}
-
-export function clearSources(): void {
-  coachStore().setLibraryItemIds([])
 }

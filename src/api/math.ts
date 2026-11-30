@@ -105,15 +105,6 @@ export async function recognizeProblem(): Promise<MathProblem> {
   throw notWiredError('拍题诊断')
 }
 
-export async function fetchSocraticProblem(): Promise<MathProblem> {
-  if (useMock) {
-    await delay()
-    return mathProblem
-  }
-  // 分层讲解产物由 diagnose job 生成并随 result 返回，无独立同步读取端点
-  throw notWiredError('分层讲解题目')
-}
-
 export async function fetchVariants(): Promise<VariantItem[]> {
   if (useMock) {
     await delay()

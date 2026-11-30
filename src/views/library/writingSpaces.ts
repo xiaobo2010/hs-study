@@ -110,8 +110,6 @@ export const spaceViews: SpaceView[] = [
   },
 ]
 
-export const spaceViewKeys = spaceViews.map((view) => view.key)
-
 export function spaceViewOf(key: string): SpaceView {
   return spaceViews.find((view) => view.key === key) ?? spaceViews[0]!
 }

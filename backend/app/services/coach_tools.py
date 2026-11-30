@@ -837,8 +837,6 @@ async def execute_tool(db, user, name: str, arguments: str, *, use_memory: bool,
 
 
 async def select_tool_stream(response: StreamingResponse):
-    from app.ai.gateway import sse_data_frame
-
     iterator = response.body_iterator
     buffered = bytearray()
     prefix = bytearray()

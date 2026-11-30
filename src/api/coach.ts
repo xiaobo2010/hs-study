@@ -160,24 +160,12 @@ export function fetchCoachSession(id: string): Promise<CoachSessionDetail> {
   return requestJson<CoachSessionDetail>(`${COACH_PATH}/sessions/${id}`)
 }
 
-export function patchCoachSession(id: string, input: { title: string }): Promise<CoachSessionSummary> {
-  return requestJson<CoachSessionSummary>(`${COACH_PATH}/sessions/${id}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(input),
-  })
-}
-
 export function deleteCoachSession(id: string): Promise<void> {
   return requestJson<void>(`${COACH_PATH}/sessions/${id}`, { method: 'DELETE' })
 }
 
 export function clearCoachSessionMessages(id: string): Promise<void> {
   return requestJson<void>(`${COACH_PATH}/sessions/${id}/messages`, { method: 'DELETE' })
-}
-
-export function deleteCoachMessage(messageId: number): Promise<void> {
-  return requestJson<void>(`${COACH_PATH}/messages/${messageId}`, { method: 'DELETE' })
 }
 
 interface StreamChoice {

@@ -41,16 +41,8 @@ export function complexNeg(value: Complex): Complex {
   return { re: -value.re, im: -value.im }
 }
 
-export function complexConj(value: Complex): Complex {
-  return { re: value.re, im: -value.im }
-}
-
 export function complexAbs(value: Complex): number {
   return Math.hypot(value.re, value.im)
-}
-
-export function complexArg(value: Complex): number {
-  return Math.atan2(value.im, value.re)
 }
 
 export function complexDiv(dividend: Complex, divisor: Complex): Complex {

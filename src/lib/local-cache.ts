@@ -130,13 +130,6 @@ export async function readLocalCacheAt<T>(
   return entry
 }
 
-export async function readLocalCache<T>(
-  path: string,
-  options?: LocalCacheReadOptions,
-): Promise<LocalCacheEntry<T> | undefined> {
-  return readLocalCacheAt<T>(localCacheKey(path), options)
-}
-
 function scopeOfKey(key: string): string {
   const index = key.indexOf('::')
   return index === -1 ? '' : key.slice(0, index)
@@ -166,10 +159,6 @@ export async function writeLocalCacheAt<T>(
     pendingWrites.delete(write)
   })
   await write.promise
-}
-
-export async function writeLocalCache<T>(path: string, value: T): Promise<void> {
-  await writeLocalCacheAt(localCacheKey(path), value)
 }
 
 export async function dropLocalCacheKey(key: string): Promise<void> {

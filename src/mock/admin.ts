@@ -1,8 +1,5 @@
 import { ApiError, delay } from '@/api/client'
 import type {
-  AdminContentItem,
-  AdminContentItemType,
-  AdminMaterialItem,
   AdminRedeemCode,
   AdminRedemption,
   AdminUsageEndpointRow,
@@ -20,7 +17,6 @@ import type {
 import type {
   AdminUsersQuery,
   CreateRedeemCodeInput,
-  PendingContentQuery,
   RedeemCodesQuery,
   UpdateRedeemCodeInput,
 } from '@/api/admin'
@@ -354,90 +350,6 @@ const codes: AdminRedeemCode[] = [
   },
 ]
 
-const variantItems: AdminContentItem[] = [
-  {
-    id: 2041,
-    itemType: 'variant',
-    subject: 'math',
-    kind: 'exercise',
-    sourceType: 'ai_generated',
-    difficulty: 3,
-    stem: { text: '已知等比数列 {a_n} 的前 n 项和为 S_n，且 S_3=7，S_6=63，求该数列的公比与通项公式…' },
-    answer: { text: '公比 q=2，a_n = 1·2^(n-1)' },
-    explanation: { text: '由 S_6-S_3=56=7q^3 得 q=2，再由 S_3=7 解出首项。' },
-    knowledgePointIds: [1, 2],
-    createdBy: null,
-  },
-  {
-    id: 2042,
-    itemType: 'variant',
-    subject: 'math',
-    kind: 'exercise',
-    sourceType: 'ai_generated',
-    difficulty: 3,
-    stem: { text: '在 △ABC 中，角 A、B、C 的对边分别为 a、b、c，且满足 b²+c²-a²=√3·bc，求面积最大值…' },
-    answer: { text: 'S_max = (√3/4)·b·c，当 b=c 时取得' },
-    explanation: { text: '先由条件得 cos A = √3/2，即 A=30°，再用面积公式与基本不等式。' },
-    knowledgePointIds: [3],
-    createdBy: null,
-  },
-  {
-    id: 2043,
-    itemType: 'variant',
-    subject: 'math',
-    kind: 'exercise',
-    sourceType: 'ai_generated',
-    difficulty: 4,
-    stem: { text: '已知椭圆 x²/4 + y²/3 = 1，过点 P(1,1) 的直线交椭圆于 A、B 两点，证明直线过定点…' },
-    answer: null,
-    explanation: { text: '设直线方程联立椭圆，利用韦达定理整理出定点坐标。' },
-    knowledgePointIds: [4, 5],
-    createdBy: null,
-  },
-]
-
-const materialItems: AdminMaterialItem[] = [
-  {
-    id: 881,
-    itemType: 'material',
-    userId: 2,
-    kind: 'essay',
-    title: '屠呦呦与青蒿素（人物事例）',
-    content: '素材正文涉及诺贝尔奖获奖细节与提取工艺时间线，出处校验待人工核验…',
-    themes: ['坚持', '科学精神'],
-    angles: ['人物事例'],
-    source: 'model',
-    note: null,
-    createdAt: daysAgo(1),
-  },
-  {
-    id: 882,
-    itemType: 'material',
-    userId: 3,
-    kind: 'essay',
-    title: '「为者常成，行者常至」出处核验',
-    content: '名言标注出自《晏子春秋》，需核对内篇原文与字句差异…',
-    themes: ['行动'],
-    angles: ['名言'],
-    source: 'model',
-    note: null,
-    createdAt: daysAgo(3),
-  },
-  {
-    id: 883,
-    itemType: 'material',
-    userId: 5,
-    kind: 'essay',
-    title: '北斗三号组网数据（数据事实）',
-    content: '素材含全球组网卫星数量与关键时间线，需核对官方发布口径…',
-    themes: ['科技', '数据事实'],
-    angles: ['数据事实'],
-    source: 'model',
-    note: null,
-    createdAt: daysAgo(2),
-  },
-]
-
 function normalizeLimit(limit?: number): number {
   if (limit === undefined) return DEFAULT_LIMIT
   return Math.min(Math.max(Math.trunc(limit), 1), MAX_LIMIT)
@@ -673,39 +585,4 @@ export async function fetchMockAdminUsage(period: string): Promise<AdminUsageSum
     byEndpoint: [...byEndpointMap.values()].sort((a, b) => b.units - a.units),
     topUsers: [...byUserMap.values()].sort((a, b) => b.units - a.units).slice(0, 5),
   }
-}
-
-export async function fetchMockPendingContent(query: PendingContentQuery = {}): Promise<CursorPage<AdminContentItem>> {
-  await delay()
-  const itemType: AdminContentItemType = query.itemType ?? 'variant'
-  const source = itemType === 'material' ? materialItems : variantItems
-  const filtered = source.filter((item) => {
-    if (query.subject !== undefined && item.itemType === 'variant' && item.subject !== query.subject) return false
-    if (query.kind !== undefined && item.kind !== query.kind) return false
-    return true
-  })
-  return paginate(filtered.map((item) => ({ ...item })), query.cursor, DEFAULT_LIMIT)
-}
-
-export async function verifyMockAdminContent(
-  itemType: AdminContentItemType,
-  itemId: number,
-  status: 'verified' | 'failed',
-  note?: string,
-): Promise<void> {
-  await delay()
-  if (status !== 'verified' && status !== 'failed') {
-    throw new ApiError('invalid_status', 'status 只能是 verified 或 failed', 422)
-  }
-  if (itemType === 'material') {
-    const index = materialItems.findIndex((it) => it.id === itemId)
-    if (index === -1) throw new ApiError('not_found', '内容项不存在', 404)
-    const item = materialItems[index]
-    materialItems.splice(index, 1)
-    if (note !== undefined) item.note = note
-    return
-  }
-  const index = variantItems.findIndex((it) => it.id === itemId)
-  if (index === -1) throw new ApiError('not_found', '内容项不存在', 404)
-  variantItems.splice(index, 1)
 }

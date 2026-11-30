@@ -14,7 +14,6 @@ export const FLOW_PARA_TEXT_MAX = 8000
 export const FLOW_SLOT_TEXT_MAX = 3000
 export const TRANSITION_SLOTS = ['上文论点', '下文论点', '过渡句'] as const
 export const TRANSITION_BODY_SLOT = '过渡句'
-export const TRANSITION_META_SLOTS = ['上文论点', '下文论点'] as const
 export const FLOW_TITLE_MAX = 120
 export const FLOW_CLAIM_MAX = 600
 export const FLOW_TOPIC_MAX = 20000

@@ -307,18 +307,6 @@ export function getMathFunctionSpec(name: string): MathFunctionSpec | undefined 
   return MATH_FUNCTION_SPECS.find((spec) => spec.name === name)
 }
 
-export interface MathConstantSpec {
-  name: string
-  complex: boolean
-  note: string
-}
-
-export const MATH_CONSTANT_SPECS: readonly MathConstantSpec[] = [
-  { name: 'pi', complex: true, note: '圆周率 π' },
-  { name: 'e', complex: true, note: '自然常数 e' },
-  { name: 'i', complex: true, note: '虚数单位，仅复数模式可用；pi、e 在两种模式均可用' },
-]
-
 export const MATH_ANGLE_MODE_NOTE =
   '三角/反三角函数按 angleMode 解释：rad 为弧度，deg 为角度；反三角与 atan2 的结果也按当前角度单位输出；双曲函数不受角度模式影响。'
 
@@ -599,11 +587,4 @@ export function compileComplexMathExpressionWithOptions(
     const result = evaluateComplex(root, toComplex(x), angleMode)
     return isComplexFinite(result) ? result : NAN_COMPLEX
   }
-}
-
-export function compileComplexMathExpression(expression: string): (x?: Complex | number) => Complex {
-  return compileComplexMathExpressionWithOptions(expression, {
-    angleMode: 'rad',
-    allowVariable: true,
-  })
 }

@@ -187,10 +187,6 @@ async def get_current_user(request: Request, db: AsyncSession = Depends(get_db))
     )
 
 
-async def get_current_user_id(user: CurrentUser = Depends(get_current_user)) -> int:
-    return user.id
-
-
 async def require_owner(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
     if not user.is_owner:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="owner_required")

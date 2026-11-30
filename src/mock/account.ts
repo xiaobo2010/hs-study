@@ -1,6 +1,6 @@
 import { delay } from '@/api/client'
 import type { PlanKey } from '@/types/admin'
-import type { FuelSnapshot, PlanView, StorageUsage } from '@/api/account'
+import type { PlanView, StorageUsage } from '@/api/account'
 import { mockSponsorStatus } from './sponsor'
 
 // 数值对齐 backend/app/ai/config.py 与 backend/app/core/config.py 的默认值
@@ -57,9 +57,4 @@ export async function mockStorage(): Promise<StorageUsage> {
     assets: { count: 23, bytes: assetsBytes },
     texts: { bytes: textsBytes },
   }
-}
-
-export async function mockFuel(): Promise<{ fuel: FuelSnapshot }> {
-  const status = await mockSponsorStatus()
-  return { fuel: status.fuel }
 }

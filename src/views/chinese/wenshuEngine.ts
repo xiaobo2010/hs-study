@@ -8,7 +8,6 @@ import type {
   WenshuMother,
   WenshuParseResult,
   WenshuQuestion,
-  WenshuSkeletonResult,
   WenshuThemeHit,
 } from './wenshuTypes'
 
@@ -534,15 +533,6 @@ export function sentRole(s: string): string {
   return '阐释'
 }
 
-const ROLE_TO_SLOT: Record<string, string> = {
-  '观点': '观点句',
-  '阐释': '阐释句',
-  '事例': '事例句',
-  '分析': '分析句',
-  '辩证': '辩证句',
-  '总结': '总结句',
-}
-
 export function rewriteLite(raw: string): WenshuLiteResult | null {
   const text = String(raw || '').replace(/\r/g, '')
   if (!text.trim()) return null
@@ -588,24 +578,6 @@ export function rewriteLite(raw: string): WenshuLiteResult | null {
   }
 }
 
-export function buildSkeleton(raw: string): WenshuSkeletonResult | null {
-  const lite = rewriteLite(raw)
-  if (!lite) return null
-  const bucket: Record<string, string[]> = {}
-  lite.rows.forEach((r) => {
-    const slot = ROLE_TO_SLOT[r.role]
-    if (!slot) return
-    ;(bucket[slot] || (bucket[slot] = [])).push(r.t)
-  })
-  const rest = lite.rows.filter((r) => !ROLE_TO_SLOT[r.role]).map((r) => r.t)
-  const rows = SLOTS.map((slot) => ({
-    slot,
-    t: (bucket[slot] || []).join(''),
-    filled: !!(bucket[slot] && bucket[slot]!.length),
-  }))
-  return { rows, rest, gaps: rows.filter((r) => !r.filled).map((r) => r.slot) }
-}
-
 export function cleanPhrase(x: string): string {
   return String(x || '')
     .replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '')
@@ -621,36 +593,6 @@ export function coreOf(claim: string): { core: string; A: string; B: string } {
   if (m) return { core: cleanPhrase(m[2]!), A: cleanPhrase(m[1]!), B: cleanPhrase(m[2]!) }
   const first = (t.split(/[，,；：]/)[0] || t).replace(/^(真正的|所谓|诚然|然而|因此|所以|我们|我认为)/, '')
   return { core: cleanPhrase(first), A: '', B: '' }
-}
-
-export function matchMaterials(
-  claim: string,
-  cards: WenshuMaterial[],
-  limit?: number,
-): { m: WenshuMaterial; s: number }[] {
-  const t = String(claim || '')
-  const th = classifyTheme(t).map((x) => x.key)
-  const set: Record<string, number> = {}
-  th.forEach((k) => { set[k] = 1 })
-  const out = (cards || []).map((m) => {
-    let rel = 0
-    ;(m.themes || []).forEach((x) => {
-      if (set[x]) rel += 3.2
-      if (x.length >= 2 && t.indexOf(x) >= 0) rel += 2.4
-      if (x.length >= 2 && m.title && t.indexOf(m.title) >= 0) rel += 3
-    })
-    if (rel <= 0) return { m, s: 0 }
-    let s = rel
-    if (m.explain) s += 1.1
-    if (m.turn) s += 0.9
-    if (m.case) s += 0.7
-    if (m.type === 'person') s += 1.0
-    else if (m.type === 'poem') s += 0.8
-    else if (m.type === 'theory') s += 0.5
-    if (count(m.text) > 210) s -= 0.8
-    return { m, s: Math.round(s * 10) / 10 }
-  }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)
-  return out.slice(0, limit || 6)
 }
 
 export function composeFrame(claim: string, mat: WenshuMaterial): WenshuComposeResult {

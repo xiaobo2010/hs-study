@@ -201,12 +201,3 @@ export async function reviewAdminContent(
     method: 'PATCH', headers: JSON_HEADERS, body: JSON.stringify(input),
   })
 }
-
-export async function verifyAdminContent(
-  itemType: AdminContentItemType,
-  itemId: number,
-  status: 'verified' | 'failed',
-  note?: string,
-): Promise<void> {
-  return reviewAdminContent(itemType, itemId, { decision: status === 'verified' ? 'retain' : 'remove', note })
-}

@@ -17,7 +17,7 @@ from app.ai.providers import UpstreamError
 from app.core import storage
 from app.core.grants import effective_plan
 from app.core.storage import StorageError
-from app.models import ContentItem, Job, KnowledgePoint, Mastery, Misconception, ReviewTask, User
+from app.models import ContentItem, Job, KnowledgePoint, User
 from app.models.asset import Asset
 from app.workers import WorkerError, register
 from app.workers.exam_refs import MATH_VARIANT_BRIEF

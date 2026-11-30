@@ -20,13 +20,10 @@ from app.ai.gateway import Principal, handle_chat
 from app.ai.keys import ApiKeyError
 from app.ai.quota import PLAN_RANK, QuotaError
 from app.core import idempotency
-from app.core.admin_audit import quota_audit
-from app.core.deps import get_current_user, require_owner
-from app.core.grants import effective_plan
+from app.core.deps import get_current_user
 from app.core.idempotency import IdempotencyConflict
 from app.db.engine import get_db
 from app.models.ai import AiUsageLog
-from app.models.user import User
 
 router = APIRouter(prefix="/ai", tags=["ai"])
 
@@ -43,10 +40,6 @@ class KeyUpdate(BaseModel):
 
     def fields(self) -> dict:
         return self.model_dump(exclude_unset=True)
-
-
-class LimitUpdate(BaseModel):
-    limit_count: int
 
 
 class RatingUpdate(BaseModel):
@@ -264,42 +257,6 @@ async def delete_key(
 @router.get("/quota")
 async def my_quota(principal: Principal = Depends(get_principal), db: AsyncSession = Depends(get_db)):
     return await quota_service.snapshot(db, principal.user_id, principal.plan)
-
-
-@router.get("/quota/{user_id}", deprecated=True)
-async def user_quota(
-    user_id: int, owner=Depends(require_owner), db: AsyncSession = Depends(get_db)
-):
-    target = await db.get(User, user_id)
-    plan = await effective_plan(db, user_id, target.plan if target else "free")
-    return await quota_service.snapshot(db, user_id, plan)
-
-
-@router.put("/quota/{user_id}/limit", deprecated=True)
-async def set_quota_limit(
-    user_id: int,
-    body: LimitUpdate,
-    request: Request,
-    owner=Depends(require_owner),
-    db: AsyncSession = Depends(get_db),
-):
-    target = await db.get(User, user_id)
-    plan = await effective_plan(db, user_id, target.plan if target else "free")
-    try:
-        return await quota_service.set_user_limit(
-            db, user_id, body.limit_count, plan, audit=quota_audit(db, request, owner, "quota.limit", user_id),
-        )
-    except QuotaError as exc:
-        raise _translate(exc) from None
-
-
-@router.post("/quota/{user_id}/reset", deprecated=True)
-async def reset_quota(
-    user_id: int, request: Request, owner=Depends(require_owner), db: AsyncSession = Depends(get_db)
-):
-    target = await db.get(User, user_id)
-    plan = await effective_plan(db, user_id, target.plan if target else "free")
-    return await quota_service.reset_used(db, user_id, plan, audit=quota_audit(db, request, owner, "quota.reset", user_id))
 
 
 @router.get("/usage/summary")

@@ -402,15 +402,6 @@ export function useWenshuLibrary() {
   return { state: libraryState, reload, ensure }
 }
 
-export async function searchWenshuCards(q: string, limit = 8): Promise<WenshuMaterial[]> {
-  try {
-    const page = await fetchWenshuCards({ q, limit })
-    return page.items
-  } catch {
-    return []
-  }
-}
-
 const MATERIAL_MATCHES_PATH = '/api/v1/chinese/wenshu/material-matches'
 
 export const MATERIAL_MATCH_TEXT_LIMIT = 500
