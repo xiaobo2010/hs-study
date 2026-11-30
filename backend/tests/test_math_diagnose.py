@@ -98,7 +98,7 @@ def upload(client, content: bytes = b"img-bytes") -> dict:
 
 
 def test_text_diagnose_end_to_end(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         assert payload["messages"][1]["content"].startswith("已知")
         return good_body()
 
@@ -131,7 +131,7 @@ def test_text_diagnose_end_to_end(client, ai_ready, monkeypatch):
 
 
 def test_fenced_json_still_parsed(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return good_body(fenced=True)
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -153,7 +153,7 @@ def test_image_asset_with_stored_ocr(client, ai_ready, monkeypatch):
     asyncio.run(set_ocr())
     captured = {}
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         captured["text"] = payload["messages"][1]["content"]
         return good_body()
 
@@ -172,7 +172,7 @@ def test_image_asset_runs_ocr_when_missing(client, ai_ready, monkeypatch):
         assert content == b"img-bytes"
         return {"text": "OCR 出的题面", "engine": "vision-x", "units": 2}
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return good_body()
 
     monkeypatch.setattr(math_worker.ocr_service, "recognize", fake_recognize)
@@ -187,7 +187,7 @@ def test_image_asset_runs_ocr_when_missing(client, ai_ready, monkeypatch):
 
 
 def test_knowledge_point_reused_across_diagnoses(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return good_body()
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -202,7 +202,7 @@ def test_knowledge_point_reused_across_diagnoses(client, ai_ready, monkeypatch):
 
 
 def test_bad_json_marks_failed_and_bills_tokens(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return {
             "choices": [{"message": {"content": "抱歉，我无法输出 JSON。"}}],
             "usage": {"prompt_tokens": 800, "completion_tokens": 700, "total_tokens": 1500},
@@ -230,7 +230,7 @@ def fetch_job_attempts() -> int:
 
 
 def test_upstream_error_marks_failed_zero_charge(client, ai_ready, monkeypatch):
-    async def failing(payload):
+    async def failing(payload, invocation=None):
         raise UpstreamError("AI_UPSTREAM_UNAVAILABLE", 502)
 
     monkeypatch.setattr(providers, "chat_completion", failing)

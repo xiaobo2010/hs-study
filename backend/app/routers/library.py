@@ -12,7 +12,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
-from sqlalchemy import LargeBinary, delete, func, select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import idempotency, storage, storage_quota
@@ -38,6 +38,7 @@ from app.schemas.library import (
 )
 from app.services.courseware_html import SanitizeError, sanitize_svg
 from app.services.library import lock_resource_write
+from app.services.library_query import list_entries
 from app.services.memory_sync import (
     MATERIAL_SOURCE_TYPE,
     delete_source_memory,
@@ -253,241 +254,30 @@ def _decode_cursor(cursor: str) -> tuple[float, str, str]:
         raise HTTPException(status_code=422, detail="invalid_cursor") from exc
 
 
-async def _coach_sizes(db: AsyncSession, user_id: int) -> dict[int, int]:
-    dialect = db.get_bind().dialect.name
-    if dialect == "postgresql":
-        length = func.octet_length(CoachMessage.content)
-    else:
-        length = func.length(func.cast(CoachMessage.content, LargeBinary))
-    rows = (
-        await db.execute(
-            select(
-                CoachMessage.session_id,
-                func.coalesce(func.sum(length), 0),
-            )
-            .where(CoachMessage.user_id == user_id)
-            .group_by(CoachMessage.session_id)
-        )
-    ).all()
-    return {int(row[0]): int(row[1] or 0) for row in rows}
-
-
-async def _work_sizes(db: AsyncSession, user_id: int) -> dict[int, int]:
-    rows = (
-        await db.execute(
-            select(WritingVersion.work_id, WritingVersion.text)
-            .join(WritingWork, WritingWork.id == WritingVersion.work_id)
-            .where(WritingWork.user_id == user_id)
-        )
-    ).all()
-    sizes: dict[int, int] = {}
-    for work_id, text in rows:
-        sizes[int(work_id)] = sizes.get(int(work_id), 0) + _text_bytes(text)
-    return sizes
-
-
 async def _collect_entries(
-    db: AsyncSession, user_id: int, kind: str | None, query: str | None
+    db: AsyncSession,
+    user_id: int,
+    kind: str | None,
+    query: str | None,
+    cursor: tuple[float, str, str] | None,
+    limit: int,
 ) -> list[_Entry]:
-    entries: list[_Entry] = []
-    wanted = kind is not None
     needle = query.casefold() if query else None
-
-    if not wanted or kind in {"courseware", "function_plot", "calculation", "web_capture", "math_bank_draft"}:
-        rows = (
-            await db.execute(
-                select(
-                    LibraryResource.id,
-                    LibraryResource.kind,
-                    LibraryResource.title,
-                    LibraryResource.summary,
-                    LibraryResource.status,
-                    LibraryResource.size_bytes,
-                    LibraryResource.created_at,
-                    LibraryResource.updated_at,
-                ).where(LibraryResource.user_id == user_id)
-            )
-        ).all()
-        for row in rows:
-            if row.kind == "writing_practice":
-                continue
-            if not wanted or row.kind == kind:
-                entries.append(
-                    _entry(
-                        row.kind,
-                        row.id,
-                        row.title,
-                        row.summary,
-                        row.status,
-                        row.size_bytes,
-                        row.created_at,
-                        row.updated_at,
-                    )
-                )
-
-    if not wanted or kind == "writing_practice":
-        practices = (
-            await db.scalars(
-                select(LibraryResource)
-                .where(
-                    LibraryResource.user_id == user_id,
-                    LibraryResource.kind == "writing_practice",
-                )
-                .order_by(LibraryResource.id)
-            )
-        ).all()
-        for row in practices:
-            payload = row.payload if isinstance(row.payload, dict) else {}
-            purpose = payload.get("kind")
-            if not isinstance(purpose, str):
-                purpose = None
-            entries.append(
-                _entry(
-                    "writing_practice",
-                    row.id,
-                    row.title,
-                    row.summary,
-                    row.status,
-                    row.size_bytes,
-                    row.created_at,
-                    row.updated_at,
-                    purpose=purpose,
-                )
-            )
-
-    if not wanted or kind == "asset":
-        assets = (
-            await db.scalars(select(Asset).where(Asset.user_id == user_id).order_by(Asset.id))
-        ).all()
-        for row in assets:
-            entries.append(
-                _entry(
-                    "asset",
-                    row.id,
-                    row.original_name or f"图片 {row.id}",
-                    f"{row.mime} · {row.size_bytes} 字节",
-                    row.ocr_status,
-                    row.size_bytes,
-                    row.created_at,
-                    row.created_at,
-                )
-            )
-
-    if not wanted or kind == "writing_material":
-        materials = (
-            await db.scalars(
-                select(WritingMaterial)
-                .where(WritingMaterial.user_id == user_id)
-                .order_by(WritingMaterial.id)
-            )
-        ).all()
-        for row in materials:
-            entries.append(
-                _entry(
-                    "writing_material",
-                    row.id,
-                    row.title,
-                    row.content,
-                    row.verification,
-                    _text_bytes(row.content),
-                    row.created_at,
-                    row.created_at,
-                )
-            )
-
-    if not wanted or kind == "writing_work":
-        works = (
-            await db.scalars(
-                select(WritingWork).where(WritingWork.user_id == user_id).order_by(WritingWork.id)
-            )
-        ).all()
-        sizes = await _work_sizes(db, user_id)
-        for row in works:
-            entries.append(
-                _entry(
-                    "writing_work",
-                    row.id,
-                    row.title,
-                    f"{row.subject} · {row.work_type}",
-                    "ready",
-                    sizes.get(row.id, 0),
-                    row.created_at,
-                    row.created_at,
-                )
-            )
-
-    if not wanted or kind == "math_note":
-        notes = (
-            await db.scalars(select(MathNote).where(MathNote.user_id == user_id).order_by(MathNote.id))
-        ).all()
-        for row in notes:
-            entries.append(
-                _entry(
-                    "math_note",
-                    row.id,
-                    row.title,
-                    row.content,
-                    "saved",
-                    _text_bytes(row.content),
-                    row.created_at,
-                    row.updated_at,
-                )
-            )
-
-    if not wanted or kind == "memory":
-        memories = (
-            await db.scalars(
-                select(MemoryItem).where(MemoryItem.user_id == user_id).order_by(MemoryItem.id)
-            )
-        ).all()
-        for row in memories:
-            entries.append(
-                _entry(
-                    "memory",
-                    row.id,
-                    row.title,
-                    row.content,
-                    row.status,
-                    _text_bytes(row.content),
-                    row.created_at,
-                    row.updated_at,
-                )
-            )
-
-    if not wanted or kind == "coach_session":
-        sessions = (
-            await db.scalars(
-                select(CoachSession)
-                .where(CoachSession.user_id == user_id)
-                .order_by(CoachSession.id)
-            )
-        ).all()
-        sizes = await _coach_sizes(db, user_id)
-        for row in sessions:
-            entries.append(
-                _entry(
-                    "coach_session",
-                    row.id,
-                    row.title,
-                    None,
-                    "active",
-                    sizes.get(row.id, 0),
-                    row.created_at,
-                    row.updated_at,
-                )
-            )
-
-    if needle:
-        entries = [
-            entry
-            for entry in entries
-            if needle
-            in " ".join(
-                str(entry.view.get(key) or "") for key in ("title", "summary", "kind")
-            ).casefold()
-        ]
-    entries.sort(key=lambda entry: entry.sort_key, reverse=True)
-    return entries
+    rows = await list_entries(db, user_id, kind, needle, cursor, limit)
+    return [
+        _entry(
+            row["kind"],
+            int(row["row_id"]),
+            row["title"],
+            row["summary"],
+            row["status"],
+            int(row["size_bytes"] or 0),
+            row["created_at"],
+            row["updated_at"],
+            purpose=row["purpose"] if isinstance(row["purpose"], str) else None,
+        )
+        for row in rows
+    ]
 
 
 def _storage_view(usage: dict, plan: str) -> dict[str, Any]:
@@ -513,9 +303,7 @@ async def list_library(
     if kind is not None and kind not in LIBRARY_KINDS:
         raise HTTPException(status_code=422, detail="invalid_library_kind")
     cursor_key = _decode_cursor(cursor) if cursor else None
-    entries = await _collect_entries(db, user.id, kind, q)
-    if cursor_key is not None:
-        entries = [entry for entry in entries if entry.sort_key < cursor_key]
+    entries = await _collect_entries(db, user.id, kind, q, cursor_key, limit)
     page = entries[:limit]
     next_cursor = _encode_cursor(page[-1]) if len(entries) > len(page) and page else None
     usage = await storage_quota.storage_usage(db, user.id)

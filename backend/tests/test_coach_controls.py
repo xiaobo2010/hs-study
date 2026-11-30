@@ -68,7 +68,7 @@ def frame(payload):
 
 
 def simple_stream(captured, deltas=("回答",)):
-    def stream(payload, meta):
+    def stream(payload, meta, invocation=None):
         captured.append(payload)
         meta["content_type"] = "text/event-stream"
 
@@ -90,7 +90,7 @@ def simple_stream(captured, deltas=("回答",)):
 def tool_reasoning_stream(captured, reasoning="先判断题目结构"):
     state = {"tools": 0}
 
-    def stream(payload, meta):
+    def stream(payload, meta, invocation=None):
         captured.append(payload)
         meta["content_type"] = "text/event-stream"
 

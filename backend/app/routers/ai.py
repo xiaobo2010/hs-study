@@ -3,17 +3,18 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime
+from typing import Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Path, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import keys as key_service
 from app.ai import quota as quota_service
-from app.ai import registry
+from app.ai import billing, ratings, registry
 from app.ai.config import ai_settings
 from app.ai.gateway import Principal, handle_chat
 from app.ai.keys import ApiKeyError
@@ -46,6 +47,12 @@ class KeyUpdate(BaseModel):
 
 class LimitUpdate(BaseModel):
     limit_count: int
+
+
+class RatingUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    value: Literal["like", "dislike"]
 
 
 async def get_principal(request: Request, db: AsyncSession = Depends(get_db)) -> Principal:
@@ -96,7 +103,8 @@ async def chat_completions(
         except (ValueError, AttributeError):
             body = None
         if isinstance(body, dict):
-            await idempotency.store(scope, idempotency_key, payload, body)
+            if not await idempotency.store(scope, idempotency_key, payload, body):
+                raise idempotency.IdempotencyUnavailable("idempotency_completion_unavailable")
     return response
 
 
@@ -115,10 +123,19 @@ async def _require_plan_for_model(db: AsyncSession, model: object, plan: str) ->
 
 @router.get("/models")
 async def list_models(
+    response: Response,
     principal: Principal = Depends(get_principal), db: AsyncSession = Depends(get_db)
 ):
-    rows = await registry.enabled_models(db)
-    default = await registry.resolve_default_model(db, plan=principal.plan)
+    try:
+        rows = await registry.enabled_models(db)
+        default = await registry.resolve_default_model(db, plan=principal.plan)
+        availability = await registry.model_availability(db, rows)
+        targets = await ratings.model_targets(db, rows)
+        stats = await ratings.summaries(db, principal.user_id, [target.id for target in targets.values()])
+    except Exception:
+        await db.rollback()
+        raise HTTPException(503, "rating_storage_unavailable") from None
+    response.headers["Cache-Control"] = "private, no-store"
     return {
         "models": [row.name for row in rows],
         "default": default,
@@ -133,10 +150,64 @@ async def list_models(
                 "reasoningEfforts": list(getattr(row, "reasoning_efforts", None) or []),
                 "defaultReasoningEffort": getattr(row, "default_reasoning_effort", None),
                 "thinkingToggle": "thinking_toggle" in set(getattr(row, "capabilities", None) or []),
+                "modelId": row.id,
+                "ratingTargetId": targets[row.name].id if row.name in targets else None,
+                "providerName": targets[row.name].provider_name_snapshot if row.name in targets else None,
+                "available": availability[row.name][0],
+                "unavailableReason": availability[row.name][1],
+                "rating": _rating_view(row.name, targets, stats, availability),
             }
             for row in rows
         },
     }
+
+
+def _rating_view(name: str, targets: dict, stats: dict, availability: dict) -> dict:
+    target = targets.get(name)
+    if target is None:
+        return {"likes": 0, "dislikes": 0, "sample": 0, "myRating": None,
+                "canRate": False, "reason": "channel_registration_required"}
+    value = dict(stats[target.id])
+    if not availability[name][0]:
+        value.update(canRate=False, reason="target_unavailable")
+    return value
+
+
+@router.put("/rating-targets/{target_id}/rating")
+async def put_model_rating(
+    body: RatingUpdate,
+    target_id: int = Path(gt=0, le=9223372036854775807),
+    principal: Principal = Depends(get_principal),
+    db: AsyncSession = Depends(get_db),
+):
+    if not await billing.rate_limited(f"model_rating:{principal.user_id}", limit=30):
+        raise HTTPException(429, "rating_rate_limited")
+    try:
+        result = await ratings.put_rating(db, principal.user_id, target_id, body.value)
+    except ratings.RatingError as exc:
+        raise HTTPException(exc.status_code, exc.code) from None
+    except Exception:
+        await db.rollback()
+        raise HTTPException(503, "rating_storage_unavailable") from None
+    return JSONResponse(result, headers={"Cache-Control": "private, no-store"})
+
+
+@router.delete("/rating-targets/{target_id}/rating", status_code=204)
+async def delete_model_rating(
+    target_id: int = Path(gt=0, le=9223372036854775807),
+    principal: Principal = Depends(get_principal),
+    db: AsyncSession = Depends(get_db),
+):
+    if not await billing.rate_limited(f"model_rating:{principal.user_id}", limit=30):
+        raise HTTPException(429, "rating_rate_limited")
+    try:
+        await ratings.delete_rating(db, principal.user_id, target_id)
+    except ratings.RatingError as exc:
+        raise HTTPException(exc.status_code, exc.code) from None
+    except Exception:
+        await db.rollback()
+        raise HTTPException(503, "rating_storage_unavailable") from None
+    return Response(status_code=204, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/pricing")

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.engine import SessionLocal
 from app.models.jobs import Job
+from app.ai import billing
 from app.workers.context import (
     JobContext,
     bind_job_context,
@@ -40,6 +41,20 @@ RETRYABLE_CODES = frozenset(
 )
 
 _handlers: dict[str, object] = {}
+_LEASE_LOST = object()
+_health: dict[str, object] = {
+    "running": False,
+    "last_progress": None,
+    "last_sweep": None,
+}
+
+
+def worker_health() -> dict[str, object]:
+    return {
+        "running": bool(_health["running"]),
+        "last_progress_monotonic": _health["last_progress"],
+        "last_sweep_monotonic": _health["last_sweep"],
+    }
 
 
 class WorkerError(Exception):
@@ -217,6 +232,39 @@ def _context_from_job(job: Job) -> JobContext:
     )
 
 
+async def _run_handler(
+    db: AsyncSession, handler, job: Job, ctx: JobContext, lost: asyncio.Event
+):
+    handler_task = asyncio.create_task(handler(db, job))
+    lost_task = asyncio.create_task(lost.wait())
+    try:
+        await asyncio.wait({handler_task, lost_task}, return_when=asyncio.FIRST_COMPLETED)
+        if handler_task.done():
+            return handler_task.result()
+        handler_task.cancel()
+        with contextlib.suppress(BaseException):
+            await handler_task
+        await db.rollback()
+        _logger.warning("job %s lost its lease; handler cancelled", ctx.job_id)
+        return _LEASE_LOST
+    finally:
+        for task in (handler_task, lost_task):
+            if not task.done():
+                task.cancel()
+        for task in (handler_task, lost_task):
+            with contextlib.suppress(BaseException):
+                await task
+
+
+async def _renew_loop(ctx: JobContext, lost: asyncio.Event) -> None:
+    interval = max(0.05, float(settings.job_lease_seconds) / 3.0)
+    while True:
+        await asyncio.sleep(interval)
+        if not await ctx.renew_lease():
+            lost.set()
+            return
+
+
 async def process_once() -> bool:
     async with SessionLocal() as db:
         job = await claim_next(db)
@@ -224,49 +272,84 @@ async def process_once() -> bool:
             return False
         ctx = _context_from_job(job)
         context_token = bind_job_context(ctx)
+        lost = asyncio.Event()
+        renew_task = asyncio.create_task(_renew_loop(ctx, lost))
+        settle_status = "error"
+        settle_code = "WORKER_PENDING_SETTLEMENT"
         try:
             handler = _handlers.get(job.kind)
             if handler is None:
                 raise WorkerError("unknown_job_kind", f"no handler for {job.kind}")
-            result = await handler(db, job)
+            result = await _run_handler(db, handler, job, ctx, lost)
+        except asyncio.CancelledError:
+            settle_status = "cancelled"
+            settle_code = "JOB_CANCELLED"
+            raise
         except WorkerError as exc:
+            settle_code = exc.code
             await db.rollback()
             await _fail(db, ctx, exc)
         except Exception as exc:
+            settle_code = "WORKER_INTERNAL"
             await db.rollback()
             _logger.warning("job %s crashed: %s", ctx.job_id, type(exc).__name__)
             await _fail(db, ctx, WorkerError("WORKER_INTERNAL", type(exc).__name__))
         else:
+            if result is _LEASE_LOST:
+                settle_status = "cancelled"
+                settle_code = "WORKER_LEASE_LOST"
+                return True
             await _complete(db, ctx, result)
         finally:
+            renew_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await renew_task
+            try:
+                if db.info.get("ai_pending_invocations"):
+                    await db.rollback()
+                    await billing.finish_pending(
+                        db, status=settle_status, error_code=settle_code
+                    )
+            except Exception:
+                _logger.exception("job %s pending settlement cleanup failed", ctx.job_id)
             release_job_context(context_token)
     return True
 
 
-async def worker_loop(interval_s: float = POLL_INTERVAL_S, stop: asyncio.Event | None = None) -> None:
-    stop = stop if stop is not None else asyncio.Event()
-    try:
-        await sweep_expired()
-    except Exception:
-        _logger.exception("startup lease sweep failed")
-    last_sweep = time.monotonic()
+async def _sweep_loop(stop: asyncio.Event) -> None:
     while not stop.is_set():
         try:
-            processed = await process_once()
+            await sweep_expired()
+            _health["last_sweep"] = time.monotonic()
         except Exception:
-            _logger.exception("worker cycle failed")
-            processed = False
-        if not processed:
-            # 空闲时按 SWEEP_INTERVAL_S 节流扫描过期租约；忙时单进程内
-            # running job 必为本循环正在处理的任务，无需扫描。
-            if time.monotonic() - last_sweep >= SWEEP_INTERVAL_S:
-                last_sweep = time.monotonic()
-                try:
-                    await sweep_expired()
-                except Exception:
-                    _logger.exception("lease sweep failed")
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), timeout=interval_s)
+            _logger.exception("lease sweep failed")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), timeout=SWEEP_INTERVAL_S)
+
+
+async def worker_loop(interval_s: float = POLL_INTERVAL_S, stop: asyncio.Event | None = None) -> None:
+    stop = stop if stop is not None else asyncio.Event()
+    sweep_task: asyncio.Task | None = None
+    _health["running"] = True
+    _health["last_progress"] = time.monotonic()
+    try:
+        sweep_task = asyncio.create_task(_sweep_loop(stop))
+        while not stop.is_set():
+            try:
+                processed = await process_once()
+            except Exception:
+                _logger.exception("worker cycle failed")
+                processed = False
+            _health["last_progress"] = time.monotonic()
+            if not processed and not stop.is_set():
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), timeout=interval_s)
+    finally:
+        _health["running"] = False
+        if sweep_task is not None:
+            sweep_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sweep_task
 
 
 from app.workers import math as _math  # noqa: E402,F401

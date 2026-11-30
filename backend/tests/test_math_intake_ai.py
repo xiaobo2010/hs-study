@@ -117,7 +117,7 @@ def _model_body(content: str) -> dict:
 
 
 def _completion(content: str):
-    async def complete(payload):
+    async def complete(payload, invocation=None):
         return _model_body(content)
 
     return complete
@@ -409,7 +409,7 @@ def test_extract_draft_validates_metadata_before_gateway():
             user = await add_user(db)
             called = {"provider": False}
 
-            async def fake_completion(payload):
+            async def fake_completion(payload, invocation=None):
                 called["provider"] = True
                 return _model_body("{}")
 
@@ -444,7 +444,7 @@ def test_extract_draft_uses_gateway_billing_and_owned_capture():
             capture_id = await _insert_capture(db, user.id, _capture("已知集合 A={1,2}，则子集个数为（ ）"))
             captured: dict = {}
 
-            async def fake_completion(payload):
+            async def fake_completion(payload, invocation=None):
                 captured["payload"] = payload
                 content = json.dumps(
                     {
@@ -511,7 +511,7 @@ def test_extract_draft_bad_json_raises_without_draft():
                 called["draft"] = True
                 return {}
 
-            async def fake_completion(payload):
+            async def fake_completion(payload, invocation=None):
                 return _model_body("这里是解释，不是 JSON。")
 
             monkeypatch.setattr(math_intake, "create_draft", fake_create)
@@ -625,7 +625,7 @@ def test_extract_draft_rejects_unowned_capture():
             capture_id = await _insert_capture(db, other.id, _capture("别人的快照"))
             called = {"provider": False}
 
-            async def fake_completion(payload):
+            async def fake_completion(payload, invocation=None):
                 called["provider"] = True
                 return _model_body("{}")
 
@@ -663,7 +663,7 @@ def test_extract_draft_explicit_ocr_and_input_limits():
             )
             called = {"provider": False}
 
-            async def fake_completion(payload):
+            async def fake_completion(payload, invocation=None):
                 called["provider"] = True
                 return _model_body("{}")
 

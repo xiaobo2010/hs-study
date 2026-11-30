@@ -1,17 +1,19 @@
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.config import ai_settings
-from app.models.ai import AiQuota
+from app.models.ai import AiQuota, AiQuotaReservation
 
 KIND = "af"
 DAILY_KIND = "af_daily"
@@ -21,11 +23,27 @@ BUDGET_OVERRIDE = "override"
 
 
 class QuotaError(Exception):
-    def __init__(self, code: str, message: str, status_code: int = 400):
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        status_code: int = 400,
+        *,
+        used: int | None = None,
+        limit: int | None = None,
+    ):
         super().__init__(message)
         self.code = code
         self.message = message
         self.status_code = status_code
+        self.used = used
+        self.limit = limit
+
+    @property
+    def detail(self) -> dict:
+        if self.used is None or self.limit is None:
+            return {}
+        return {"used": self.used, "limit": self.limit}
 
 
 def _now(now: datetime | None = None) -> datetime:
@@ -112,6 +130,35 @@ async def _ensure_row(
 
 def _default_for(plan: str | None, daily: bool) -> int:
     return daily_limit_for(plan) if daily else default_limit_for(plan)
+
+
+async def _ensure_row_pending(
+    db: AsyncSession,
+    user_id: int,
+    period: str,
+    kind: str,
+    limit_count: int,
+    plan: str | None = None,
+) -> AiQuota:
+    insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
+    await db.execute(
+        insert(AiQuota)
+        .values(
+            user_id=user_id,
+            period=period,
+            kind=kind,
+            used=0,
+            reserved=0,
+            limit_count=limit_count,
+            budget_source=BUDGET_PLAN if plan is not None else None,
+            budget_plan=plan,
+        )
+        .on_conflict_do_nothing(index_elements=["user_id", "period", "kind"])
+    )
+    row = await _get_row(db, user_id, period, kind)
+    if row is None:
+        raise QuotaError("AI_QUOTA_UNAVAILABLE", "quota row unavailable", 503)
+    return row
 
 
 async def _reconcile(
@@ -271,10 +318,13 @@ async def peek(
     used, limit, _ = _state(row, plan)
     if plan == "owner":
         return True, used, limit
-    if used + units > limit:
+    if used + (row.reserved if row is not None else 0) + units > limit:
         return False, used, limit
     daily = _daily_values(daily_row, plan)
-    if daily is not None and daily[0] + units > daily[1]:
+    if (
+        daily is not None
+        and daily[0] + (daily_row.reserved if daily_row is not None else 0) + units > daily[1]
+    ):
         return False, used, limit
     return True, used, limit
 
@@ -288,16 +338,13 @@ async def consume(
     cap = daily_limit_for(plan)
     daily_tracked = plan != "owner"
     try:
-        row = await _ensure_row(db, user_id, period, KIND, default_limit_for(plan), plan)
+        row = await _ensure_row_pending(db, user_id, period, KIND, default_limit_for(plan), plan)
         daily_row = None
         if daily_tracked:
-            daily_row = await _ensure_row(db, user_id, day_period, DAILY_KIND, cap, plan)
-        monthly_changed = await _reconcile(db, row, plan)
-        daily_changed = False
+            daily_row = await _ensure_row_pending(db, user_id, day_period, DAILY_KIND, cap, plan)
+        await _reconcile(db, row, plan)
         if daily_tracked:
-            daily_changed = await _reconcile(db, daily_row, plan, daily=True)
-        if monthly_changed or daily_changed:
-            await db.commit()
+            await _reconcile(db, daily_row, plan, daily=True)
         monthly_update = (
             update(AiQuota)
             .where(
@@ -309,10 +356,12 @@ async def consume(
             .returning(AiQuota.used, AiQuota.limit_count)
         )
         if plan != "owner":
-            monthly_update = monthly_update.where(AiQuota.used + units <= AiQuota.limit_count)
+            monthly_update = monthly_update.where(
+                AiQuota.used + AiQuota.reserved + units <= AiQuota.limit_count
+            )
         monthly = await db.execute(monthly_update)
-        row = monthly.first()
-        if row is None:
+        charged = monthly.first()
+        if charged is None:
             await db.rollback()
             return await _denied(db, user_id, period, plan)
         if daily_tracked:
@@ -322,7 +371,7 @@ async def consume(
                     AiQuota.user_id == user_id,
                     AiQuota.period == day_period,
                     AiQuota.kind == DAILY_KIND,
-                    AiQuota.used + units <= AiQuota.limit_count,
+                    AiQuota.used + AiQuota.reserved + units <= AiQuota.limit_count,
                 )
                 .values(used=AiQuota.used + units)
                 .returning(AiQuota.used)
@@ -330,9 +379,12 @@ async def consume(
             if daily.first() is None:
                 await db.rollback()
                 return await _denied(db, user_id, period, plan)
-        used, limit = int(row[0]), int(row[1])
+        used, limit = int(charged[0]), int(charged[1])
         await db.commit()
         return True, used, 0 if plan == "owner" else limit
+    except QuotaError:
+        await db.rollback()
+        raise
     except Exception:
         await db.rollback()
         raise
@@ -344,6 +396,296 @@ async def _denied(
     existing = await _get_row(db, user_id, period)
     used, limit, _ = _state(existing, plan)
     return False, used, limit
+
+
+@dataclass(frozen=True)
+class ReservationOutcome:
+    id: str
+    amount: int
+    billed_units: int
+    charged_units: int
+    overage_units: int
+    already_settled: bool = False
+
+
+async def reserve(
+    db: AsyncSession,
+    user_id: int,
+    plan: str | None,
+    amount: int,
+    *,
+    request_id: str,
+    endpoint: str,
+    rate: float,
+    model: str,
+    model_id: int | None = None,
+    provider_id: int | None = None,
+    provider_name_snapshot: str | None = None,
+    upstream_name_snapshot: str | None = None,
+    rating_target_id: int | None = None,
+    now: datetime | None = None,
+) -> str:
+    units = max(0, int(amount))
+    if units < 0 or isinstance(amount, bool):
+        raise QuotaError("AI_QUOTA_BAD_AMOUNT", "reservation amount must be non-negative")
+    period = period_now(now)
+    day_period = day_period_now(now)
+    owner = plan == "owner"
+    try:
+        await _ensure_row_pending(db, user_id, period, KIND, default_limit_for(plan), plan)
+        if not owner:
+            await _ensure_row_pending(
+                db, user_id, day_period, DAILY_KIND, daily_limit_for(plan), plan
+            )
+        await _reconcile(db, await _get_row(db, user_id, period, KIND), plan)
+        if not owner:
+            await _reconcile(
+                db,
+                await _get_row(db, user_id, day_period, DAILY_KIND),
+                plan,
+                daily=True,
+            )
+        monthly_update = (
+            update(AiQuota)
+            .where(
+                AiQuota.user_id == user_id,
+                AiQuota.period == period,
+                AiQuota.kind == KIND,
+            )
+            .values(reserved=AiQuota.reserved + units)
+            .returning(AiQuota.used, AiQuota.reserved, AiQuota.limit_count)
+        )
+        if not owner:
+            monthly_update = monthly_update.where(
+                AiQuota.used + AiQuota.reserved + units <= AiQuota.limit_count
+            )
+        monthly = (await db.execute(monthly_update)).first()
+        if monthly is None:
+            await db.rollback()
+            used, limit = await _denied_state(db, user_id, period, plan)
+            raise QuotaError(
+                "AI_QUOTA_EXCEEDED", "monthly quota exceeded", 429, used=used, limit=limit
+            )
+        if not owner:
+            daily = (
+                await db.execute(
+                    update(AiQuota)
+                    .where(
+                        AiQuota.user_id == user_id,
+                        AiQuota.period == day_period,
+                        AiQuota.kind == DAILY_KIND,
+                        AiQuota.used + AiQuota.reserved + units <= AiQuota.limit_count,
+                    )
+                    .values(reserved=AiQuota.reserved + units)
+                    .returning(AiQuota.used)
+                )
+            ).first()
+            if daily is None:
+                await db.rollback()
+                used, limit = await _denied_state(db, user_id, period, plan)
+                raise QuotaError(
+                    "AI_QUOTA_EXCEEDED", "daily quota exceeded", 429, used=used, limit=limit
+                )
+        reservation = AiQuotaReservation(
+            id=str(uuid.uuid4()),
+            user_id=user_id,
+            request_id=request_id,
+            endpoint=endpoint,
+            plan=plan,
+            period=period,
+            day_period=None if owner else day_period,
+            amount=units,
+            rate=rate,
+            status="active",
+            model=model,
+            model_id=model_id,
+            provider_id=provider_id,
+            provider_name_snapshot=provider_name_snapshot,
+            upstream_name_snapshot=upstream_name_snapshot,
+            rating_target_id=rating_target_id,
+        )
+        db.add(reservation)
+        await db.commit()
+        return reservation.id
+    except QuotaError:
+        await db.rollback()
+        raise
+    except Exception:
+        await db.rollback()
+        raise
+
+
+async def _denied_state(
+    db: AsyncSession, user_id: int, period: str, plan: str | None
+) -> tuple[int, int]:
+    existing = await _get_row(db, user_id, period)
+    used, limit, _ = _state(existing, plan)
+    return used, limit
+
+
+async def _release_and_charge_row(
+    db: AsyncSession,
+    *,
+    user_id: int,
+    period: str,
+    kind: str,
+    amount: int,
+    billed_units: int,
+    capped: bool,
+) -> tuple[int, int] | None:
+    released = (
+        await db.execute(
+            update(AiQuota)
+            .where(
+                AiQuota.user_id == user_id,
+                AiQuota.period == period,
+                AiQuota.kind == kind,
+            )
+            .values(
+                reserved=case(
+                    (AiQuota.reserved >= amount, AiQuota.reserved - amount),
+                    else_=0,
+                )
+            )
+            .returning(AiQuota.used, AiQuota.reserved, AiQuota.limit_count)
+        )
+    ).first()
+    if released is None:
+        return None
+    used, reserved, limit = int(released[0]), int(released[1]), int(released[2])
+    charge = max(0, int(billed_units))
+    if capped:
+        charge = min(charge, max(0, limit - used - reserved))
+    for _ in range(2):
+        stmt = (
+            update(AiQuota)
+            .where(
+                AiQuota.user_id == user_id,
+                AiQuota.period == period,
+                AiQuota.kind == kind,
+            )
+            .values(used=AiQuota.used + charge)
+            .returning(AiQuota.used)
+        )
+        if capped:
+            stmt = stmt.where(
+                AiQuota.used + AiQuota.reserved + charge <= AiQuota.limit_count
+            )
+        updated = (await db.execute(stmt)).first()
+        if updated is not None:
+            return charge, limit
+        if not capped:
+            break
+        fresh = (
+            await db.execute(
+                select(AiQuota.used, AiQuota.reserved, AiQuota.limit_count).where(
+                    AiQuota.user_id == user_id,
+                    AiQuota.period == period,
+                    AiQuota.kind == kind,
+                )
+            )
+        ).first()
+        if fresh is None:
+            break
+        charge = min(charge, max(0, int(fresh[2]) - int(fresh[0]) - int(fresh[1])))
+    return 0, limit
+
+
+async def settle_reservation(
+    db: AsyncSession, reservation_id: str, billed_units: int
+) -> ReservationOutcome:
+    billed = max(0, int(billed_units))
+    claimed = (
+        await db.execute(
+            update(AiQuotaReservation)
+            .where(
+                AiQuotaReservation.id == reservation_id,
+                AiQuotaReservation.status == "active",
+            )
+            .values(
+                status="settled",
+                billed_units=billed,
+                charged_units=0,
+                overage_units=0,
+            )
+            .returning(AiQuotaReservation.user_id)
+        )
+    ).first()
+    if claimed is None:
+        existing = await db.get(AiQuotaReservation, reservation_id)
+        if existing is None:
+            raise QuotaError("AI_RESERVATION_NOT_FOUND", "reservation not found", 409)
+        return ReservationOutcome(
+            id=existing.id,
+            amount=existing.amount,
+            billed_units=int(existing.billed_units or 0),
+            charged_units=int(existing.charged_units or 0),
+            overage_units=int(existing.overage_units or 0),
+            already_settled=True,
+        )
+    reservation = await db.get(AiQuotaReservation, reservation_id)
+    if reservation is None:
+        raise QuotaError("AI_RESERVATION_NOT_FOUND", "reservation not found", 409)
+    owner = reservation.plan == "owner"
+    monthly = await _release_and_charge_row(
+        db,
+        user_id=reservation.user_id,
+        period=reservation.period,
+        kind=KIND,
+        amount=reservation.amount,
+        billed_units=billed,
+        capped=not owner,
+    )
+    if monthly is None:
+        raise QuotaError("AI_QUOTA_ROW_MISSING", "quota row missing", 409)
+    charged = monthly[0]
+    if not owner and reservation.day_period:
+        daily = await _release_and_charge_row(
+            db,
+            user_id=reservation.user_id,
+            period=reservation.day_period,
+            kind=DAILY_KIND,
+            amount=reservation.amount,
+            billed_units=charged,
+            capped=True,
+        )
+        if daily is None:
+            raise QuotaError("AI_QUOTA_ROW_MISSING", "daily quota row missing", 409)
+        charged = min(charged, daily[0])
+        if daily[0] != monthly[0]:
+            await db.execute(
+                update(AiQuota)
+                .where(
+                    AiQuota.user_id == reservation.user_id,
+                    AiQuota.period == reservation.period,
+                    AiQuota.kind == KIND,
+                )
+                .values(used=AiQuota.used - (monthly[0] - charged))
+            )
+    overage = max(0, billed - charged)
+    reservation.billed_units = billed
+    reservation.charged_units = charged
+    reservation.overage_units = overage
+    return ReservationOutcome(
+        id=reservation.id,
+        amount=reservation.amount,
+        billed_units=billed,
+        charged_units=charged,
+        overage_units=overage,
+    )
+
+
+async def active_reservations(
+    db: AsyncSession, *, user_id: int | None = None, older_than: datetime | None = None
+) -> list[AiQuotaReservation]:
+    stmt = select(AiQuotaReservation).where(AiQuotaReservation.status == "active")
+    if user_id is not None:
+        stmt = stmt.where(AiQuotaReservation.user_id == user_id)
+    if older_than is not None:
+        stmt = stmt.where(AiQuotaReservation.created_at < older_than)
+    return list(
+        (await db.scalars(stmt.order_by(AiQuotaReservation.created_at))).all()
+    )
 
 
 async def snapshot(db: AsyncSession, user_id: int, plan: str | None) -> dict:
@@ -358,6 +700,7 @@ async def snapshot(db: AsyncSession, user_id: int, plan: str | None) -> dict:
     fuel: dict = {
         "period": period,
         "used": used,
+        "reserved": int(row.reserved if row is not None else 0),
         "limit": limit,
         "plan": plan or "free",
         "source": source,

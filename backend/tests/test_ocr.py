@@ -75,7 +75,7 @@ def test_vision_success_bills_tokens(vision_ready, monkeypatch):
             user_id, user_role = user.id, user.role
             principal = Principal(user_id=user_id, role=user_role, plan="free")
 
-            async def fake_completion(payload):
+            async def fake_completion(payload, invocation=None):
                 assert payload["model"] == vision_ready.default_model
                 image_url = payload["messages"][0]["content"][1]["image_url"]["url"]
                 assert image_url.startswith("data:image/png;base64,")
@@ -167,7 +167,7 @@ def test_upstream_failure_zero_output_not_charged(vision_ready, monkeypatch):
             user_id, user_role = user.id, user.role
             principal = Principal(user_id=user_id, role=user_role, plan="free")
 
-            async def failing_completion(payload):
+            async def failing_completion(payload, invocation=None):
                 raise UpstreamError("AI_UPSTREAM_UNAVAILABLE", 502)
 
             monkeypatch.setattr(ocr.providers, "chat_completion", failing_completion)
@@ -199,7 +199,7 @@ def test_quota_exceeded_rejected_before_upstream(vision_ready, monkeypatch):
             await quota.set_user_limit(db, user_id, 0)
             principal = Principal(user_id=user_id, role=user_role, plan="free")
 
-            async def no_call(payload):
+            async def no_call(payload, invocation=None):
                 raise AssertionError("upstream must not be called")
 
             monkeypatch.setattr(ocr.providers, "chat_completion", no_call)
@@ -234,6 +234,60 @@ def test_validation_rejects_bad_mime_and_size(monkeypatch):
             with pytest.raises(ocr.OcrError) as excinfo:
                 await ocr.recognize(db, principal, b"x" * 9, "image/png", "req-6")
             assert excinfo.value.code == "AI_OCR_IMAGE_TOO_LARGE"
+        await engine.dispose()
+
+    run(scenario())
+
+
+def test_tencent_cancel_releases_slot_and_reservation(monkeypatch):
+    import asyncio
+
+    from sqlalchemy import select
+
+    from app.ai import quota
+    from app.ai.gateway import Principal
+    from app.models.ai import AiQuotaReservation, AiUsageLog
+
+    async def scenario():
+        engine, Session = make_session()
+        await prepare(engine)
+        async with Session() as db:
+            user = await add_user(db)
+            user_id, user_role = user.id, user.role
+            principal = Principal(user_id=user_id, role=user_role, plan="free")
+            ai = ai_settings()
+            monkeypatch.setattr(ai, "upstream_api_key", "")
+            monkeypatch.setattr(ai, "ocr_mode", "tencent")
+            monkeypatch.setattr(settings, "tencent_ocr_secret_id", "id")
+            monkeypatch.setattr(settings, "tencent_ocr_secret_key", "key")
+            entered = asyncio.Event()
+            hang = asyncio.Event()
+
+            async def slow_post(payload):
+                entered.set()
+                await hang.wait()
+                return {"Response": {"TextDetections": []}}
+
+            monkeypatch.setattr(ocr, "_tencent_post", slow_post)
+            from app.ai import gateway
+
+            baseline = gateway._get_slots().in_use
+            task = asyncio.create_task(
+                ocr.recognize(db, principal, b"image-bytes", "image/png", "req-cancel")
+            )
+            await asyncio.wait_for(entered.wait(), 5)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert gateway._get_slots().in_use == baseline
+            snap = await quota.snapshot(db, user_id, "free")
+            assert snap["fuel"]["used"] == 0
+            log = (await db.scalars(select(AiUsageLog))).one()
+            assert log.status == "cancelled"
+            assert log.charged_units == 0
+            reservation = (await db.scalars(select(AiQuotaReservation))).one()
+            assert reservation.status == "settled"
+            assert reservation.charged_units == 0
         await engine.dispose()
 
     run(scenario())

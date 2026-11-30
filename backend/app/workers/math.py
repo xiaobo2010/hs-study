@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import billing, ocr as ocr_service, providers, registry, usage
+from app.ai import billing, ocr as ocr_service, providers, quota, registry, usage
 from app.ai.gateway import Principal
 from app.ai.providers import UpstreamError
 from app.core import storage
@@ -23,8 +23,6 @@ from app.workers import WorkerError, register
 from app.workers.exam_refs import MATH_VARIANT_BRIEF
 from app.services.reference_retrieval import reference_context
 from app.services import math_solution
-from app.models.user import User
-from app.workers import WorkerError, register
 
 PROMPT_VERSION = "math-diagnose-v1"
 VARIANT_PROMPT_VERSION = "math-variant-v2"
@@ -93,6 +91,24 @@ def _extract_json(text: str) -> dict[str, Any]:
     if not isinstance(parsed, dict):
         raise WorkerError("AI_BAD_JSON", "model response is not json")
     return parsed
+
+
+async def _prepare(
+    db: AsyncSession,
+    principal: Principal,
+    request_id: str,
+    payload: dict[str, Any],
+    endpoint: str,
+    started: float,
+) -> billing.Invocation:
+    try:
+        return await billing.prepare(
+            db, principal, request_id, payload=payload, endpoint=endpoint, started=started
+        )
+    except quota.QuotaError as exc:
+        raise WorkerError(exc.code, exc.message) from None
+    except UpstreamError as exc:
+        raise WorkerError(exc.code, exc.message) from None
 
 
 async def _knowledge_point(db: AsyncSession, name: str) -> KnowledgePoint:
@@ -165,8 +181,11 @@ async def diagnose(db: AsyncSession, job: Job) -> dict[str, Any]:
         payload["messages"].append({"role": "user", "content": shared})
     request_id = uuid.uuid4().hex
     started = time.monotonic()
+    invocation = await _prepare(
+        db, principal, request_id, payload, "math.diagnose", started
+    )
     try:
-        body = await providers.chat_completion(payload)
+        body = await providers.chat_completion(payload, invocation=invocation)
     except UpstreamError as exc:
         await billing.settle(
             db,
@@ -178,6 +197,7 @@ async def diagnose(db: AsyncSession, job: Job) -> dict[str, Any]:
             error_code=exc.code,
             started=started,
             prompt_chars=usage.prompt_chars(payload),
+            invocation=invocation,
         )
         raise WorkerError(exc.code, exc.message) from None
 
@@ -215,6 +235,7 @@ async def diagnose(db: AsyncSession, job: Job) -> dict[str, Any]:
             tokens=tokens,
             prompt_chars=usage.prompt_chars(payload),
             completion_chars=len(answer),
+            invocation=invocation,
         )
         raise
 
@@ -249,6 +270,7 @@ async def diagnose(db: AsyncSession, job: Job) -> dict[str, Any]:
         tokens=tokens,
         prompt_chars=usage.prompt_chars(payload),
         completion_chars=len(answer),
+        invocation=invocation,
     )
     return {
         "problem": {
@@ -293,19 +315,24 @@ async def solution_grade(db: AsyncSession, job: Job) -> dict[str, Any]:
     started = time.monotonic()
     model = ""
     prompt_chars = 0
+    invocation = None
     try:
         model = await math_solution.vision_model(db, plan=plan)
         payload = math_solution.grading_payload(
             content, asset.mime, str(params.get("problemText") or ""), model
         )
         prompt_chars = math_solution.billing_prompt_chars(payload)
-        body = await providers.chat_completion(payload)
+        invocation = await _prepare(
+            db, principal, request_id, payload, "math.solution_grade", started
+        )
+        body = await providers.chat_completion(payload, invocation=invocation)
     except StorageError as exc:
         raise WorkerError(exc.code, exc.message) from None
     except UpstreamError as exc:
         await billing.settle(
             db, principal, request_id, model=model, endpoint="math.solution_grade",
             status="error", error_code=exc.code, started=started, prompt_chars=prompt_chars,
+            invocation=invocation,
         )
         message = (
             "no vision model/provider configured; configure an enabled vision model and AI provider"
@@ -321,12 +348,13 @@ async def solution_grade(db: AsyncSession, job: Job) -> dict[str, Any]:
             db, principal, request_id, model=model, endpoint="math.solution_grade",
             status="error", error_code="AI_BAD_JSON", started=started, tokens=tokens,
             prompt_chars=prompt_chars, completion_chars=len(answer),
+            invocation=invocation,
         )
         raise WorkerError("AI_BAD_JSON", "model response is not usable grading json") from None
     await billing.settle(
         db, principal, request_id, model=model, endpoint="math.solution_grade",
         status="success", started=started, tokens=tokens, prompt_chars=prompt_chars,
-        completion_chars=len(answer),
+        completion_chars=len(answer), invocation=invocation,
     )
     return {**result.model_dump(), "model": model, "requestId": request_id}
 
@@ -391,8 +419,11 @@ async def variant_generate(db: AsyncSession, job: Job) -> dict[str, Any]:
         payload["messages"].append({"role": "user", "content": shared})
     request_id = uuid.uuid4().hex
     started = time.monotonic()
+    invocation = await _prepare(
+        db, principal, request_id, payload, "math.variant_generate", started
+    )
     try:
-        body = await providers.chat_completion(payload)
+        body = await providers.chat_completion(payload, invocation=invocation)
     except UpstreamError as exc:
         await billing.settle(
             db,
@@ -404,6 +435,7 @@ async def variant_generate(db: AsyncSession, job: Job) -> dict[str, Any]:
             error_code=exc.code,
             started=started,
             prompt_chars=usage.prompt_chars(payload),
+            invocation=invocation,
         )
         raise WorkerError(exc.code, exc.message) from None
 
@@ -435,6 +467,7 @@ async def variant_generate(db: AsyncSession, job: Job) -> dict[str, Any]:
             tokens=tokens,
             prompt_chars=usage.prompt_chars(payload),
             completion_chars=len(answer),
+            invocation=invocation,
         )
         raise
 
@@ -471,6 +504,7 @@ async def variant_generate(db: AsyncSession, job: Job) -> dict[str, Any]:
         tokens=tokens,
         prompt_chars=usage.prompt_chars(payload),
         completion_chars=len(answer),
+        invocation=invocation,
     )
     return {
         "variantItemId": variant_item_id,

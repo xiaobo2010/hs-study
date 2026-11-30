@@ -321,7 +321,7 @@ def test_delete_releases_quota_then_new_material_syncs(
 def test_material_generate_worker_syncs_memory_same_transaction(
     client: TestClient, ai_ready, live_worker, monkeypatch: pytest.MonkeyPatch
 ):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return chat_body(MATERIAL_JSON)
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -347,7 +347,7 @@ def test_material_generate_worker_syncs_memory_same_transaction(
 def test_material_verify_keeps_pending_until_owner_review_and_syncs_memory(
     client: TestClient, ai_ready, live_worker, monkeypatch: pytest.MonkeyPatch
 ):
-    async def generate_completion(payload):
+    async def generate_completion(payload, invocation=None):
         return chat_body(MATERIAL_JSON)
 
     monkeypatch.setattr(providers, "chat_completion", generate_completion)
@@ -356,7 +356,7 @@ def test_material_verify_keeps_pending_until_owner_review_and_syncs_memory(
     assert job["status"] == "done", job
     material_id = job["result"]["materialId"]
 
-    async def verify_completion(payload):
+    async def verify_completion(payload, invocation=None):
         return chat_body(VERIFY_JSON)
 
     monkeypatch.setattr(providers, "chat_completion", verify_completion)
@@ -383,7 +383,7 @@ def test_material_verify_keeps_pending_until_owner_review_and_syncs_memory(
     assert memory.latest_revision == 1
     assert count_index_jobs() == 1
 
-    async def negative_signal(payload):
+    async def negative_signal(payload, invocation=None):
         return chat_body({"verification": "failed", "note": "AI 质疑"})
 
     monkeypatch.setattr(providers, "chat_completion", negative_signal)

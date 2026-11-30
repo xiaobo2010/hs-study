@@ -206,6 +206,31 @@ export interface CoachModelInfo {
   capabilities: string[]
   reasoningEfforts: string[]
   defaultReasoningEffort: string | null
+  modelId?: number | null
+  ratingTargetId?: number | null
+  providerName?: string | null
+  available?: boolean
+  unavailableReason?: string | null
+  rating?: CoachModelRating
+}
+
+export type ModelRatingValue = 'like' | 'dislike'
+
+export interface CoachModelRating {
+  likes: number
+  dislikes: number
+  sample: number
+  myRating: ModelRatingValue | null
+  canRate: boolean
+  reason: string | null
+}
+
+export interface ModelRatingResult {
+  targetId: number
+  myRating: ModelRatingValue | null
+  likes: number
+  dislikes: number
+  sample: number
 }
 
 export interface CoachModelsResponse {

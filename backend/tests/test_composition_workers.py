@@ -216,7 +216,7 @@ def seed_material() -> int:
 
 
 def test_framework_review_done_with_usage_log(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         assert "只按议论文的逻辑展开" in payload["messages"][0]["content"]
         return chat_body(FRAMEWORK_JSON, fenced=True)
 
@@ -286,7 +286,7 @@ def test_photo_question_reaches_worker_and_saved_version(
     question = "拍照识别题面：阅读下面的材料，根据要求写作。Write about learning through observation."
     captured = []
 
-    async def fake_completion(request):
+    async def fake_completion(request, invocation=None):
         user_message = next(message["content"] for message in request["messages"] if message["role"] == "user")
         captured.append(json.loads(user_message))
         return chat_body(answer)
@@ -328,7 +328,7 @@ def test_question_text_contract_rejects_blank_and_oversize(field, schema):
 
 
 def test_outline_done_with_sections(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         assert "议论文提纲" in payload["messages"][0]["content"]
         assert "论据并解释其证明关系" in payload["messages"][0]["content"]
         return chat_body(OUTLINE_JSON)
@@ -347,7 +347,7 @@ def test_outline_done_with_sections(client, ai_ready, monkeypatch):
 
 
 def test_review_creates_work_version_feedback_and_second_version(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         assert "只按议论文的逻辑展开" in payload["messages"][0]["content"]
         return chat_body(REVIEW_JSON)
 
@@ -410,7 +410,7 @@ def test_review_creates_work_version_feedback_and_second_version(client, ai_read
 
 
 def test_material_generate_persists_ai_material(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         assert "高中议论文论据编辑" in payload["messages"][0]["content"]
         return chat_body(MATERIAL_JSON)
 
@@ -444,7 +444,7 @@ def test_material_generate_missing_source_fails_with_bad_json_billing(client, ai
     bad = copy.deepcopy(MATERIAL_JSON)
     bad["source"] = ""
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return chat_body(bad)
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -466,7 +466,7 @@ def test_material_verify_signals_only_and_missing_material_fails(client, ai_read
     client.get("/api/v1/ai/quota", headers=auth_headers())
     material_id = seed_material()
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         assert "敦煌守护者" in payload["messages"][1]["content"]
         return chat_body(VERIFY_JSON)
 
@@ -492,7 +492,7 @@ def test_material_verify_signals_only_and_missing_material_fails(client, ai_read
     )
     assert retained.status_code == 200
 
-    async def negative_signal(payload):
+    async def negative_signal(payload, invocation=None):
         return chat_body({"verification": "failed", "note": "AI 质疑"})
 
     monkeypatch.setattr(providers, "chat_completion", negative_signal)
@@ -509,7 +509,7 @@ def test_material_verify_signals_only_and_missing_material_fails(client, ai_read
 
     called = {"count": 0}
 
-    async def failing_if_called(payload):
+    async def failing_if_called(payload, invocation=None):
         called["count"] += 1
         return chat_body(VERIFY_JSON)
 
@@ -534,7 +534,7 @@ def fetch_job_attempts() -> int:
 
 
 def test_upstream_error_fails_without_charging_quota(client, ai_ready, monkeypatch):
-    async def failing(payload):
+    async def failing(payload, invocation=None):
         raise UpstreamError("AI_UPSTREAM_UNAVAILABLE", 502)
 
     monkeypatch.setattr(providers, "chat_completion", failing)
@@ -558,7 +558,7 @@ def test_upstream_error_fails_without_charging_quota(client, ai_ready, monkeypat
 
 
 def test_english_submit_creates_english_work_with_four_dimensions(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         assert "英语写作阅卷教师" in payload["messages"][0]["content"]
         return chat_body(EN_ESSAY_JSON)
 
@@ -599,7 +599,7 @@ def test_english_submit_creates_english_work_with_four_dimensions(client, ai_rea
 
 
 def test_english_framework_stage_done(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return chat_body(EN_FRAMEWORK_JSON, fenced=True)
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -631,7 +631,7 @@ def test_english_framework_stage_done(client, ai_ready, monkeypatch):
 
 
 def test_optional_fields_can_be_omitted(client, ai_ready, monkeypatch):
-    async def framework_completion(payload):
+    async def framework_completion(payload, invocation=None):
         return chat_body(FRAMEWORK_JSON)
 
     monkeypatch.setattr(providers, "chat_completion", framework_completion)
@@ -642,14 +642,14 @@ def test_optional_fields_can_be_omitted(client, ai_ready, monkeypatch):
     )
     assert framework["status"] == "done", framework
 
-    async def outline_completion(payload):
+    async def outline_completion(payload, invocation=None):
         return chat_body(OUTLINE_JSON)
 
     monkeypatch.setattr(providers, "chat_completion", outline_completion)
     outline = run_job(client, "composition.outline", {"mode": "reference"})
     assert outline["status"] == "done", outline
 
-    async def material_completion(payload):
+    async def material_completion(payload, invocation=None):
         assert "angle" in payload["messages"][1]["content"]
         return chat_body(MATERIAL_JSON)
 

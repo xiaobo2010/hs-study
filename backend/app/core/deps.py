@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import re
 
 from fastapi import Depends, HTTPException, Request, status
@@ -69,6 +69,13 @@ def header_identity(request: Request) -> tuple[str, str | None, str | None, str 
     )
 
 
+LOGIN_TOUCH_INTERVAL = timedelta(minutes=5)
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
 async def _upsert_user(
     db: AsyncSession,
     uid: str,
@@ -98,17 +105,34 @@ async def _upsert_user(
         else:
             await db.refresh(user)
         return user
+    now = datetime.now(timezone.utc)
     previous_plan = await effective_plan(db, user.id, user.plan or "free")
-    user.username = username
-    user.email = email
-    user.name = name
-    user.role = role
-    user.plan = plan
-    user.last_login_at = datetime.now(timezone.utc)
+    identity_changed = False
+    for attribute, value in (
+        ("username", username),
+        ("email", email),
+        ("name", name),
+        ("role", role),
+    ):
+        if getattr(user, attribute) != value:
+            setattr(user, attribute, value)
+            identity_changed = True
+    plan_changed = user.plan != plan
+    if plan_changed:
+        user.plan = plan
+    login_due = (
+        user.last_login_at is None
+        or now - _as_utc(user.last_login_at) >= LOGIN_TOUCH_INTERVAL
+    )
+    if login_due:
+        user.last_login_at = now
     merged = await effective_plan(db, user.id, plan)
-    await sync_plan_budget(db, user.id, previous_plan, merged)
-    await db.commit()
-    await db.refresh(user)
+    budget_changed = previous_plan != merged
+    if budget_changed:
+        await sync_plan_budget(db, user.id, previous_plan, merged)
+    if identity_changed or plan_changed or login_due or budget_changed:
+        await db.commit()
+        await db.refresh(user)
     return user
 
 

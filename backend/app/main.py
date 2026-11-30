@@ -10,6 +10,8 @@ from app.ai import providers, registry
 from app.ai.gateway import drain_settles
 from app.core.config import settings
 from app.core.errors import error_body, install_error_handlers
+from app.core.idempotency import IdempotencyInProgress, IdempotencyUnavailable
+from app.core.idempotency_middleware import IdempotencyMiddleware
 from app.core.startup_checks import log_startup_warnings
 from app.db.base import Base
 from app.db.engine import SessionLocal, engine
@@ -116,6 +118,7 @@ async def lifespan(app: FastAPI):
         logging.getLogger(__name__).warning("startup_check: AI 上游未配置，AI 生成/批改/诊断端点将不可用")
     stop = asyncio.Event()
     task = asyncio.create_task(worker_loop(stop=stop))
+    app.state.worker_task = task
     try:
         yield
     finally:
@@ -132,12 +135,24 @@ async def lifespan(app: FastAPI):
             await drain_settles(timeout=SETTLE_SHUTDOWN_GRACE_S)
 
 
-app = FastAPI(title="拾级 (The Stairs)", version="0.2.0", lifespan=lifespan)
+app = FastAPI(title="拾级 (The Stairs)", version="0.2.1", lifespan=lifespan)
+app.add_middleware(IdempotencyMiddleware)
 
 for router in (auth.router, profile.router, account.router, library.router, courseware.router, today.router, chinese.router, math.router, math_bank.router, math_intake.router, math_intake_support.router, math_lab.router, english.router, jobs.router, assets.router, ai.router, sponsor.router, admin.router, admin_ai.router, admin_library.router, admin_resources.router, admin_references.router, memory.router, coach.router, voice.router, references.router, wenshu.router, web_search.router):
     app.include_router(router, prefix="/api/v1")
 
 install_error_handlers(app)
+
+
+async def idempotency_error(request: Request, exc: Exception) -> JSONResponse:
+    if isinstance(exc, IdempotencyInProgress):
+        return JSONResponse(status_code=409, content=error_body("idempotency_in_progress"),
+                            headers={"Retry-After": "2"})
+    return JSONResponse(status_code=503, content=error_body("idempotency_store_unavailable"))
+
+
+app.add_exception_handler(IdempotencyInProgress, idempotency_error)
+app.add_exception_handler(IdempotencyUnavailable, idempotency_error)
 
 
 async def intake_error(request: Request, exc: WebFetchError | MathIntakeError | MathIntakeAIError) -> JSONResponse:
@@ -151,3 +166,12 @@ for error_type in (WebFetchError, MathIntakeError, MathIntakeAIError):
 @app.get("/healthz")
 async def healthz() -> dict:
     return {"status": "ok", "port": settings.app_port}
+
+
+@app.get("/readyz")
+async def readyz(request: Request) -> JSONResponse:
+    from app.core.readiness import check_readiness
+
+    result = await check_readiness(getattr(request.app.state, "worker_task", None))
+    return JSONResponse(result, status_code=200 if result["status"] == "ready" else 503,
+                        headers={"Cache-Control": "no-store"})

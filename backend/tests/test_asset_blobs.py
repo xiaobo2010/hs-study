@@ -144,7 +144,7 @@ def test_delete_removes_blob(client):
 def test_ocr_endpoint_reads_blob(client, vision_ready):
     created = _upload(client).json()
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return {
             "choices": [{"message": {"content": "识别出的文本"}}],
             "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 1500},

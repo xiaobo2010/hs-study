@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Response, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import ocr as ocr_service
@@ -18,7 +19,9 @@ from app.core.idempotency import IdempotencyConflict
 from app.core.storage import StorageError
 from app.db.engine import get_db
 from app.models.asset import Asset
+from app.models.user import User
 from app.schemas.assets import AssetOut, OcrResultOut, OcrStoredOut
+from app.services.library import lock_resource_write
 
 router = APIRouter(prefix="/assets", tags=["assets"])
 
@@ -66,15 +69,24 @@ def _storage_error_response(used_bytes: int, limit_bytes: int, request_id: str) 
     return JSONResponse(body, status_code=413)
 
 
+def _is_asset_sha_conflict(exc: IntegrityError) -> bool:
+    origin = exc.orig
+    code = getattr(origin, "sqlstate", None) or getattr(origin, "pgcode", None)
+    message = str(origin)
+    if code == "23505":
+        return "uq_assets_user_sha256" in message
+    return "UNIQUE constraint failed: assets.user_id, assets.sha256" in message
+
+
 @router.post("")
 async def upload_asset(
     file: UploadFile = File(...),
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    content = await file.read()
     mime = (file.content_type or "").split(";")[0].strip().lower()
     limit_upload = storage_quota.max_upload_bytes(user.plan)
+    content = await file.read(limit_upload + 1)
     try:
         storage.check_upload(mime, content, max_bytes=limit_upload)
     except StorageError as exc:
@@ -83,6 +95,8 @@ async def upload_asset(
     size = len(content)
     original_name = storage.sanitize_name(file.filename)
 
+    await db.rollback()
+    await lock_resource_write(db, User, user.id)
     existing = await db.scalar(
         select(Asset).where(Asset.user_id == user.id, Asset.sha256 == sha256)
     )
@@ -104,9 +118,20 @@ async def upload_asset(
         original_name=original_name,
     )
     db.add(row)
-    await db.flush()
-    await storage.put_blob(db, row, content)
-    await db.commit()
+    try:
+        await db.flush()
+        await storage.put_blob(db, row, content)
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if not _is_asset_sha_conflict(exc):
+            raise
+        existing = await db.scalar(
+            select(Asset).where(Asset.user_id == user.id, Asset.sha256 == sha256)
+        )
+        if existing is None:
+            raise
+        return JSONResponse(_asset_out(existing).model_dump(by_alias=True, mode="json"), status_code=200)
     await db.refresh(row)
     return JSONResponse(_asset_out(row).model_dump(by_alias=True, mode="json"), status_code=201)
 

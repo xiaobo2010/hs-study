@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -240,10 +241,26 @@ async def recognize(
 
     engine, model = await resolve_engine_for(db, principal.plan)
     started = time.monotonic()
+    invocation = None
     try:
         if engine == "vision":
             payload = _vision_payload(content, mime, model)
-            body = await providers.chat_completion(payload)
+            try:
+                invocation = await billing.prepare(
+                    db,
+                    principal,
+                    request_id,
+                    payload=payload,
+                    endpoint="ocr",
+                    started=started,
+                )
+            except quota.QuotaError as exc:
+                raise OcrError(
+                    exc.code, exc.message, exc.status_code, used=exc.used, limit=exc.limit
+                ) from None
+            except UpstreamError as exc:
+                raise OcrError(exc.code, exc.message, exc.status_code) from None
+            body = await providers.chat_completion(payload, invocation=invocation)
             text = usage.answer_text(body)
             tokens = usage.token_fields(body.get("usage"))
             units = await billing.settle(
@@ -256,8 +273,23 @@ async def recognize(
                 started=started,
                 tokens=tokens,
                 completion_chars=len(text),
+                invocation=invocation,
             )
         else:
+            try:
+                invocation = await billing.prepare_fixed(
+                    db,
+                    principal,
+                    request_id,
+                    units=ai.af_ocr_fixed,
+                    model=TENCENT_ENGINE,
+                    endpoint="ocr",
+                    started=started,
+                )
+            except quota.QuotaError as exc:
+                raise OcrError(
+                    exc.code, exc.message, exc.status_code, used=exc.used, limit=exc.limit
+                ) from None
             text = await _tencent_recognize(content)
             units = await billing.settle(
                 db,
@@ -269,29 +301,57 @@ async def recognize(
                 started=started,
                 completion_chars=len(text),
                 fixed_units=ai.af_ocr_fixed,
+                invocation=invocation,
             )
     except UpstreamError as exc:
-        await billing.settle(
-            db,
-            principal,
-            request_id,
-            model=model,
-            endpoint="ocr",
-            status="error",
-            error_code=exc.code,
-            started=started,
-        )
+        if invocation is not None:
+            await billing.settle(
+                db,
+                principal,
+                request_id,
+                model=model,
+                endpoint="ocr",
+                status="error",
+                error_code=exc.code,
+                started=started,
+                fixed_units=0 if invocation.fixed_units is not None else None,
+                invocation=invocation,
+            )
         raise OcrError(exc.code, exc.message, exc.status_code) from None
     except OcrError as exc:
-        await billing.settle(
-            db,
-            principal,
-            request_id,
-            model=model,
-            endpoint="ocr",
-            status="error",
-            error_code=exc.code,
-            started=started,
-        )
+        if invocation is not None:
+            await billing.settle(
+                db,
+                principal,
+                request_id,
+                model=model,
+                endpoint="ocr",
+                status="error",
+                error_code=exc.code,
+                started=started,
+                fixed_units=0 if invocation.fixed_units is not None else None,
+                invocation=invocation,
+            )
+        raise
+    except asyncio.CancelledError:
+        if invocation is not None:
+            await billing.settle(
+                db,
+                principal,
+                request_id,
+                model=model,
+                endpoint="ocr",
+                status="cancelled",
+                error_code="CancelledError",
+                started=started,
+                fixed_units=0 if invocation.fixed_units is not None else None,
+                invocation=invocation,
+            )
+        raise
+    except BaseException as exc:
+        if invocation is not None:
+            await billing.finish(
+                db, invocation, status="error", error_code=type(exc).__name__
+            )
         raise
     return {"text": text, "engine": model if engine == "vision" else TENCENT_ENGINE, "units": units}

@@ -33,7 +33,7 @@ def answer_payload(mode: str, answer: str = "建议把函数改成余弦。") ->
 
 
 def fake_completion(captured, mode="plot", answer="建议把函数改成余弦。"):
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         captured.append(payload)
         content = json.dumps(answer_payload(mode, answer), ensure_ascii=False)
         return {
@@ -104,7 +104,7 @@ def test_calculator_success_round_trips_angle_mode(client, monkeypatch):
 
 
 def test_upstream_failure_does_not_consume_quota(client, monkeypatch):
-    async def failing(payload):
+    async def failing(payload, invocation=None):
         raise UpstreamError("AI_UPSTREAM_UNAVAILABLE", 502)
 
     monkeypatch.setattr(providers, "chat_completion", failing)
@@ -125,7 +125,7 @@ def test_upstream_failure_does_not_consume_quota(client, monkeypatch):
 
 
 def test_invalid_ai_response_is_rejected_without_charge(client, monkeypatch):
-    async def greedy(payload):
+    async def greedy(payload, invocation=None):
         return {
             "choices": [
                 {
@@ -236,7 +236,7 @@ INVALID_STATES = [
 def test_invalid_state_rejected_before_provider(client, monkeypatch):
     called = []
 
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         called.append(payload)
         return {"choices": [{"message": {"content": "{}"}}]}
 
@@ -254,7 +254,7 @@ def test_invalid_state_rejected_before_provider(client, monkeypatch):
 def test_request_cannot_reference_other_resources(client, monkeypatch):
     called = []
 
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         called.append(payload)
         return {"choices": [{"message": {"content": "{}"}}]}
 
@@ -274,7 +274,7 @@ def test_request_cannot_reference_other_resources(client, monkeypatch):
 
 
 def test_explanation_only_and_bad_proposal(client, monkeypatch):
-    async def explanation(payload):
+    async def explanation(payload, invocation=None):
         return {
             "choices": [
                 {"message": {"content": json.dumps({"answer": "这个函数是奇函数。"}, ensure_ascii=False)}}
@@ -290,7 +290,7 @@ def test_explanation_only_and_bad_proposal(client, monkeypatch):
     assert response.json()["answer"] == "这个函数是奇函数。"
     assert response.json()["proposal"] is None
 
-    async def bad(payload):
+    async def bad(payload, invocation=None):
         return {
             "choices": [
                 {
@@ -320,7 +320,7 @@ def test_idempotency_scope_conflict_and_replay_after_quota(client, monkeypatch):
     captured = []
     other = auth_headers(uid="uid-other", username="other")
 
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         captured.append(payload)
         question = json.loads(payload["messages"][1]["content"])["question"]
         return {
@@ -376,7 +376,7 @@ def test_idempotency_scope_conflict_and_replay_after_quota(client, monkeypatch):
 def test_model_and_quota_gates_block_before_provider(client, monkeypatch):
     called = []
 
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         called.append(payload)
         return {"choices": [{"message": {"content": "{}"}}]}
 

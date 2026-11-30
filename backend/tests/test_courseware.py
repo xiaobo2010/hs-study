@@ -461,7 +461,7 @@ def test_ask_uses_current_page_and_filters_invalid_quotes(client, monkeypatch: p
         },
     }
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         calls.append(payload)
         content = payload["messages"][1]["content"]
         assert "光合作用需要阳光" in content
@@ -505,7 +505,7 @@ def test_ask_idempotent_replay_survives_quota_exhaustion(client, monkeypatch: py
     meta = _upload(client, html, "idem.html", "text/html").json()["courseware"]
     calls = 0
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         nonlocal calls
         calls += 1
         answer = {
@@ -550,7 +550,7 @@ def test_ask_bad_json_returns_502(client, monkeypatch: pytest.MonkeyPatch):
     html = "<html><body><p>坏答案页面</p></body></html>".encode()
     meta = _upload(client, html, "bad-answer.html", "text/html").json()["courseware"]
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return {"choices": [{"message": {"content": "不是 JSON"}}]}
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -861,7 +861,7 @@ def test_ask_sends_only_scope_pages_and_validates_quotes_against_sent_fragments(
         },
     }
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         calls.append(payload)
         content = payload["messages"][1]["content"]
         assert "第一页" in content and "第二页" in content and "第三页" in content
@@ -903,7 +903,7 @@ def test_ask_scope_union_maximum_ten_pages(client, monkeypatch):
         for number in range(1, 12)
     ])
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return {
             "choices": [{"message": {"content": json.dumps({
                 "answer": "好的",

@@ -14,7 +14,8 @@
 ```
 
 - 分页：`?cursor=<id>&limit=<n>`（limit 默认 20、上限 100），响应 `{"items": [], "nextCursor": null}`；
-- 幂等（已实现，`app/core/idempotency.py`）：计费/生成类 POST 接受 `Idempotency-Key` 头，24h 去重，重复提交返回首个结果；覆盖 `POST /ai/chat/completions`（非流式；流式与失败响应不缓存）、`POST /math/diagnose`、`POST /assets/{id}/ocr`、各生成类 POST（作文三端点、素材 generate、变式生成）；同 key 不同载荷返回 422 `idempotency_key_conflict`；未配 Redis 时退化为进程内实现；
+- 幂等（`app/core/idempotency.py`）：计费/生成类 POST 接受 `Idempotency-Key` 头，原子占位并在完成后缓存 24h；完成态重放首个结果，处理中同载荷返回 409 `idempotency_in_progress`，不同载荷返回 422 `idempotency_key_conflict`。覆盖非流式 chat、诊断、OCR、作文及其他现有生成入口；流式不缓存。业务已提交而响应缓存失败时保留 pending，不自动重执；客户端不可假定 409 表示未执行。Redis 故障返回 503，不降级幂等；未配置 Redis 的内存实现只保证单进程。
+- 任务准入：每用户 pending/running 合计默认最多 20，最近一分钟默认最多提交 30 项；检查与入队在同一数据库锁事务中，超限返回 429 `job_queue_full` / `job_submit_rate_limited`，不改变套餐优先级。
 - 异步任务：生成/批改/诊断类端点统一 `202 + {"jobId": "..."}`，客户端轮询 `GET /jobs/{jobId}`；同一学生的同类进行中任务去重（复用进行中的 jobId）；
 - 所有学习数据查询强制行级 `user_id` 隔离，owner 的跨用户访问走单独管理端点。
 
@@ -31,6 +32,10 @@
 | `generation_unavailable` | 503 | 模型网关不可用；响应为中性占位，不回退假数据 |
 
 AI 侧错误码（`AI_*`）见 `AI_GATEWAY.md` 第 3 节。
+
+### 渠道模型评价（已实现）
+
+详情和身份约束见 `AI_GATEWAY.md`「渠道模型评价」。`PUT /ai/rating-targets/{target_id}/rating` 接受严格 `{"value":"like"|"dislike"}`，设置或修改本人一票；同路径 DELETE 幂等撤回，204。`GET /ai/models` 为每个模型增加不可变 target、可路由性、聚合票数及本人资格，账户私有且禁止共享缓存。成功使用资格只来自执行时同 target 的成功实际输出，旧同名日志不兜底；停用后不再新投票，但历史票可撤回。本期不提供榜单与历史投票回放。
 
 ## 3. 状态机
 

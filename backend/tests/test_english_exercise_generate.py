@@ -123,7 +123,7 @@ def fetch_generated_item(item_id: int) -> ContentItem:
 
 
 def test_grammar_cloze_generate_creates_pending_item(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         system = payload["messages"][0]["content"]
         assert "语法填空命题人" in system
         assert "题型规格" in system
@@ -159,7 +159,7 @@ def test_grammar_cloze_generate_creates_pending_item(client, ai_ready, monkeypat
 
 
 def test_grammar_cloze_rejects_missing_blank(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return chat_body(grammar_payload(blanks=GRAMMAR_BLANKS[:9]))
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -175,7 +175,7 @@ def test_grammar_cloze_rejects_missing_blank(client, ai_ready, monkeypatch):
 
 
 def test_reading_cloze_generate_creates_pending_item(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         system = payload["messages"][0]["content"]
         assert "完形填空命题人" in system
         assert "考查维度" in system
@@ -214,7 +214,7 @@ def test_reading_cloze_rejects_duplicate_options(client, ai_ready, monkeypatch):
             options = ["injured", "injured", "wrapped", "lifted"]
         bad.append({"options": options, "answer": answer, "explanation": "线索。"})
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return chat_body(reading_payload(questions=bad))
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -241,7 +241,7 @@ def test_practice_generate_rejects_unknown_type(client, ai_ready):
 def test_grammar_cloze_rejects_duplicate_marker(client, ai_ready, monkeypatch):
     passage = GRAMMAR_PASSAGE.replace("___10___", "___1___")
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return chat_body(grammar_payload(passage=passage))
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -259,7 +259,7 @@ def test_grammar_cloze_rejects_duplicate_marker(client, ai_ready, monkeypatch):
 def test_reading_cloze_rejects_extra_marker(client, ai_ready, monkeypatch):
     passage = READING_PASSAGE + " One extra gap appears here: ___16___."
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return chat_body(reading_payload(passage=passage))
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -281,7 +281,7 @@ def test_practice_sets_returns_latest_generated_set(client, ai_ready, monkeypatc
     ]
     remaining = iter(passages)
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return chat_body(grammar_payload(passage=next(remaining)))
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)

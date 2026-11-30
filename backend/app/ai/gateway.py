@@ -113,6 +113,18 @@ def error_response(exc: GatewayError | UpstreamError, request_id: str) -> JSONRe
     return JSONResponse(body, status_code=exc.status_code)
 
 
+def quota_response(exc: quota.QuotaError, request_id: str) -> JSONResponse:
+    body: dict[str, Any] = {
+        "error": {
+            "code": exc.code,
+            "message": exc.message,
+            "request_id": request_id,
+            "detail": exc.detail,
+        }
+    }
+    return JSONResponse(body, status_code=exc.status_code)
+
+
 def sse_data_frame(payload: dict[str, Any]) -> bytes:
     return b"data: " + json.dumps(payload, ensure_ascii=False).encode("utf-8") + b"\n\n"
 
@@ -175,21 +187,47 @@ async def _blocking_with_billing(
     payload: dict[str, Any],
     request_id: str,
     started: float,
+    invocation: billing.Invocation,
 ) -> JSONResponse:
-    body = await providers.chat_completion(payload)
-    tokens = usage.token_fields(body.get("usage"))
-    await billing.settle(
-        db,
-        principal,
-        request_id,
-        model=payload["model"],
-        status="success",
-        started=started,
-        tokens=tokens,
-        prompt_chars=usage.prompt_chars(payload),
-        completion_chars=len(usage.answer_text(body)),
-    )
-    return JSONResponse(body)
+    try:
+        try:
+            body = await providers.chat_completion(payload, invocation=invocation)
+        except UpstreamError as exc:
+            await billing.settle(
+                db,
+                principal,
+                request_id,
+                model=payload["model"],
+                status="error",
+                error_code=exc.code,
+                started=started,
+                prompt_chars=usage.prompt_chars(payload),
+                invocation=invocation,
+            )
+            return error_response(exc, request_id)
+        tokens = usage.token_fields(body.get("usage"))
+        await billing.settle(
+            db,
+            principal,
+            request_id,
+            model=payload["model"],
+            status="success",
+            started=started,
+            tokens=tokens,
+            prompt_chars=usage.prompt_chars(payload),
+            completion_chars=len(usage.answer_text(body)),
+            has_output=usage.has_message_output(body),
+            invocation=invocation,
+        )
+        return JSONResponse(body)
+    except asyncio.CancelledError:
+        await billing.finish(db, invocation, status="cancelled", error_code="CancelledError")
+        raise
+    except Exception as exc:
+        await billing.finish(
+            db, invocation, status="error", error_code=type(exc).__name__
+        )
+        raise
 
 
 _settle_tasks: set[asyncio.Task[None]] = set()
@@ -200,28 +238,16 @@ async def _settle_in_own_session(
     principal: Principal,
     request_id: str,
     *,
-    model: str,
-    status: str,
-    error_code: str | None,
-    started: float,
-    first_token_ms: int | None,
-    tokens: dict[str, int | None] | None,
-    prompt_chars: int,
-    completion_chars: int,
+    invocation: billing.Invocation | None = None,
+    **fields: Any,
 ) -> None:
     async with SessionLocal() as db:
         await billing.settle(
             db,
             principal,
             request_id,
-            model=model,
-            status=status,
-            error_code=error_code,
-            started=started,
-            first_token_ms=first_token_ms,
-            tokens=tokens,
-            prompt_chars=prompt_chars,
-            completion_chars=completion_chars,
+            invocation=invocation,
+            **fields,
         )
 
 
@@ -240,9 +266,15 @@ def _settle_done(task: asyncio.Task[None]) -> None:
         )
 
 
-def _spawn_settle(principal: Principal, request_id: str, **fields: Any) -> asyncio.Task[None]:
+def _spawn_settle(
+    principal: Principal,
+    request_id: str,
+    *,
+    invocation: billing.Invocation | None = None,
+    **fields: Any,
+) -> asyncio.Task[None]:
     task = asyncio.create_task(
-        _settle_in_own_session(principal, request_id, **fields),
+        _settle_in_own_session(principal, request_id, invocation=invocation, **fields),
         name=f"ai-settle:{request_id}",
     )
     _settle_tasks.add(task)
@@ -276,11 +308,16 @@ async def drain_settles(timeout: float | None = None) -> bool:
 
 class _SettledStream:
     def __init__(
-        self, source: AsyncGenerator[bytes, None], finish: Callable[[], asyncio.Task[None]]
+        self,
+        source: AsyncGenerator[bytes, None],
+        finish: Callable[[], asyncio.Task[None]],
+        cancel: Callable[[], None],
     ) -> None:
         self._source = source
         self._finish = finish
+        self._cancel = cancel
         self._finished = False
+        self._cancelled = False
         self._task: asyncio.Task[None] | None = None
 
     def __aiter__(self) -> _SettledStream:
@@ -293,6 +330,11 @@ class _SettledStream:
         self._task = self._finish()
         return self._task
 
+    def _cancel_once(self) -> None:
+        if not self._cancelled and not self._finished:
+            self._cancelled = True
+            self._cancel()
+
     async def __anext__(self) -> bytes:
         try:
             return await self._source.__anext__()
@@ -302,10 +344,12 @@ class _SettledStream:
                 await asyncio.wait({task})
             raise
         except BaseException:
+            self._cancel_once()
             self._finish_once()
             raise
 
     async def aclose(self) -> None:
+        self._cancel_once()
         self._finish_once()
         try:
             await self._source.aclose()
@@ -367,40 +411,36 @@ async def handle_chat(
             request_id,
         )
 
-    model = clean["model"]
-    estimated_prompt_chars = usage.prompt_chars(clean)
     blocking_payload = {
         key: value for key, value in clean.items() if key not in ("stream", "stream_options")
     }
+    try:
+        invocation = await billing.prepare(
+            db,
+            principal,
+            request_id,
+            payload=clean,
+            endpoint="chat",
+            allow_tools=allow_tools,
+            started=started,
+        )
+    except quota.QuotaError as exc:
+        return quota_response(exc, request_id)
+    except UpstreamError as exc:
+        return error_response(exc, request_id)
+
+    model = invocation.model
+    estimated_prompt_chars = usage.prompt_chars(invocation.payload)
 
     if not clean.get("stream"):
-        try:
-            return await _blocking_with_billing(db, principal, blocking_payload, request_id, started)
-        except UpstreamError as exc:
-            await billing.settle(
-                db,
-                principal,
-                request_id,
-                model=model,
-                status="error",
-                error_code=exc.code,
-                started=started,
-                prompt_chars=estimated_prompt_chars,
-            )
-            return error_response(exc, request_id)
-
-    slots = _get_slots()
-    await slots.acquire(quota.PLAN_RANK.get(principal.plan, 0))
-    released = False
-
-    def _release() -> None:
-        nonlocal released
-        if not released:
-            released = True
-            slots.release()
+        return await _blocking_with_billing(
+            db, principal, blocking_payload, request_id, started, invocation
+        )
 
     meta: dict[str, Any] = {}
-    stream_iter = providers.chat_completion_stream(clean, meta)
+    stream_iter = providers.chat_completion_stream(
+        clean, meta, invocation=invocation
+    )
     first: bytes | None = None
     try:
         first = await stream_iter.__anext__()
@@ -408,7 +448,6 @@ async def handle_chat(
         first = b""
         stream_iter = None
     except UpstreamError as exc:
-        _release()
         rejection = str(meta.get("error_body") or b"").lower()
         unsupported = exc.code == "AI_TOOLS_UNSUPPORTED" or (
             clean.get("tools") and "tool" in rejection and any(
@@ -419,12 +458,12 @@ async def handle_chat(
             exc = UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
             await billing.settle(
                 db, principal, request_id, model=model, status="error", error_code=exc.code,
-                started=started, prompt_chars=estimated_prompt_chars,
+                started=started, prompt_chars=estimated_prompt_chars, invocation=invocation,
             )
             return error_response(exc, request_id)
         try:
             response = await _blocking_with_billing(
-                db, principal, blocking_payload, request_id, started
+                db, principal, blocking_payload, request_id, started, invocation
             )
         except UpstreamError as fallback_exc:
             await billing.settle(
@@ -436,11 +475,28 @@ async def handle_chat(
                 error_code=fallback_exc.code,
                 started=started,
                 prompt_chars=estimated_prompt_chars,
+                invocation=invocation,
             )
             return error_response(fallback_exc, request_id)
         return _wrap_json_as_sse(response, request_id)
-    except BaseException:
-        _release()
+    except BaseException as exc:
+        try:
+            await billing.settle(
+                db,
+                principal,
+                request_id,
+                model=model,
+                status="cancelled",
+                error_code=type(exc).__name__,
+                started=started,
+                prompt_chars=estimated_prompt_chars,
+                invocation=invocation,
+            )
+        finally:
+            try:
+                await stream_iter.aclose()
+            except Exception:
+                pass
         raise
 
     content_type = str(meta.get("content_type") or "").lower()
@@ -457,6 +513,8 @@ async def handle_chat(
         "error_code": None,
         "first_token_ms": int((time.monotonic() - started) * 1000) if first else None,
         "json_result": None,
+        "cancelled": False,
+        "has_output": False,
     }
 
     async def _upstream_chunks() -> AsyncGenerator[bytes, None]:
@@ -468,18 +526,21 @@ async def handle_chat(
             yield piece
 
     def _finish() -> asyncio.Task[None]:
-        _release()
         tracker.close()
+        invocation.release_slot()
         if json_body:
             result = state["json_result"] or {}
             tokens = usage.token_fields(result.get("usage"))
             completion_chars = len(usage.answer_text(result))
+            output = state["has_output"] or usage.has_message_output(result)
         else:
             tokens = tracker.fields
             completion_chars = tracker.content_chars
+            output = state["has_output"] or tracker.has_output
         return _spawn_settle(
             principal,
             request_id,
+            invocation=invocation,
             model=model,
             status=state["status"],
             error_code=state["error_code"],
@@ -488,24 +549,40 @@ async def handle_chat(
             tokens=tokens,
             prompt_chars=estimated_prompt_chars,
             completion_chars=completion_chars,
+            has_output=bool(output),
         )
 
+    def _cancel() -> None:
+        state["cancelled"] = True
+        if state["status"] == "success":
+            state["status"] = "cancelled"
+
     async def generate() -> AsyncGenerator[bytes, None]:
+        settings = ai_settings()
         try:
             if json_body:
                 raw = bytearray(first or b"")
+                if len(raw) > settings.max_response_bytes:
+                    raise UpstreamError("AI_UPSTREAM_ERROR", 502)
                 if stream_iter is not None:
                     async for piece in stream_iter:
                         raw.extend(piece)
+                        if len(raw) > settings.max_response_bytes:
+                            raise UpstreamError("AI_UPSTREAM_ERROR", 502)
                 parsed = json.loads(bytes(raw).decode("utf-8", "replace"))
                 if not isinstance(parsed, dict):
                     raise UpstreamError("AI_UPSTREAM_ERROR", 502)
                 state["json_result"] = parsed
+                state["has_output"] = usage.has_message_output(parsed)
                 yield sse_data_frame(parsed)
                 yield DONE_FRAME
             else:
                 async for chunk in _upstream_chunks():
                     tracker.feed(chunk)
+                    if tracker.content_chars > settings.max_response_chars:
+                        raise UpstreamError("AI_UPSTREAM_ERROR", 502)
+                    if chunk:
+                        state["has_output"] = tracker.has_output
                     if state["first_token_ms"] is None and chunk:
                         state["first_token_ms"] = int((time.monotonic() - started) * 1000)
                     yield chunk
@@ -525,7 +602,7 @@ async def handle_chat(
                     pass
 
     return _SettledResponse(
-        _SettledStream(generate(), _finish),
+        _SettledStream(generate(), _finish, _cancel),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

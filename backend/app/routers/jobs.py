@@ -4,11 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.quota import PLAN_RANK
 from app.core.deps import CurrentUser, apply_cursor, apply_user_scope, get_current_user
 from app.db.engine import get_db
 from app.models import Job
 from app.schemas.jobs import JobOut
+from app.services.job_admission import admit_job
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
@@ -21,18 +21,9 @@ async def _enqueue_job(
     kind: str,
     params: dict | None = None,
     prompt_version: str = "v1",
+    reset_read_txn: bool = False,
 ) -> Job:
-    job = Job(
-        user_id=user.id,
-        kind=kind,
-        params=params or {},
-        status="pending",
-        priority=PLAN_RANK.get(user.plan, 0),
-        prompt_version=prompt_version,
-    )
-    db.add(job)
-    await db.flush()
-    return job
+    return await admit_job(db, user, kind, params, prompt_version, reset_read_txn)
 
 
 async def create_job(
@@ -42,7 +33,7 @@ async def create_job(
     params: dict | None = None,
     prompt_version: str = "v1",
 ) -> Job:
-    job = await _enqueue_job(db, user, kind, params, prompt_version)
+    job = await _enqueue_job(db, user, kind, params, prompt_version, reset_read_txn=True)
     await db.commit()
     await db.refresh(job)
     return job

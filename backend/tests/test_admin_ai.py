@@ -255,15 +255,18 @@ def test_keys_list_patch_and_revoke(client: TestClient) -> None:
     assert all(row["id"] != key_id for row in client.get(f"{BASE}/keys", headers=OWNER).json()["items"])
 
 
-def test_status_reports_registry_and_slots(client: TestClient) -> None:
+@pytest.mark.parametrize("configured", [True, False])
+def test_status_reports_registry_and_slots(client: TestClient, monkeypatch, configured: bool) -> None:
+    monkeypatch.setattr(ai_settings(), "upstream_api_key", "synthetic-test-key" if configured else "")
     ensure_owner(client)
     body = client.get(f"{BASE}/status", headers=OWNER).json()
     assert body["modelCount"] >= 1
-    assert body["providersEnabled"] == 0
+    assert body["providersEnabled"] == (1 if configured else 0)
+    assert body["upstreamConfigured"] is configured
     assert body["rateLimitStore"] in ("memory", "redis")
     assert body["slots"]["limit"] >= 1
     assert body["slots"]["inUse"] == 0
-    assert body["defaultModel"] == ai_settings().default_model
+    assert body["defaultModel"] == (ai_settings().default_model if configured else None)
 
 
 def test_seed_models_is_idempotent(client: TestClient) -> None:

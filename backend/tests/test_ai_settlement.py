@@ -25,7 +25,7 @@ def _frame(payload):
 
 
 def _serve(stream):
-    def fake_stream(payload, meta):
+    def fake_stream(payload, meta, invocation=None):
         meta["content_type"] = "text/event-stream"
         return stream
 
@@ -66,12 +66,12 @@ async def _consume(response):
 
 
 def _gated_consume(entered, release):
-    real = quota.consume
+    real = quota.settle_reservation
 
-    async def consume(db, user_id, plan, amount):
+    async def consume(db, reservation_id, billed_units):
         entered.set()
         await release.wait()
-        return await real(db, user_id, plan, amount)
+        return await real(db, reservation_id, billed_units)
 
     return consume
 
@@ -80,7 +80,7 @@ def test_cancel_during_settle_keeps_usage_and_quota():
     async def scenario(monkeypatch):
         entered = asyncio.Event()
         release = asyncio.Event()
-        monkeypatch.setattr(quota, "consume", _gated_consume(entered, release))
+        monkeypatch.setattr(quota, "settle_reservation", _gated_consume(entered, release))
         monkeypatch.setattr(
             providers, "chat_completion_stream", _serve(FakeStream([_frame(CONTENT), _frame(USAGE)]))
         )
@@ -129,7 +129,7 @@ def test_repeated_cancel_during_close_settles_once():
             [_frame(CONTENT), _frame(USAGE)],
             close_gate=(close_entered, close_release),
         )
-        monkeypatch.setattr(quota, "consume", _gated_consume(consume_entered, consume_release))
+        monkeypatch.setattr(quota, "settle_reservation", _gated_consume(consume_entered, consume_release))
         monkeypatch.setattr(providers, "chat_completion_stream", _serve(stream))
 
         baseline = gateway._get_slots().in_use
@@ -174,7 +174,7 @@ def test_settle_uses_own_session_after_request_session_closed():
     async def scenario(monkeypatch):
         entered = asyncio.Event()
         release = asyncio.Event()
-        monkeypatch.setattr(quota, "consume", _gated_consume(entered, release))
+        monkeypatch.setattr(quota, "settle_reservation", _gated_consume(entered, release))
         monkeypatch.setattr(
             providers, "chat_completion_stream", _serve(FakeStream([_frame(CONTENT), _frame(USAGE)]))
         )
@@ -509,8 +509,9 @@ def test_client_disconnect_settles_once_without_usage():
         async with SessionLocal() as db:
             log = (await db.scalars(select(AiUsageLog))).one()
             assert log.request_id == "req-disconnect"
-            assert log.status == "success"
+            assert log.status == "cancelled"
             assert log.total_tokens is None
+            assert log.has_output is True
             snap = await quota.snapshot(db, user_id, "free")
             assert snap["fuel"]["used"] == log.units
 

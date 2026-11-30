@@ -1166,7 +1166,12 @@ async def _stream_chat(
     tool_state = ToolState(
         allowed_courseware_ids={
             token for token in payload.library_item_ids if token.partition(":")[0] == "courseware"
-        }
+        },
+        allowed_asset_ids={
+            int(token.partition(":")[2])
+            for token in payload.library_item_ids
+            if token.partition(":")[0] == "asset" and token.partition(":")[2].isdigit()
+        },
     )
     channel: asyncio.Queue = asyncio.Queue()
     downstream: dict[str, StreamingResponse | None] = {"response": None}

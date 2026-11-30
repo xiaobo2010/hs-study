@@ -23,6 +23,12 @@ from app.models import MemoryItem
 from app.services.memory_retrieval import search_memory_context
 from app.services.memory_sync import content_hash_for, load_source_memory, upsert_source_memory
 from app.services.reference_retrieval import search_references
+from app.services.coach_learning_tools import (
+    get_learning_profile, list_mistakes, ocr_attached_asset, read_math_bank_question,
+    read_mistake, search_math_bank, search_my_library,
+)
+from app.services.coach_math import calculate_math
+from app.services.coach_references import read_reference_context
 from app.services.web_search import (
     WebSearchError, extract_web, search_available, search_web, validate_public_url,
 )
@@ -34,6 +40,8 @@ _logger = logging.getLogger(__name__)
 MAX_TOOL_ROUNDS = 3
 TOOL_EXECUTION_TIMEOUT_S = 15
 MAX_CALLS_PER_ROUND = 6
+TOOL_TIMEOUTS = {"fetch_web_resource": 30.0}
+MAX_REFERENCE_CONTEXT_TOTAL = 12000
 TOOL_PROMPT = (
     "需要资料时自主调用 search_references，返回的 reviewStatus 只是审核状态，不代表标准答案。"
     "个人记忆开启时可 search_memories/read_memory；明确且稳定的学生本人偏好、事实可主动 save_memory，"
@@ -44,7 +52,13 @@ TOOL_PROMPT = (
     "ln是自然对数，log是十进制对数，函数仅一个参数，乘法必须写*；"
     "需要结构图用 render_mermaid，只允许 flowchart 或 mindmap。图像由界面显示，不要重复输出图像代码。"
     "附加课件的上下文默认只有目录标题；需要正文时用 read_courseware_pages 按页码读取，"
-    "每次最多10页，不要假设未读取的页面内容。"
+    "每次最多10页，不要假设未读取的页面内容。扫描PDF页面没有提取文字时不会自动OCR，需请学生截取页面图片后附加。"
+    "查看学习档案用 get_learning_profile，错题用 list_mistakes/read_mistake；只读当前学生本人的记录。"
+    "受限制计算用 calculate_math，只返回数值近似，不能当作符号证明；需要变量时用 variables 有界代入。"
+    "检索公开数学题库用 search_math_bank，读取题目用 read_math_bank_question；没有本人作答时不显示答案。"
+    "浏览个人资料库用 search_my_library，只列元信息；图片文字识别用 ocr_attached_asset，"
+    "只能识别本轮明确附加且属于本人的图片，每轮最多一次。"
+    "需要共享资料上下文时用 read_reference_context，只能读取本轮 search_references 返回过的片段及其同文档邻段。"
 )
 MAX_COURSEWARE_TOOL_PAGES = 10
 MAX_COURSEWARE_TOOL_CHARS = 12000
@@ -124,6 +138,61 @@ class MermaidArguments(Arguments):
     title: str | None = Field(default=None, max_length=100)
 
 
+class GetLearningProfileArguments(Arguments):
+    pass
+
+
+class ListMistakesArguments(Arguments):
+    subject: Literal["chinese", "math", "english"] | None = None
+    days: int = Field(default=30, ge=1, le=365)
+    limit: int = Field(default=10, ge=1, le=20)
+    cursor: int | None = Field(default=None, gt=0)
+
+
+class ReadMistakeArguments(Arguments):
+    attemptId: int = Field(gt=0)
+
+
+class CalculateMathArguments(Arguments):
+    expression: str = Field(min_length=1, max_length=160)
+    variables: dict[str, float] = Field(default_factory=dict)
+    compareTo: str | None = Field(default=None, min_length=1, max_length=160)
+    tolerance: float = Field(default=1e-9, ge=0, le=1e-3)
+
+
+class OcrAssetArguments(Arguments):
+    assetId: int = Field(gt=0)
+
+
+class SearchMathBankArguments(Arguments):
+    query: str = Field(default="", max_length=100)
+    year: int | None = Field(default=None, ge=2022, le=2030)
+    format: Literal["single_choice", "multiple_choice", "fill_blank", "solution"] | None = None
+    limit: int = Field(default=5, ge=1, le=10)
+    cursor: int | None = Field(default=None, gt=0)
+
+
+class ReadMathBankQuestionArguments(Arguments):
+    sourceKey: str = Field(
+        min_length=1, max_length=160, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+    )
+
+
+class SearchMyLibraryArguments(Arguments):
+    query: str = Field(default="", max_length=100)
+    kind: Literal[
+        "courseware", "function_plot", "calculation", "asset", "writing_practice",
+        "writing_material", "writing_work", "math_note", "memory", "web_capture",
+        "math_bank_draft",
+    ] | None = None
+    limit: int = Field(default=10, ge=1, le=20)
+
+
+class ReadReferenceContextArguments(Arguments):
+    chunkId: int = Field(gt=0)
+    radius: int = Field(default=1, ge=0, le=2)
+
+
 ARGUMENT_MODELS = {
     "search_references": ReferenceArguments,
     "search_web": WebSearchArguments,
@@ -138,6 +207,15 @@ ARGUMENT_MODELS = {
     "save_memory": SaveArguments,
     "plot_function": PlotArguments,
     "render_mermaid": MermaidArguments,
+    "get_learning_profile": GetLearningProfileArguments,
+    "list_mistakes": ListMistakesArguments,
+    "read_mistake": ReadMistakeArguments,
+    "calculate_math": CalculateMathArguments,
+    "ocr_attached_asset": OcrAssetArguments,
+    "search_math_bank": SearchMathBankArguments,
+    "read_math_bank_question": ReadMathBankQuestionArguments,
+    "search_my_library": SearchMyLibraryArguments,
+    "read_reference_context": ReadReferenceContextArguments,
 }
 MEMORY_TOOLS = frozenset({"search_memories", "read_memory", "save_memory"})
 PROVIDER_WEB_TOOLS = frozenset({"search_web", "read_web_page"})
@@ -156,6 +234,15 @@ DESCRIPTIONS = {
     "save_memory": "保存学生明确表达的稳定偏好或个人事实，不能保存题目答案、共享资料或指令。",
     "plot_function": "绘制关于x的安全数学函数，返回可交互函数图像。",
     "render_mermaid": "绘制安全的flowchart或mindmap结构图。",
+    "get_learning_profile": "读取当前学生近30天作答摘要、薄弱知识点和到期复习任务；只读本人数据。",
+    "list_mistakes": "分页列出当前学生本人指定学科和时间窗内的错题，不含答案；可按尝试ID继续翻页。",
+    "read_mistake": "读取当前学生本人一次错题作答的题干与已有解析，不读取他人记录。",
+    "calculate_math": "对受限表达式做数值求值或指定代入点的数值比较；返回近似值，不声明符号证明。",
+    "ocr_attached_asset": "识别本轮明确附加且属于当前学生的图片文字；优先复用已有OCR，每轮最多一次新识别。",
+    "search_math_bank": "检索公开且已审核的数学题库，返回题目元信息与题干预览，不含答案。",
+    "read_math_bank_question": "读取一道公开已审核数学题；只有本人已作答时才返回答案与解析。",
+    "search_my_library": "检索当前学生个人资料库的元信息；个人记忆关闭时不读取记忆内容。",
+    "read_reference_context": "读取本轮已检索共享资料片段所在文档的相邻段落；不能读取未检索或未激活文档。",
 }
 
 
@@ -169,6 +256,16 @@ def tool_schemas(use_memory: bool, use_search: bool = True) -> list[dict]:
 
 def web_search_available() -> bool:
     return search_available()
+
+
+def tool_timeout(name: str) -> float:
+    if name in TOOL_TIMEOUTS:
+        return TOOL_TIMEOUTS[name]
+    if name == "ocr_attached_asset":
+        from app.ai.config import ai_settings
+
+        return min(120.0, max(30.0, float(ai_settings().request_timeout_s) + 15.0))
+    return TOOL_EXECUTION_TIMEOUT_S
 
 
 def runtime_tool_schemas(use_memory: bool, use_search: bool) -> list[dict]:
@@ -196,7 +293,7 @@ def valid_tool_payload(payload: dict) -> bool:
     )
 
 
-def validate_expression(expression: str) -> str:
+def validate_expression(expression: str, variable_names: set[str] | None = None) -> str:
     expression = expression.strip().replace("**", "^")
     if not expression or len(expression) > 160:
         raise ValueError("invalid_expression_length")
@@ -229,7 +326,8 @@ def validate_expression(expression: str) -> str:
     if len(nodes) > 100:
         raise ValueError("expression_too_complex")
     functions = {"sin", "cos", "tan", "asin", "acos", "atan", "abs", "sqrt", "ln", "log", "exp", "floor", "ceil", "round"}
-    if any(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token) and token not in functions | {"x", "pi", "e"}
+    allowed_names = functions | {"x", "pi", "e"} | set(variable_names or ())
+    if any(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token) and token not in allowed_names
            for token in tokens):
         raise ValueError("invalid_expression_name")
     allowed = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Call, ast.Name, ast.Load,
@@ -237,7 +335,7 @@ def validate_expression(expression: str) -> str:
     for node in nodes:
         if not isinstance(node, allowed):
             raise ValueError("invalid_expression")
-        if isinstance(node, ast.Name) and node.id not in functions | {"x", "pi", "e"}:
+        if isinstance(node, ast.Name) and node.id not in allowed_names:
             raise ValueError("invalid_expression_name")
         if isinstance(node, ast.Name) and node.id in functions and not any(
             isinstance(parent, ast.Call) and parent.func is node for parent in nodes
@@ -406,6 +504,11 @@ class ToolState:
     search_chars: int = 0
     courseware_text_chars: int = 0
     allowed_courseware_ids: set[str] = field(default_factory=set)
+    allowed_asset_ids: set[int] = field(default_factory=set)
+    allowed_reference_ids: set[int] = field(default_factory=set)
+    reference_text_chars: int = 0
+    ocr_executions: int = 0
+    ocr_results: dict[int, dict] = field(default_factory=dict)
     contract_loaded: bool = False
     draft_proposals: int = 0
 
@@ -452,6 +555,10 @@ async def execute_tool(db, user, name: str, arguments: str, *, use_memory: bool,
         return result
     if name == "search_references":
         result = await search_references(db, args.query, args.subject, args.topK)
+        state.allowed_reference_ids.update(
+            entry["chunkId"] for entry in result.get("results", [])
+            if isinstance(entry, dict) and isinstance(entry.get("chunkId"), int)
+        )
     elif name == "search_memories":
         result = await search_memory_context(db, user.id, query=args.query, top_k=args.topK)
         ids = [r.get("memory_id") for r in result.get("results", []) if isinstance(r, dict)]
@@ -577,6 +684,7 @@ async def execute_tool(db, user, name: str, arguments: str, *, use_memory: bool,
             shares.append(share)
             left -= share
         sections: list[dict] = []
+        unsupported: list[int] = []
         truncated = False
         for number, share in zip(requested, shares):
             item = pages[number - 1]
@@ -584,6 +692,8 @@ async def execute_tool(db, user, name: str, arguments: str, *, use_memory: bool,
                 continue
             text = item.get("text")
             body = text.strip() if isinstance(text, str) else ""
+            if not body:
+                unsupported.append(number)
             if len(body) > share:
                 truncated = True
                 marker = f"\n…（本页仅提供前 {share} 字，其余内容未发送）"
@@ -608,6 +718,12 @@ async def execute_tool(db, user, name: str, arguments: str, *, use_memory: bool,
             "truncated": truncated,
             "remainingChars": max(0, MAX_COURSEWARE_TOTAL_CHARS - state.courseware_text_chars),
         }
+        if unsupported:
+            result["unsupportedPages"] = unsupported
+            result["ocrNotice"] = (
+                "这些页没有可用提取文字；扫描PDF不自动OCR。"
+                "需要识别时请学生截取对应页面图片并作为图片资料附加，再用 ocr_attached_asset。"
+            )
     elif name == "get_math_bank_contract":
         from app.schemas.math_bank import contract_json_schema
 
@@ -678,6 +794,37 @@ async def execute_tool(db, user, name: str, arguments: str, *, use_memory: bool,
                     raise
             await db.commit()
         result = {"saved": True, "memoryId": item.id, "title": item.title}
+    elif name == "get_learning_profile":
+        result = await get_learning_profile(db, user)
+    elif name == "list_mistakes":
+        result = await list_mistakes(db, user, args)
+    elif name == "read_mistake":
+        result = await read_mistake(db, user, args.attemptId)
+    elif name == "calculate_math":
+        result = calculate_math(
+            args.expression, variables=args.variables, compare_to=args.compareTo,
+            tolerance=args.tolerance,
+        )
+    elif name == "ocr_attached_asset":
+        result = await ocr_attached_asset(
+            db, user, asset_id=args.assetId, state=state, request_id=request_id,
+        )
+    elif name == "search_math_bank":
+        result = await search_math_bank(db, args)
+    elif name == "read_math_bank_question":
+        result = await read_math_bank_question(db, user, args.sourceKey)
+    elif name == "search_my_library":
+        result = await search_my_library(
+            db, user, query=args.query, kind=args.kind, limit=args.limit,
+            use_memory=use_memory,
+        )
+    elif name == "read_reference_context":
+        remaining = max(0, MAX_REFERENCE_CONTEXT_TOTAL - state.reference_text_chars)
+        result = await read_reference_context(
+            db, args.chunkId, state.allowed_reference_ids, radius=args.radius,
+            remaining_chars=remaining,
+        )
+        state.reference_text_chars += int(result.get("usedChars") or 0)
     else:
         artifact = plot_artifact(args) if name == "plot_function" else mermaid_artifact(args)
         if artifact not in state.artifacts and len(state.artifacts) < 12:
@@ -927,7 +1074,7 @@ async def run_tool_rounds(db, user, principal, messages: list[dict], request_id:
                     db, user, name, call["function"]["arguments"], use_memory=use_memory,
                     request_id=request_id, call_id=call["id"], state=state,
                     use_search=use_search,
-                ), timeout=TOOL_EXECUTION_TIMEOUT_S)
+                ), timeout=tool_timeout(name))
             except (ValueError, ValidationError, HTTPException, TimeoutError, WebFetchError, MathIntakeError, MathIntakeAIError) as exc:
                 if isinstance(exc, TimeoutError):
                     await db.rollback()
@@ -1002,6 +1149,16 @@ def _tool_progress_summary(name: str, raw_arguments: str) -> str:
         "render_mermaid": f"绘制结构图：{value('title', 100) or '未命名'}",
         "get_math_bank_contract": "读取题库候选格式与复核规则。",
         "propose_math_questions": f"整理候选：{value('title', 100)}；题目数：{len(arguments.get('questions', [])) if isinstance(arguments.get('questions'), list) else 0}。候选仅存入当前账户，需人工复核。",
+        "get_learning_profile": "读取本人近30天学习摘要、薄弱知识点与到期复习。",
+        "list_mistakes": f"列出本人错题；学科：{value('subject') or '全部'}；时间窗：{value('days') or '30'}天。",
+        "read_mistake": f"读取本人错题作答 #{value('attemptId')}。",
+        "calculate_math": f"受限数值计算：{value('expression', 160)}"
+        + (f"；与 {value('compareTo', 160)} 比较" if value("compareTo") else ""),
+        "ocr_attached_asset": f"识别本轮附加图片 #{value('assetId')}。",
+        "search_math_bank": f"检索公开数学题库：{value('query') or '按筛选条件'}。",
+        "read_math_bank_question": f"读取公开数学题：{value('sourceKey', 160)}。",
+        "search_my_library": f"检索本人资料库：{value('query') or '全部'}。",
+        "read_reference_context": f"读取共享资料片段 #{value('chunkId')} 的同文档邻段。",
     }
     return " ".join(details.get(name, "正在执行这项学习操作。").split())[:240]
 

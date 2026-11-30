@@ -89,7 +89,7 @@ def test_chat_requires_plan_for_gated_model(client, monkeypatch):
     assert denied.status_code == 403
     assert denied.json()["error"]["code"] == "plan_required"
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return {"choices": [{"message": {"content": "ok"}}], "usage": {"total_tokens": 10}}
 
     monkeypatch.setattr(gateway.providers, "chat_completion", fake_completion)

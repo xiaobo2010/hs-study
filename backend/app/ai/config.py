@@ -31,6 +31,15 @@ class AiSettings(BaseSettings):
     rate_multiplier_premium: int = 3
     rate_multiplier_ultra: int = 5
     rate_multiplier_owner: int = 0
+    max_messages: int = 100
+    max_message_chars: int = 100_000
+    max_prompt_chars: int = 200_000
+    max_output_default: int = 4096
+    max_output_cap: int = 32_768
+    max_image_parts: int = 8
+    image_token_budget: int = 1600
+    max_response_bytes: int = 4 * 1024 * 1024
+    max_response_chars: int = 1_000_000
     ocr_mode: str = "auto"
     ocr_vision_model: str = ""
     ocr_vision_prompt: str = "逐行识别并输出图片中的所有文字，保留原有换行与段落，不要添加任何解释。"

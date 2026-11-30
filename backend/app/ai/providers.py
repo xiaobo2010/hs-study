@@ -8,9 +8,12 @@ from typing import Any, AsyncGenerator
 
 import httpx
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai import usage
 from app.ai.config import ai_settings
 from app.ai.provider_crypto import ProviderKeyError, decrypt_key
+from app.ai.registry import env_model_rate
 from app.db.engine import SessionLocal
 from app.models.ai import AiModel, AiProvider
 
@@ -30,6 +33,12 @@ _ERROR_MESSAGES = {
     "AI_MODEL_REQUIRED": "model is required",
     "AI_MODEL_NOT_BOUND": "model is not bound to an enabled upstream",
     "AI_REASONING_UNSUPPORTED": "model does not support the requested reasoning effort",
+    "AI_BAD_REQUEST": "body must be a JSON object",
+    "AI_TOOLS_UNSUPPORTED": "tool calling is restricted to Coach",
+    "AI_MODEL_NOT_ALLOWED": "model is not in the allowlist",
+    "AI_CONTEXT_TOO_LARGE": "prompt exceeds the model context window",
+    "AI_MAX_TOKENS_INVALID": "max tokens is outside the model limits",
+    "AI_MESSAGE_TOO_LARGE": "message text exceeds the limit",
 }
 
 
@@ -46,6 +55,7 @@ class ProviderCandidate:
     id: int | None
     base_url: str
     api_key: str
+    name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +65,14 @@ class ModelRoute:
     capabilities: frozenset[str] = frozenset()
     reasoning_efforts: tuple[str, ...] = ()
     default_reasoning_effort: str | None = None
+    model_id: int | None = None
+    model_name: str | None = None
+    provider_id: int | None = None
+    provider_name: str | None = None
+    rate: float = 1.0
+    context_window: int | None = None
+    max_output_tokens: int | None = None
+    rating_target_id: int | None = None
 
 
 def _client(candidate: ProviderCandidate) -> httpx.AsyncClient:
@@ -110,63 +128,85 @@ def _candidate_from_row(row: AiProvider) -> ProviderCandidate | None:
         api_key = decrypt_key(row.key_encrypted)
     except ProviderKeyError:
         return None
-    return ProviderCandidate(id=row.id, base_url=row.base_url, api_key=api_key)
+    return ProviderCandidate(id=row.id, base_url=row.base_url, api_key=api_key, name=row.name)
 
 
-async def _resolve_model_route(model: str) -> ModelRoute:
+async def resolve_route(
+    db: AsyncSession, model: str, *, require_channel: bool = True
+) -> ModelRoute:
     """Resolve a platform model id to exactly one bound upstream.
 
     A model bound to a provider never fails over to another provider: an outage must
     surface instead of silently sending traffic to an upstream that was not bound.
     Unbound legacy rows keep working only for the historical single-upstream/env setup.
     """
-    async with SessionLocal() as db:
-        if not model:
-            raise UpstreamError("AI_MODEL_REQUIRED", 400)
-        row = await db.scalar(select(AiModel).where(AiModel.name == model))
-        total = int(await db.scalar(select(func.count()).select_from(AiProvider)) or 0)
-        enabled_rows = (
-            list(
-                (
-                    await db.scalars(
-                        select(AiProvider)
-                        .where(AiProvider.enabled.is_(True))
-                        .order_by(AiProvider.priority, AiProvider.id)
-                    )
-                ).all()
-            )
-            if total
-            else []
+    if not model:
+        raise UpstreamError("AI_MODEL_REQUIRED", 400)
+    row = await db.scalar(select(AiModel).where(AiModel.name == model))
+    total = int(await db.scalar(select(func.count()).select_from(AiProvider)) or 0)
+    enabled_rows = (
+        list(
+            (
+                await db.scalars(
+                    select(AiProvider)
+                    .where(AiProvider.enabled.is_(True))
+                    .order_by(AiProvider.priority, AiProvider.id)
+                )
+            ).all()
         )
+        if total
+        else []
+    )
+    if row is not None and not row.enabled:
+        raise UpstreamError("AI_MODEL_NOT_ALLOWED", 400)
 
-        if row is not None and row.provider_id is not None:
-            provider = next((item for item in enabled_rows if item.id == row.provider_id), None)
-            candidate = _candidate_from_row(provider) if provider is not None else None
-            if candidate is None:
-                raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
-            return _route_from_row(row, (candidate,), row.upstream_name)
-
-        if row is not None:
-            if (row.upstream_name or "").strip():
-                raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
-            if total == 0:
-                env = _env_candidate()
-                if env is None:
-                    raise UpstreamError("AI_NO_PROVIDER", 503)
-                return _route_from_row(row, (env,), row.name)
-            if total == 1 and len(enabled_rows) == 1:
-                candidate = _candidate_from_row(enabled_rows[0])
-                if candidate is None:
-                    raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
-                return _route_from_row(row, (candidate,), row.name)
+    if row is not None and row.provider_id is not None:
+        provider = next((item for item in enabled_rows if item.id == row.provider_id), None)
+        candidate = _candidate_from_row(provider) if provider is not None else None
+        if candidate is None:
             raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
+        return _route_from_row(row, (candidate,), row.upstream_name)
 
+    if row is not None:
+        if (row.upstream_name or "").strip():
+            raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
         if total == 0:
             env = _env_candidate()
             if env is None:
-                raise UpstreamError("AI_NO_PROVIDER", 503)
-            return ModelRoute(candidates=(env,), upstream_model=model)
+                if require_channel:
+                    raise UpstreamError("AI_NO_PROVIDER", 503)
+                return _route_from_row(row, (), row.name)
+            return _route_from_row(row, (env,), row.name)
+        if total == 1 and len(enabled_rows) == 1:
+            candidate = _candidate_from_row(enabled_rows[0])
+            if candidate is None:
+                raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
+            return _route_from_row(row, (candidate,), row.name)
         raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
+
+    if total == 0:
+        env = _env_candidate()
+        if env is None:
+            if require_channel:
+                raise UpstreamError("AI_NO_PROVIDER", 503)
+            return ModelRoute(
+                candidates=(),
+                upstream_model=model,
+                model_name=model,
+                rate=env_model_rate(model),
+            )
+        return ModelRoute(
+            candidates=(env,),
+            upstream_model=model,
+            model_name=model,
+            rate=env_model_rate(model),
+        )
+    raise UpstreamError("AI_MODEL_NOT_BOUND", 503)
+
+
+async def _resolve_model_route(model: str) -> ModelRoute:
+    async with SessionLocal() as db:
+        return await resolve_route(db, model)
 
 
 def _route_from_row(
@@ -177,12 +217,20 @@ def _route_from_row(
     default_effort = row.default_reasoning_effort
     if default_effort is not None and efforts and default_effort not in efforts:
         default_effort = None
+    candidate = candidates[0] if candidates else None
     return ModelRoute(
         candidates=candidates,
         upstream_model=(upstream or "").strip() or row.name,
         capabilities=frozenset(str(item) for item in capabilities),
         reasoning_efforts=tuple(str(item) for item in efforts),
         default_reasoning_effort=default_effort,
+        model_id=row.id,
+        model_name=row.name,
+        provider_id=candidate.id if candidate is not None else None,
+        provider_name=candidate.name if candidate is not None else None,
+        rate=float(row.rate) if row.rate and row.rate > 0 else 1.0,
+        context_window=row.context_window,
+        max_output_tokens=row.max_output_tokens,
     )
 
 
@@ -253,6 +301,265 @@ def _apply_route(payload: dict[str, Any], route: ModelRoute) -> dict[str, Any]:
     return body
 
 
+def _image_url(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    head = value[:32].lower()
+    if head.startswith(("http://", "https://", "data:image/")):
+        return len(value) <= max(1024, ai_settings().ocr_max_image_bytes * 2)
+    return False
+
+
+def _content_chars(content: Any, *, allow_images: bool) -> tuple[int, int]:
+    if isinstance(content, str):
+        return len(content), 0
+    if not isinstance(content, list):
+        raise UpstreamError("AI_BAD_REQUEST", 400)
+    chars = 0
+    images = 0
+    for part in content:
+        if not isinstance(part, dict):
+            raise UpstreamError("AI_BAD_REQUEST", 400)
+        kind = part.get("type")
+        if kind == "text":
+            text = part.get("text")
+            if not isinstance(text, str):
+                raise UpstreamError("AI_BAD_REQUEST", 400)
+            chars += len(text)
+        elif kind == "image_url":
+            if not allow_images:
+                raise UpstreamError("AI_BAD_REQUEST", 400)
+            image = part.get("image_url")
+            if not isinstance(image, dict) or not _image_url(image.get("url")):
+                raise UpstreamError("AI_BAD_REQUEST", 400)
+            images += 1
+        else:
+            raise UpstreamError("AI_BAD_REQUEST", 400)
+    return chars, images
+
+
+def _validate_tool_message(message: dict[str, Any], *, allow_tools: bool) -> int:
+    has_tool_call = "tool_calls" in message
+    has_function_call = "function_call" in message
+    if has_function_call:
+        raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
+    if message.get("role") == "tool":
+        if not allow_tools or not isinstance(message.get("tool_call_id"), str) or not message[
+            "tool_call_id"
+        ].strip():
+            raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
+        return 0
+    if "tool_call_id" in message:
+        raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
+    if not has_tool_call:
+        return 0
+    if not allow_tools:
+        raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
+    calls = message.get("tool_calls")
+    if not isinstance(calls, list) or not calls:
+        raise UpstreamError("AI_BAD_REQUEST", 400)
+    chars = 0
+    for call in calls:
+        if not isinstance(call, dict):
+            raise UpstreamError("AI_BAD_REQUEST", 400)
+        function = call.get("function")
+        if (
+            not isinstance(call.get("id"), str)
+            or not call["id"].strip()
+            or call.get("type") != "function"
+            or not isinstance(function, dict)
+            or not isinstance(function.get("name"), str)
+            or not function["name"].strip()
+            or not isinstance(function.get("arguments"), str)
+        ):
+            raise UpstreamError("AI_BAD_REQUEST", 400)
+        chars += len(call["id"]) + len(function["name"]) + len(function["arguments"])
+    return chars
+
+
+def validate_chat_payload(
+    payload: Any, route: ModelRoute, *, allow_tools: bool = False
+) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise UpstreamError("AI_BAD_REQUEST", 400)
+    settings = ai_settings()
+    choice_count = payload.get("n", 1)
+    if (
+        isinstance(choice_count, bool)
+        or not isinstance(choice_count, int)
+        or choice_count != 1
+    ):
+        raise UpstreamError("AI_BAD_REQUEST", 400)
+    tool_fields = {"tools", "tool_choice", "functions", "function_call", "parallel_tool_calls"}
+    tool_chars = 0
+    if tool_fields.intersection(payload):
+        if not allow_tools or {"functions", "function_call"}.intersection(payload):
+            raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
+        from app.services.coach_tools import valid_tool_payload
+
+        if not valid_tool_payload(payload):
+            raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
+        tool_chars = len(
+            json.dumps(
+                {key: payload[key] for key in tool_fields if key in payload},
+                ensure_ascii=False,
+                default=str,
+            )
+        )
+        if tool_chars > settings.max_prompt_chars:
+            raise UpstreamError("AI_MESSAGE_TOO_LARGE", 400)
+    messages = payload.get("messages")
+    if not isinstance(messages, list) or not messages:
+        raise UpstreamError("AI_BAD_REQUEST", 400)
+    if len(messages) > settings.max_messages:
+        raise UpstreamError("AI_MESSAGE_TOO_LARGE", 400)
+    total_chars = tool_chars
+    total_images = 0
+    for message in messages:
+        if not isinstance(message, dict):
+            raise UpstreamError("AI_BAD_REQUEST", 400)
+        role = message.get("role")
+        if not isinstance(role, str) or role not in {"system", "user", "assistant", "tool"}:
+            raise UpstreamError("AI_BAD_REQUEST", 400)
+        total_chars += _validate_tool_message(message, allow_tools=allow_tools)
+        reasoning = message.get("reasoning_content")
+        if reasoning is not None:
+            if not isinstance(reasoning, str):
+                raise UpstreamError("AI_BAD_REQUEST", 400)
+            total_chars += len(reasoning)
+        content = message.get("content")
+        if content is None:
+            if role != "assistant" or not message.get("tool_calls"):
+                raise UpstreamError("AI_BAD_REQUEST", 400)
+            chars, images = 0, 0
+        else:
+            chars, images = _content_chars(
+                content, allow_images=role in {"user", "assistant"}
+            )
+        if chars > settings.max_message_chars:
+            raise UpstreamError("AI_MESSAGE_TOO_LARGE", 400)
+        total_chars += chars
+        total_images += images
+    if total_chars > settings.max_prompt_chars:
+        raise UpstreamError("AI_MESSAGE_TOO_LARGE", 400)
+    if total_images > settings.max_image_parts:
+        raise UpstreamError("AI_BAD_REQUEST", 400)
+
+    requested: list[int] = []
+    for key in ("max_tokens", "max_completion_tokens"):
+        if key not in payload:
+            continue
+        value = payload[key]
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise UpstreamError("AI_MAX_TOKENS_INVALID", 400)
+        requested.append(value)
+    hard_cap = settings.max_output_cap
+    if route.max_output_tokens is not None:
+        hard_cap = min(hard_cap, int(route.max_output_tokens))
+    if any(value > hard_cap for value in requested):
+        raise UpstreamError("AI_MAX_TOKENS_INVALID", 400)
+    prompt_tokens = reservation_prompt_tokens(payload)
+    if route.context_window is not None:
+        if any(value > int(route.context_window) for value in requested):
+            raise UpstreamError("AI_MAX_TOKENS_INVALID", 400)
+        if prompt_tokens >= int(route.context_window):
+            raise UpstreamError("AI_CONTEXT_TOO_LARGE", 400)
+    clean = dict(payload)
+    if not requested:
+        default = min(settings.max_output_default, hard_cap)
+        if route.context_window is not None:
+            default = min(default, int(route.context_window) - prompt_tokens)
+        if default <= 0:
+            raise UpstreamError("AI_CONTEXT_TOO_LARGE", 400)
+        clean["max_tokens"] = default
+    if route.context_window is not None:
+        limit = min(int(route.context_window), hard_cap)
+        for key in ("max_tokens", "max_completion_tokens"):
+            if key in clean and prompt_tokens + int(clean[key]) > int(route.context_window):
+                raise UpstreamError("AI_CONTEXT_TOO_LARGE", 400)
+        if requested and max(requested) > limit:
+            raise UpstreamError("AI_MAX_TOKENS_INVALID", 400)
+    return clean
+
+
+def _utf8_len(value: str) -> int:
+    return len(value.encode("utf-8"))
+
+
+def _tool_payload_chars(payload: dict[str, Any]) -> int:
+    keys = ("tools", "tool_choice", "functions", "function_call", "parallel_tool_calls")
+    if not any(key in payload for key in keys):
+        return 0
+    return _utf8_len(
+        json.dumps(
+            {key: payload[key] for key in keys if key in payload},
+            ensure_ascii=False,
+            default=str,
+        )
+    )
+
+
+def reservation_prompt_tokens(payload: dict[str, Any]) -> int:
+    settings = ai_settings()
+    total = _tool_payload_chars(payload)
+    images = 0
+    for message in payload.get("messages") or []:
+        if not isinstance(message, dict):
+            continue
+        total += 8
+        role = message.get("role")
+        if isinstance(role, str):
+            total += _utf8_len(role)
+        reasoning = message.get("reasoning_content")
+        if isinstance(reasoning, str):
+            total += _utf8_len(reasoning)
+        calls = message.get("tool_calls")
+        if isinstance(calls, list):
+            total += _utf8_len(json.dumps(calls, ensure_ascii=False, default=str))
+        content = message.get("content")
+        if isinstance(content, str):
+            total += _utf8_len(content)
+        elif isinstance(content, list):
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "text" and isinstance(part.get("text"), str):
+                    total += _utf8_len(part["text"])
+                elif part.get("type") == "image_url":
+                    images += 1
+    return total + images * settings.image_token_budget
+
+
+def payload_chars(payload: dict[str, Any]) -> tuple[int, int]:
+    total = 0
+    images = 0
+    for message in payload.get("messages") or []:
+        if not isinstance(message, dict):
+            continue
+        try:
+            total += _validate_tool_message(message, allow_tools=True)
+        except UpstreamError:
+            pass
+        reasoning = message.get("reasoning_content")
+        if isinstance(reasoning, str):
+            total += len(reasoning)
+        try:
+            chars, count = _content_chars(
+                message.get("content"), allow_images=message.get("role") in {"user", "assistant"}
+            )
+        except UpstreamError:
+            continue
+        total += chars
+        images += count
+    return total, images
+
+
+def estimate_reservation_tokens(payload: dict[str, Any]) -> int:
+    value = payload.get("max_completion_tokens", payload.get("max_tokens"))
+    output = value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+    return reservation_prompt_tokens(payload) + output
+
+
 async def validate_provider_configuration() -> None:
     async with SessionLocal() as db:
         rows = list((await db.scalars(select(AiProvider))).all())
@@ -319,9 +626,16 @@ async def _record(
         await db.commit()
 
 
-async def chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
-    route = await _resolve_model_route(str(payload.get("model") or "").strip())
-    body = _apply_route(payload, route)
+async def chat_completion(
+    payload: dict[str, Any], *, invocation: Any = None
+) -> dict[str, Any]:
+    route = invocation.route if invocation is not None else await _resolve_model_route(
+        str(payload.get("model") or "").strip()
+    )
+    source = invocation.payload if invocation is not None and invocation.payload is not None else payload
+    body = _apply_route(source, route)
+    if not route.candidates:
+        raise UpstreamError("AI_NO_PROVIDER", 503)
     last_error: UpstreamError | None = None
     for candidate in route.candidates:
         used_at = datetime.now(timezone.utc)
@@ -330,6 +644,8 @@ async def chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
                 response = await client.post("/chat/completions", json=body)
             if response.status_code != 200:
                 raise _translate_http(response.status_code)
+            if len(response.content) > ai_settings().max_response_bytes:
+                raise UpstreamError("AI_UPSTREAM_ERROR", 502)
             result = response.json()
             if not isinstance(result, dict):
                 raise UpstreamError("AI_UPSTREAM_ERROR", 502)
@@ -340,20 +656,34 @@ async def chat_completion(payload: dict[str, Any]) -> dict[str, Any]:
                 raise error
             last_error = error
             continue
+        if invocation is not None:
+            invocation.executed_provider_id = candidate.id
+            invocation.executed_provider_name = candidate.name
+            invocation.observe(
+                tokens=usage.token_fields(result.get("usage")),
+                prompt_chars=usage.prompt_chars(source),
+                completion_chars=len(usage.answer_text(result)),
+                has_output=usage.has_message_output(result),
+            )
         await _record(candidate.id, used_at=used_at, ok=True)
         return result
     raise last_error or UpstreamError("AI_NO_PROVIDER", 503)
 
 
 async def chat_completion_stream(
-    payload: dict[str, Any], meta: dict[str, Any]
+    payload: dict[str, Any], meta: dict[str, Any], *, invocation: Any = None
 ) -> AsyncGenerator[bytes, None]:
-    route = await _resolve_model_route(str(payload.get("model") or "").strip())
-    body = _apply_route(payload, route)
+    route = invocation.route if invocation is not None else await _resolve_model_route(
+        str(payload.get("model") or "").strip()
+    )
+    source = invocation.payload if invocation is not None and invocation.payload is not None else payload
+    body = _apply_route(source, route)
     body["stream"] = True
     options = dict(body.get("stream_options") or {})
     options["include_usage"] = True
     body["stream_options"] = options
+    if not route.candidates:
+        raise UpstreamError("AI_NO_PROVIDER", 503)
 
     last_error: UpstreamError | None = None
     selected: ProviderCandidate | None = None
@@ -383,6 +713,9 @@ async def chat_completion_stream(
             last_error = error
             continue
         selected = candidate
+        if invocation is not None:
+            invocation.executed_provider_id = candidate.id
+            invocation.executed_provider_name = candidate.name
         break
 
     if selected is None or client is None or response is None:

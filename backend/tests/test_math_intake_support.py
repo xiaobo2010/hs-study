@@ -75,7 +75,7 @@ def test_extract_via_billed_gateway_then_explicit_apply_and_answer_hiding(client
     capture = client.post(f"{PATH}/fetch", headers=OWNER, json={"url": "https://example.com/fixture"}).json()
     model_calls = []
 
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         model_calls.append(payload)
         record = {
             "stem": {
@@ -220,7 +220,7 @@ def test_upload_fixture_can_be_reviewed_without_inventing_url(client, monkeypatc
     assert uploaded.status_code == 200
     capture = uploaded.json()
 
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         return {"choices": [{"message": {"content": json.dumps({
             "questions": [{"capture_id": capture["id"], "record": {
                 "stem": {"question_format": "fill_blank", "title": "自编合成题", "text": "1+1=____",

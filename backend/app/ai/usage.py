@@ -70,7 +70,10 @@ def token_fields(usage: Any) -> dict[str, int | None]:
         if base is not None:
             prompt_tokens = base + (read or 0) + (write or 0)
     fields["prompt_tokens"] = prompt_tokens
-    fields["completion_tokens"] = _to_int(usage.get("completion_tokens"))
+    completion_tokens = _to_int(usage.get("completion_tokens"))
+    if completion_tokens is None:
+        completion_tokens = _to_int(usage.get("output_tokens"))
+    fields["completion_tokens"] = completion_tokens
     fields["total_tokens"] = _to_int(usage.get("total_tokens"))
     return fields
 
@@ -155,10 +158,49 @@ def _delta_chars(payload: dict[str, Any]) -> int:
     return total
 
 
+def _has_delta_output(payload: dict[str, Any]) -> bool:
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return False
+    first = choices[0] if isinstance(choices[0], dict) else {}
+    delta = first.get("delta")
+    if not isinstance(delta, dict):
+        return False
+    for name in ("content", "reasoning_content"):
+        if isinstance(delta.get(name), str) and delta[name]:
+            return True
+    for name in ("tool_calls", "function_call"):
+        value = delta.get(name)
+        if isinstance(value, list) and value:
+            return True
+        if isinstance(value, dict) and value:
+            return True
+    return False
+
+
+def has_message_output(body: Any) -> bool:
+    if not isinstance(body, dict):
+        return False
+    if answer_text(body):
+        return True
+    choices = body.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return False
+    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+    if not isinstance(message, dict):
+        return False
+    tool_calls = message.get("tool_calls")
+    if isinstance(tool_calls, list) and tool_calls:
+        return True
+    function_call = message.get("function_call")
+    return isinstance(function_call, dict) and bool(function_call)
+
+
 class StreamUsageTracker:
     def __init__(self) -> None:
         self._buffer = bytearray()
         self._content_chars = 0
+        self._has_output = False
         self._fields: dict[str, int | None] = {
             "prompt_tokens": None,
             "completion_tokens": None,
@@ -178,6 +220,10 @@ class StreamUsageTracker:
     @property
     def content_chars(self) -> int:
         return self._content_chars
+
+    @property
+    def has_output(self) -> bool:
+        return self._has_output
 
     def feed(self, chunk: bytes) -> None:
         if not isinstance(chunk, (bytes, bytearray)) or not chunk:
@@ -222,4 +268,6 @@ class StreamUsageTracker:
             fields = token_fields(payload.get("usage"))
             if has_tokens(fields):
                 self._fields = fields
+            if _has_delta_output(payload):
+                self._has_output = True
             self._content_chars += _delta_chars(payload)

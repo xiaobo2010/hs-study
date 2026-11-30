@@ -121,7 +121,7 @@ def test_assets_isolated_between_users(client, storage_dir: Path):
 
 
 def test_ocr_success_stores_result(client, storage_dir: Path, vision_ready):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return {
             "choices": [{"message": {"content": "识别出的文本"}}],
             "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 1500},

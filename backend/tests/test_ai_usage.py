@@ -102,3 +102,22 @@ def test_tracker_close_parses_trailing_frame_without_separator():
     tracker.feed(b'data: {"choices": [], "usage": {"total_tokens": 3}}')
     tracker.close()
     assert tracker.fields["total_tokens"] == 3
+
+
+def test_anthropic_output_tokens_alias():
+    fields = usage.token_fields({"input_tokens": 10, "output_tokens": 7})
+    assert fields["completion_tokens"] == 7
+
+
+def test_partial_token_components_are_estimated_not_zero():
+    from app.ai import billing
+
+    units = billing.compute_units(
+        "m",
+        {"prompt_tokens": 100},
+        prompt_chars=0,
+        completion_chars=400,
+        status="success",
+    )
+    assert units == usage.credit_units(200)
+    assert billing._token_source({"prompt_tokens": 100}, 0, 400) == "partial"

@@ -21,6 +21,7 @@ export interface CoachModelOption {
   reasoningEfforts: string[]
   defaultReasoningEffort: string | null
   minPlan: CoachPlanGate | null
+  available?: boolean
 }
 
 export interface CoachSourceRef {
@@ -74,6 +75,7 @@ function normalizeModel(name: string, info: CoachModelInfo | undefined, gate: Re
     reasoningEfforts: efforts,
     defaultReasoningEffort: defaultEffort !== null && efforts.includes(defaultEffort) ? defaultEffort : efforts[0] ?? defaultEffort,
     minPlan: isPlanGate(gate[name]) ? gate[name] : null,
+    available: info?.available !== false,
   }
 }
 
@@ -221,7 +223,7 @@ export function isRefSelected(id: string): boolean {
 }
 
 export function modelBlocked(model: CoachModelOption): boolean {
-  return !planGateAllows(ui.plan, model.minPlan)
+  return model.available === false || !planGateAllows(ui.plan, model.minPlan)
 }
 
 export function modelLabel(model: CoachModelOption | null): string {

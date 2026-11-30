@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.config import ai_settings
 from app.core.grants import effective_plan
-from app.models.ai import AiApiKey
+from app.models.ai import AiApiKey, AiUsageLog
 from app.models.user import User
 
 TOKEN_PREFIX = "shj_"
@@ -182,6 +182,9 @@ async def update_key(
 
 async def delete_key(db: AsyncSession, key_id: int, user_id: int, is_owner: bool) -> None:
     row = await _owned_row(db, key_id, user_id, is_owner)
+    await db.execute(
+        update(AiUsageLog).where(AiUsageLog.api_key_id == row.id).values(api_key_id=None)
+    )
     await db.execute(sql_delete(AiApiKey).where(AiApiKey.id == row.id))
     await db.commit()
     invalidate()

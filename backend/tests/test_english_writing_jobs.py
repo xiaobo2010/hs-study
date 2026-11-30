@@ -101,7 +101,7 @@ def fetch_work_types() -> list[str]:
 
 
 def test_writing_submit_endpoint_enqueues_stage_and_runs(client, ai_ready, monkeypatch):
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         assert "英语写作阅卷教师" in payload["messages"][0]["content"]
         return chat_body(EN_ESSAY_JSON)
 
@@ -131,7 +131,7 @@ def test_writing_submit_endpoint_enqueues_stage_and_runs(client, ai_ready, monke
 def test_framework_review_endpoint_enqueues_stage_and_reaches_prompt(client, ai_ready, monkeypatch):
     seen = {}
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         seen["user_text"] = payload["messages"][1]["content"]
         return chat_body(EN_FRAMEWORK_JSON, fenced=True)
 

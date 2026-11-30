@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import billing, providers, registry, usage
+from app.ai import billing, providers, quota, registry, usage
 from app.ai.gateway import Principal
 from app.ai.providers import UpstreamError
 from app.core.grants import effective_plan
@@ -262,7 +262,20 @@ async def _request(
     request_id = uuid.uuid4().hex
     started = time.monotonic()
     try:
-        body = await providers.chat_completion(payload)
+        invocation = await billing.prepare(
+            db,
+            principal,
+            request_id,
+            payload=payload,
+            endpoint=endpoint,
+            started=started,
+        )
+    except quota.QuotaError as exc:
+        raise WorkerError(exc.code, exc.message) from None
+    except UpstreamError as exc:
+        raise WorkerError(exc.code, exc.message) from None
+    try:
+        body = await providers.chat_completion(payload, invocation=invocation)
     except UpstreamError as exc:
         await billing.settle(
             db,
@@ -274,6 +287,7 @@ async def _request(
             error_code=exc.code,
             started=started,
             prompt_chars=usage.prompt_chars(payload),
+            invocation=invocation,
         )
         raise WorkerError(exc.code, exc.message) from None
     answer = usage.answer_text(body)
@@ -284,6 +298,7 @@ async def _request(
         "started": started,
         "answer": answer,
         "tokens": usage.token_fields(body.get("usage")),
+        "invocation": invocation,
     }
 
 
@@ -302,6 +317,7 @@ async def _fail_json(
         tokens=call["tokens"],
         prompt_chars=usage.prompt_chars(call["payload"]),
         completion_chars=len(call["answer"]),
+        invocation=call["invocation"],
     )
 
 
@@ -319,6 +335,7 @@ async def _succeed(
         tokens=call["tokens"],
         prompt_chars=usage.prompt_chars(call["payload"]),
         completion_chars=len(call["answer"]),
+        invocation=call["invocation"],
     )
 
 

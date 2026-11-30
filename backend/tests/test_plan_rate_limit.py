@@ -80,7 +80,7 @@ def test_chat_free_plan_hits_cap(monkeypatch):
             user = await add_user(db, plan="free")
             principal = gateway.Principal(user_id=user.id, role=user.role, plan="free")
 
-            async def fake_completion(payload):
+            async def fake_completion(payload, invocation=None):
                 return _body()
 
             monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -103,7 +103,7 @@ def test_chat_premium_plan_gets_triple_cap(monkeypatch):
             user = await add_user(db, plan="premium")
             principal = gateway.Principal(user_id=user.id, role=user.role, plan="premium")
 
-            async def fake_completion(payload):
+            async def fake_completion(payload, invocation=None):
                 return _body()
 
             monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -123,7 +123,7 @@ def test_chat_owner_plan_is_unlimited(monkeypatch):
             user = await add_user(db, role="owner", plan="owner")
             principal = gateway.Principal(user_id=user.id, role=user.role, plan="owner")
 
-            async def fake_completion(payload):
+            async def fake_completion(payload, invocation=None):
                 return _body()
 
             monkeypatch.setattr(providers, "chat_completion", fake_completion)

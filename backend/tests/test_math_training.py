@@ -143,7 +143,7 @@ def fetch_state(item_id: int | None = None) -> dict:
 def test_variant_generate_end_to_end(client, ai_ready, monkeypatch):
     source = seed_source_item()
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         assert VARIANT_JSON["stem"] not in payload["messages"][1]["content"]
         assert "二次函数的图像与性质" in payload["messages"][1]["content"]
         return variant_body()
@@ -184,7 +184,7 @@ def test_variant_listing_filters_by_source(client, ai_ready, monkeypatch):
     first = seed_source_item()
     second = seed_source_item()
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return variant_body()
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -231,7 +231,7 @@ def test_variant_quota_exceeded(client, ai_ready, monkeypatch):
 def test_variant_idempotency_replay(client, ai_ready, monkeypatch):
     source = seed_source_item()
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return variant_body()
 
     monkeypatch.setattr(providers, "chat_completion", fake_completion)
@@ -353,7 +353,7 @@ def test_mistake_missing_attempt(client, ai_ready):
 def test_variant_bad_json_billed(client, ai_ready, monkeypatch):
     source = seed_source_item()
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         return {
             "choices": [{"message": {"content": "抱歉，这次不生成 JSON。"}}],
             "usage": {"prompt_tokens": 600, "completion_tokens": 400, "total_tokens": 1000},
@@ -384,7 +384,7 @@ def fetch_job_attempts() -> int:
 def test_variant_upstream_error_zero_charge(client, ai_ready, monkeypatch):
     source = seed_source_item()
 
-    async def failing(payload):
+    async def failing(payload, invocation=None):
         raise UpstreamError("AI_UPSTREAM_UNAVAILABLE", 502)
 
     monkeypatch.setattr(providers, "chat_completion", failing)

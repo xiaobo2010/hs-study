@@ -149,7 +149,7 @@ def test_gateway_stream_slot_prefers_premium(tmp_path, monkeypatch):
         gate = asyncio.Event()
         entered: list[str] = []
 
-        def fake_stream(payload, meta):
+        def fake_stream(payload, meta, invocation=None):
             meta["content_type"] = "text/event-stream"
             tag = payload["messages"][0]["content"]
 

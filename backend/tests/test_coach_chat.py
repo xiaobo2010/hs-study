@@ -32,7 +32,7 @@ OTHER_HEADERS = auth_headers(uid="uid-other", username="other")
 
 @pytest.fixture(autouse=True)
 def unsupported_tool_probe(monkeypatch):
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         if payload.get("tools"):
             raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
         raise AssertionError("unexpected non-tool completion")
@@ -40,7 +40,7 @@ def unsupported_tool_probe(monkeypatch):
 
 
 def make_fake_stream(captured, deltas=("先想想", "已知是什么？"), fail_after=None):
-    def fake_stream(payload, meta):
+    def fake_stream(payload, meta, invocation=None):
         if payload.get("tools"):
             async def unsupported():
                 raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
@@ -167,6 +167,9 @@ def test_client_cannot_override_system_prompt(client, monkeypatch):
 
 
 def test_history_twelve_messages_two_thousand_chars(client, monkeypatch):
+    from app.ai.config import ai_settings
+
+    monkeypatch.setattr(ai_settings(), "daily_af_free", 200)
     captured = []
     monkeypatch.setattr(providers, "chat_completion_stream", make_fake_stream(captured))
     session = create_session(client)

@@ -249,3 +249,11 @@ def test_replay_meta_carries_use_search_digest(client, monkeypatch):
                 CoachMessage.role == "assistant"))).one()
             assert message.meta["contextCache"]["useSearch"] is False
     run(check())
+
+
+def test_new_read_only_tools_are_not_filtered_by_web_or_memory_flags():
+    offline = [entry["function"]["name"] for entry in tool_schemas(False, False)]
+    assert "search_math_bank" in offline
+    assert "get_learning_profile" in offline
+    assert "search_my_library" in offline
+    assert "search_web" not in offline and "read_web_page" not in offline

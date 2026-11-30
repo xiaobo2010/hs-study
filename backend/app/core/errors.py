@@ -24,6 +24,15 @@ _MESSAGES = {
     "rate_limited": "rate limited",
     "generation_unavailable": "generation unavailable",
     "idempotency_key_conflict": "idempotency key reused with different payload",
+    "idempotency_in_progress": "同一请求正在处理或结果尚待确认，请勿重复提交。",
+    "idempotency_store_unavailable": "请求去重服务暂不可用，请稍后重试。",
+    "rating_target_not_found": "评价目标不存在。",
+    "rating_successful_usage_required": "成功使用这个渠道模型后才能评价。",
+    "rating_target_unavailable": "这个渠道模型已停用或暂不可用，历史评价仍可撤回。",
+    "rating_rate_limited": "评价操作过于频繁，请稍后重试。",
+    "rating_storage_unavailable": "评价服务暂不可用，请稍后重试。",
+    "job_queue_full": "进行中的任务已达上限，请等待任务完成后重试。",
+    "job_submit_rate_limited": "任务提交过于频繁，请稍后重试。",
     "AI_QUOTA_EXCEEDED": "AI 额度不足，请查看账户用量。",
     "AI_RATE_LIMITED": "AI 请求过于频繁，请稍后重试。",
     "AI_NO_PROVIDER": "当前没有可用的 AI 服务。",
@@ -90,6 +99,10 @@ _MESSAGES = {
 
 
 def _code_of(detail: object) -> str:
+    if isinstance(detail, dict):
+        code = detail.get("code")
+        if isinstance(code, str) and code:
+            return code
     if isinstance(detail, str) and detail != "Not Found":
         return detail
     return "not_found" if detail == "Not Found" else "error"

@@ -53,7 +53,7 @@ def fake_completions(monkeypatch, rounds):
     captured = []
     values = iter(rounds)
 
-    async def fake(payload):
+    async def fake(payload, invocation=None):
         captured.append(payload)
         value = next(values)
         if isinstance(value, Exception):
@@ -62,7 +62,7 @@ def fake_completions(monkeypatch, rounds):
 
     monkeypatch.setattr(providers, "chat_completion", fake)
     original_stream = providers.chat_completion_stream
-    def fake_stream(payload, meta):
+    def fake_stream(payload, meta, invocation=None):
         if not payload.get("tools"):
             return original_stream(payload, meta)
         meta["content_type"] = "text/event-stream"
@@ -231,7 +231,7 @@ def test_live_plain_stream_yields_before_upstream_completion(client, monkeypatch
     from app.schemas.coach import CoachChatIn
     captured = []
     released = False
-    def stream(payload, meta):
+    def stream(payload, meta, invocation=None):
         captured.append(payload)
         meta["content_type"] = "text/event-stream"
         async def gen():
@@ -282,7 +282,7 @@ def test_removed_problem_context_is_not_accessible(client):
 
 def test_fragmented_tool_delta_arguments_are_aggregated_once(client, monkeypatch):
     calls = []
-    def stream(payload, meta):
+    def stream(payload, meta, invocation=None):
         calls.append(payload)
         meta["content_type"] = "text/event-stream"
         async def gen():
@@ -310,7 +310,7 @@ def test_fragmented_tool_delta_arguments_are_aggregated_once(client, monkeypatch
 
 def test_explicit_tools_unsupported_falls_back_but_real_error_does_not(client, monkeypatch):
     streams = []
-    def stream(payload, meta):
+    def stream(payload, meta, invocation=None):
         streams.append(payload)
         meta["content_type"] = "text/event-stream"
         async def gen():
@@ -320,15 +320,15 @@ def test_explicit_tools_unsupported_falls_back_but_real_error_does_not(client, m
             yield b'data: {"choices":[{"delta":{"content":"fallback"}}]}\n\n'
         return gen()
     monkeypatch.setattr(providers, "chat_completion_stream", stream)
-    async def never_blocking(payload):
+    async def never_blocking(payload, invocation=None):
         raise AssertionError("explicit tools unsupported must use plain streaming fallback")
     monkeypatch.setattr(providers, "chat_completion", never_blocking)
     session = create_session(client)
     assert "fallback" in stream_chat(client, session["id"], {"content": "hi", "useMemory": False})
     assert len(streams) == 2 and "tools" not in streams[1]
-    async def unavailable(payload):
+    async def unavailable(payload, invocation=None):
         raise UpstreamError("AI_UPSTREAM_UNAVAILABLE", 502)
-    def broken_stream(payload, meta):
+    def broken_stream(payload, meta, invocation=None):
         async def gen():
             raise UpstreamError("AI_UPSTREAM_UNAVAILABLE", 502)
             yield b""
@@ -586,7 +586,7 @@ def test_quota_preflight_rejects_before_creating_messages(client, monkeypatch):
 
     calls = []
 
-    def stream(payload, meta):
+    def stream(payload, meta, invocation=None):
         calls.append(payload)
         raise AssertionError("quota rejection must not reach upstream")
 
@@ -847,3 +847,29 @@ def test_read_courseware_pages_tiny_remaining_budget_and_corrupt_page_count(clie
                 )
 
     run(check())
+
+
+def test_read_only_coach_tools_registered_with_strict_schemas():
+    schemas = {entry["function"]["name"]: entry for entry in tool_schemas(True, True)}
+    expected = {
+        "get_learning_profile", "list_mistakes", "read_mistake", "calculate_math",
+        "ocr_attached_asset", "search_math_bank", "read_math_bank_question",
+        "search_my_library", "read_reference_context",
+    }
+    assert expected <= set(schemas)
+    for name in expected:
+        parameters = schemas[name]["function"]["parameters"]
+        assert parameters["additionalProperties"] is False
+        assert parameters["type"] == "object"
+    assert schemas["list_mistakes"]["function"]["parameters"]["properties"]["limit"]["maximum"] == 20
+    assert schemas["search_my_library"]["function"]["parameters"]["properties"]["limit"]["maximum"] == 20
+    assert schemas["read_reference_context"]["function"]["parameters"]["properties"]["radius"]["maximum"] == 2
+    assert not (expected & coach_tools.MEMORY_TOOLS)
+    assert valid_tool_payload({"tools": tool_schemas(False), "tool_choice": "auto"})
+
+
+def test_tool_timeouts_align_fetch_and_ocr_without_lengthening_all():
+    assert coach_tools.tool_timeout("plot_function") == coach_tools.TOOL_EXECUTION_TIMEOUT_S
+    assert coach_tools.tool_timeout("fetch_web_resource") >= 30
+    assert coach_tools.tool_timeout("ocr_attached_asset") >= 30
+    assert coach_tools.MAX_TOOL_ROUNDS == 3 and coach_tools.MAX_CALLS_PER_ROUND == 6

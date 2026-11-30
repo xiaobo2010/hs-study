@@ -1,4 +1,14 @@
 from app.models.admin_audit import AdminAuditLog
+from app.models.ai import (
+    AiApiKey,
+    AiModel,
+    AiModelRating,
+    AiProvider,
+    AiQuota,
+    AiQuotaReservation,
+    AiRatingTarget,
+    AiUsageLog,
+)
 from app.models.asset import Asset
 from app.models.asset_blob import AssetBlob
 from app.models.coach import CoachMessage, CoachSession
@@ -26,6 +36,14 @@ from app.models.writing import WritingFeedback, WritingMaterial, WritingVersion,
 
 __all__ = [
     "AdminAuditLog",
+    "AiApiKey",
+    "AiModel",
+    "AiModelRating",
+    "AiProvider",
+    "AiQuota",
+    "AiQuotaReservation",
+    "AiRatingTarget",
+    "AiUsageLog",
     "Attempt",
     "Asset",
     "AssetBlob",

@@ -68,7 +68,7 @@ def test_chinese_request_uses_enabled_resolved_default(monkeypatch):
             monkeypatch.setattr(ai_settings(), "default_model", "disabled-default")
             captured = []
 
-            async def completion(payload):
+            async def completion(payload, invocation=None):
                 captured.append(payload)
                 return {"choices": [{"message": {"content": "{}"}}], "usage": {}}
 
@@ -99,7 +99,7 @@ def test_chinese_request_fails_before_upstream_without_eligible_model(monkeypatc
             _add_model(db, "premium-chat", capabilities=["text"], min_plan="premium")
             await db.commit()
 
-            async def completion(payload):
+            async def completion(payload, invocation=None):
                 raise AssertionError("upstream must not be called")
 
             monkeypatch.setattr(chinese.providers, "chat_completion", completion)
@@ -347,7 +347,7 @@ def test_courseware_ask_uses_enabled_resolved_default(client, monkeypatch):
     monkeypatch.setattr(ai_settings(), "default_model", "disabled-default")
     captured = []
 
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         captured.append(payload)
         answer = {
             "answer": "ok",
@@ -372,7 +372,7 @@ def test_courseware_ask_stops_when_no_default_model(client, monkeypatch):
     monkeypatch.setattr(ai_settings(), "default_model", "")
     monkeypatch.setattr(ai_settings(), "models", "")
 
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         raise AssertionError("upstream must not be called")
 
     monkeypatch.setattr(providers, "chat_completion", completion)
@@ -394,7 +394,7 @@ def test_math_lab_uses_enabled_resolved_default(client, monkeypatch):
     monkeypatch.setattr(ai_settings(), "default_model", "disabled-default")
     captured = []
 
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         captured.append(payload)
         answer = {
             "answer": "ok",
@@ -431,7 +431,7 @@ def test_math_lab_stops_when_no_default_model(client, monkeypatch):
     monkeypatch.setattr(ai_settings(), "default_model", "")
     monkeypatch.setattr(ai_settings(), "models", "")
 
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         raise AssertionError("upstream must not be called")
 
     monkeypatch.setattr(providers, "chat_completion", completion)

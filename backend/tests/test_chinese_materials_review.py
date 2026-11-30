@@ -224,7 +224,7 @@ def test_review_worker_annotates_materials_and_bumps_prompt_version(client, monk
     monkeypatch.setattr(ai, "upstream_api_key", "sk-test")
     captured: dict[str, str] = {}
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         captured["user_text"] = payload["messages"][1]["content"]
         return _chat_body()
 
@@ -255,7 +255,7 @@ def test_review_worker_without_materials_keeps_v1_prompt(client, monkeypatch):
     monkeypatch.setattr(ai, "upstream_api_key", "sk-test")
     captured: dict[str, str] = {}
 
-    async def fake_completion(payload):
+    async def fake_completion(payload, invocation=None):
         captured["user_text"] = payload["messages"][1]["content"]
         return _chat_body()
 

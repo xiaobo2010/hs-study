@@ -8,8 +8,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.config import ai_settings
+from app.ai.provider_crypto import ProviderKeyError, decrypt_key
 from app.ai.quota import PLAN_RANK
-from app.models.ai import AiModel
+from app.models.ai import AiModel, AiProvider
 
 _logger = logging.getLogger(__name__)
 
@@ -58,6 +59,56 @@ async def get_model(db: AsyncSession, name: str) -> AiModel | None:
     return await db.scalar(select(AiModel).where(AiModel.name == name))
 
 
+def _provider_reason(provider: AiProvider) -> str | None:
+    if not provider.enabled:
+        return "provider_disabled"
+    try:
+        decrypt_key(provider.key_encrypted)
+    except ProviderKeyError:
+        return "provider_key_invalid"
+    return None
+
+
+def _env_ready() -> bool:
+    settings = ai_settings()
+    return bool(settings.upstream_api_key and settings.upstream_base_url.strip())
+
+
+async def model_availability(
+    db: AsyncSession, rows: list[AiModel]
+) -> dict[str, tuple[bool, str | None]]:
+    if not rows:
+        return {}
+    provider_rows = list((await db.scalars(select(AiProvider))).all())
+    by_id = {row.id: row for row in provider_rows}
+    env_ready = _env_ready()
+    result: dict[str, tuple[bool, str | None]] = {}
+    for row in rows:
+        if not row.enabled:
+            result[row.name] = (False, "disabled")
+            continue
+        if row.provider_id is not None:
+            provider = by_id.get(row.provider_id)
+            if provider is None:
+                result[row.name] = (False, "provider_missing")
+                continue
+            reason = _provider_reason(provider)
+            result[row.name] = (reason is None, reason)
+            continue
+        if (row.upstream_name or "").strip():
+            result[row.name] = (False, "not_bound")
+            continue
+        if not provider_rows:
+            result[row.name] = (True, None) if env_ready else (False, "no_provider")
+            continue
+        if len(provider_rows) == 1:
+            reason = _provider_reason(provider_rows[0])
+            result[row.name] = (reason is None, reason)
+            continue
+        result[row.name] = (False, "not_bound")
+    return result
+
+
 async def enabled_models(db: AsyncSession) -> list[AiModel]:
     if await model_count(db) == 0:
         return [
@@ -69,15 +120,25 @@ async def enabled_models(db: AsyncSession) -> list[AiModel]:
             )
             for name in ai_settings().model_allowlist
         ]
-    rows = await db.scalars(select(AiModel).where(AiModel.enabled.is_(True)).order_by(AiModel.name))
-    return list(rows)
+    rows = list(
+        (await db.scalars(select(AiModel).where(AiModel.enabled.is_(True)).order_by(AiModel.name))).all()
+    )
+    availability = await model_availability(db, rows)
+    for row in rows:
+        available, reason = availability.get(row.name, (True, None))
+        row.available = available
+        row.available_reason = reason
+    return rows
 
 
 async def model_allowed(db: AsyncSession, name: str) -> bool:
     if await model_count(db) == 0:
-        return name in ai_settings().model_allowlist
+        return name in ai_settings().model_allowlist and _env_ready()
     row = await get_model(db, name)
-    return row is not None and row.enabled
+    if row is None:
+        return False
+    availability = await model_availability(db, [row])
+    return availability.get(name, (False, "missing"))[0]
 
 
 async def model_min_plan(db: AsyncSession, name: str) -> str | None:
@@ -109,7 +170,7 @@ async def resolve_default_model(
     settings = ai_settings()
     preferred = settings.default_model.strip()
     if await model_count(db) == 0:
-        if capability is not None:
+        if capability is not None or not _env_ready():
             return None
         candidates = [
             name
@@ -120,16 +181,14 @@ async def resolve_default_model(
             return preferred
         return candidates[0] if candidates else None
     rows = list(
-        (
-            await db.scalars(
-                select(AiModel).where(AiModel.enabled.is_(True)).order_by(AiModel.name)
-            )
-        ).all()
+        (await db.scalars(select(AiModel).where(AiModel.enabled.is_(True)).order_by(AiModel.name))).all()
     )
+    availability = await model_availability(db, rows)
     candidates = [
         row
         for row in rows
-        if _plan_allows(plan, row.min_plan)
+        if availability.get(row.name, (False, "missing"))[0]
+        and _plan_allows(plan, row.min_plan)
         and (capability is None or capability in set(row.capabilities or []))
     ]
     for row in candidates:

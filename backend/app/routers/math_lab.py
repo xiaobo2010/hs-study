@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import re
@@ -369,6 +370,19 @@ async def ask_math_lab(
         ],
         "temperature": 0.3,
     }
+    try:
+        invocation = await billing.prepare(
+            db,
+            principal,
+            request_id,
+            payload=request_payload,
+            endpoint=ENDPOINT,
+            started=started,
+        )
+    except quota.QuotaError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.code) from None
+    except UpstreamError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.code) from None
 
     async def settle_error(code: str) -> None:
         await billing.settle(
@@ -381,13 +395,24 @@ async def ask_math_lab(
             error_code=code,
             started=started,
             prompt_chars=usage.prompt_chars(request_payload),
+            invocation=invocation,
         )
 
     try:
-        body = await providers.chat_completion(request_payload)
+        body = await providers.chat_completion(request_payload, invocation=invocation)
     except UpstreamError as exc:
         await settle_error(exc.code)
         raise HTTPException(status_code=exc.status_code, detail=exc.code) from None
+    except asyncio.CancelledError:
+        await billing.finish(
+            db, invocation, status="cancelled", error_code="CancelledError"
+        )
+        raise
+    except BaseException as exc:
+        await billing.finish(
+            db, invocation, status="error", error_code=type(exc).__name__
+        )
+        raise
 
     answer_text = usage.answer_text(body)
     try:
@@ -407,6 +432,7 @@ async def ask_math_lab(
         tokens=usage.token_fields(body.get("usage")),
         prompt_chars=usage.prompt_chars(request_payload),
         completion_chars=len(answer_text),
+        invocation=invocation,
     )
     if idempotency_key:
         await idempotency.store(

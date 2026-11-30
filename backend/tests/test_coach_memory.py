@@ -22,7 +22,7 @@ def idle_worker(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr("app.workers.claim_next", _nothing)
 
-    async def completion(payload):
+    async def completion(payload, invocation=None):
         if payload.get("tools"):
             from app.ai.providers import UpstreamError
             raise UpstreamError("AI_TOOLS_UNSUPPORTED", 400)
@@ -31,7 +31,7 @@ def idle_worker(monkeypatch: pytest.MonkeyPatch):
 
 
 def make_fake_stream(captured, deltas=("先想想", "已知是什么？")):
-    def fake_stream(payload, meta):
+    def fake_stream(payload, meta, invocation=None):
         if payload.get("tools"):
             async def unsupported():
                 from app.ai.providers import UpstreamError

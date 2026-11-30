@@ -1,20 +1,27 @@
 import asyncio
 import hashlib
 import re
+import uuid
 
+import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.ai import providers
 from app.core.deps import CurrentUser
 from app.db.engine import SessionLocal
 from app.models import MemoryItem, User
+from app.models.asset import Asset
 from app.models.library import Courseware, LibraryResource
+from app.models.reference import ReferenceChunk, ReferenceDocument
+from app.core import storage
 from app.services.coach_references import (
     COACH_LIBRARY_HEADER,
     COACH_LIBRARY_ITEM_CHAR_LIMIT,
     COACH_LIBRARY_TOTAL_CHAR_LIMIT,
     _courseware_outline,
     build_library_context,
+    read_reference_context,
 )
 from tests.conftest import auth_headers
 from tests.test_coach_chat import create_session, make_fake_stream, stream_chat
@@ -384,3 +391,142 @@ def test_long_courseware_title_budget_keeps_outline(client):
     tight = _courseware_outline({"title": title}, "courseware:1", pages, [], 80, 480)
     assert len(tight) <= 480
     assert "目录过长" in tight or "目录空间不足" in tight
+
+
+def seed_asset(text=None, mime="image/png", size=12, uid="uid-student"):
+    async def seed():
+        async with SessionLocal() as db:
+            user = (await db.execute(select(User).where(User.authentik_uid == uid))).scalar_one()
+            asset = Asset(
+                user_id=user.id,
+                mime=mime,
+                size_bytes=size,
+                sha256=f"ref-{uuid.uuid4().hex}",
+                filename="fixture.png" if mime == "image/png" else "fixture.bin",
+                original_name="题目截图.png" if mime == "image/png" else "资料.bin",
+                ocr_status="done" if text else "none",
+                ocr_text=text,
+                ocr_engine="fixture" if text else None,
+            )
+            db.add(asset)
+            await db.flush()
+            await storage.put_blob(db, asset, b"image")
+            await db.commit()
+            return f"asset:{asset.id}"
+
+    return run(seed())
+
+
+def test_asset_without_ocr_returns_metadata_instead_of_422(client):
+    create_session(client)
+    missing = seed_asset()
+    context = build_context([missing])
+    item_text = context.block[len(COACH_LIBRARY_HEADER) + 1 :]
+    assert "类型：图片资料（尚无OCR文字）" in item_text
+    assert "ocr_attached_asset" in item_text
+    assert "识别文字：" not in item_text
+
+    recognized = seed_asset(text="识别出的题干")
+    recognized_text = build_context([recognized]).block
+    assert "识别文字：" in recognized_text
+    assert "识别出的题干" in recognized_text
+
+    unsupported = seed_asset(mime="text/plain")
+    with pytest.raises(HTTPException) as exc:
+        build_context([unsupported])
+    assert exc.value.detail == "coach_library_asset_unsupported"
+
+
+def seed_reference_document(*, batch="batch-fixture", status="active", chunks=("甲段", "乙段", "丙段")):
+    async def seed():
+        async with SessionLocal() as db:
+            document = ReferenceDocument(
+                source_key=f"fixture-{batch}-{status}",
+                batch_id=batch,
+                subject="math",
+                title="函数资料",
+                source_url="https://example.com/reference",
+                content="\n".join(chunks),
+                content_hash=f"hash-{batch}-{status}",
+                status=status,
+                review_status="reviewed",
+            )
+            db.add(document)
+            await db.flush()
+            rows = []
+            for index, text in enumerate(chunks):
+                row = ReferenceChunk(
+                    document_id=document.id,
+                    chunk_index=index,
+                    content=text,
+                    content_hash=f"{document.id}-{index}",
+                )
+                db.add(row)
+                rows.append(row)
+            await db.commit()
+            return document.id, [row.id for row in rows]
+
+    return run(seed())
+
+
+def read_context(chunk_id, allowed, *, radius=1, remaining=4000):
+    async def check():
+        async with SessionLocal() as db:
+            user_id = (
+                await db.execute(select(User.id).where(User.authentik_uid == "uid-student"))
+            ).scalar_one()
+            user = CurrentUser(
+                id=user_id,
+                authentik_uid="uid-student",
+                username="student",
+                email=None,
+                name=None,
+                role="user",
+            )
+            return await read_reference_context(
+                db, chunk_id, set(allowed), radius=radius, remaining_chars=remaining
+            )
+
+    return run(check())
+
+
+def test_read_reference_context_only_reads_retrieved_active_neighbors(client):
+    create_session(client)
+    document_id, chunks = seed_reference_document()
+    result = read_context(chunks[1], [chunks[1]], radius=1)
+    assert result["documentId"] == document_id
+    assert result["anchorChunkId"] == chunks[1]
+    assert [item["chunkIndex"] for item in result["items"]] == [0, 1, 2]
+    assert [item["isAnchor"] for item in result["items"]] == [False, True, False]
+    assert all(item["documentId"] == document_id for item in result["items"])
+    assert all(item["sourceUrl"] == "https://example.com/reference" for item in result["items"])
+    assert result["usedChars"] == len("甲段乙段丙段")
+
+    with pytest.raises(HTTPException) as exc:
+        read_context(chunks[0], [chunks[1]])
+    assert exc.value.detail == "reference_chunk_not_retrieved"
+
+    with pytest.raises(HTTPException) as exc:
+        read_context(chunks[1], [chunks[1]], remaining=0)
+    assert exc.value.detail == "reference_context_budget_exhausted"
+
+    with pytest.raises(HTTPException) as exc:
+        read_context(chunks[1], [chunks[1]], radius=3)
+    assert exc.value.detail == "reference_radius_invalid"
+
+
+def test_read_reference_context_excludes_inactive_and_wenshu_batches(client):
+    create_session(client)
+    _, active_chunks = seed_reference_document(chunks=("一段",))
+    _, inactive_chunks = seed_reference_document(batch="batch-old", status="archived", chunks=("旧段",))
+    _, wenshu_chunks = seed_reference_document(batch="wenshu-cards", chunks=("卡片段",))
+
+    with pytest.raises(HTTPException) as exc:
+        read_context(inactive_chunks[0], [inactive_chunks[0]])
+    assert exc.value.detail == "reference_chunk_not_found"
+
+    with pytest.raises(HTTPException) as exc:
+        read_context(wenshu_chunks[0], [wenshu_chunks[0]])
+    assert exc.value.detail == "reference_chunk_not_found"
+
+    assert read_context(active_chunks[0], [active_chunks[0]])["items"][0]["text"] == "一段"

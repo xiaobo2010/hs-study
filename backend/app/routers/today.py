@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.deps import CurrentUser, apply_user_scope, get_current_user
+from app.core.deps import CurrentUser, get_current_user
 from app.db.engine import get_db
 from app.models import Attempt, ReviewTask, VocabState, WritingVersion, WritingWork
 from app.schemas.today import (
@@ -14,6 +14,11 @@ from app.schemas.today import (
     TodayActivityOut,
     TodayBundleOut,
     TodayTaskOut,
+)
+from app.services.activity_query import (
+    STREAK_CAP,
+    load_activity,
+    load_word_activity,
 )
 from app.services.today_cache import (
     current_epoch,
@@ -25,7 +30,6 @@ from app.services.today_cache import (
 router = APIRouter(prefix="/today", tags=["today"])
 
 TZ = ZoneInfo("Asia/Shanghai")
-STREAK_CAP = 60
 
 SUBJECT_META = {
     "chinese": ("语文复习", "到期默写与错题变式", "/chinese/dictation"),
@@ -58,31 +62,11 @@ def _streak(days: set[date], today: date) -> int:
 async def _load_word_activity(
     db: AsyncSession, user: CurrentUser, today: date
 ) -> tuple[set[date], int, int]:
-    stmt = apply_user_scope(select(VocabState.fsrs_state), VocabState, user)
-    rows = (await db.execute(stmt)).scalars().all()
-    days: set[date] = set()
-    done_today = 0
-    total = 0
-    for fsrs in rows:
-        if not isinstance(fsrs, dict):
-            continue
-        try:
-            day = _shanghai_date(datetime.fromisoformat(fsrs.get("last_attempt_at")))
-        except (TypeError, ValueError, OverflowError):
-            continue
-        days.add(day)
-        total += 1
-        if day == today:
-            done_today += 1
-    return days, done_today, total
+    return await load_word_activity(db, user.id, today)
 
 
 async def _load_activity(db: AsyncSession, user: CurrentUser, today: date) -> tuple[set[date], int]:
-    stmt = apply_user_scope(select(Attempt.created_at), Attempt, user)
-    rows = (await db.execute(stmt)).scalars().all()
-    days = {_shanghai_date(row) for row in rows if row is not None}
-    word_days, done_today, _ = await _load_word_activity(db, user, today)
-    return days | word_days, done_today
+    return await load_activity(db, user.id, today)
 
 
 async def _due_word_count(db: AsyncSession, user: CurrentUser, now: datetime) -> int:
@@ -149,15 +133,20 @@ async def _activity_counts(db: AsyncSession, user: CurrentUser, today: date) -> 
 
 async def _build_bundle(db: AsyncSession, user: CurrentUser, now: datetime) -> TodayBundleOut:
     today = _shanghai_date(now)
-    stmt = apply_user_scope(select(ReviewTask), ReviewTask, user).where(ReviewTask.status == "pending")
-    tasks = (await db.execute(stmt)).scalars().all()
-    groups: dict[str, int] = {}
-    for task in tasks:
-        if task.due_at is not None:
-            due_at = task.due_at if task.due_at.tzinfo else task.due_at.replace(tzinfo=timezone.utc)
-            if due_at > now:
-                continue
-        groups[task.subject] = groups.get(task.subject, 0) + 1
+    task_rows = (
+        await db.execute(
+            select(ReviewTask.subject, func.count())
+            .where(
+                ReviewTask.user_id == user.id,
+                ReviewTask.status == "pending",
+                or_(ReviewTask.due_at.is_(None), ReviewTask.due_at <= now),
+            )
+            .group_by(ReviewTask.subject)
+        )
+    ).all()
+    groups: dict[str, int] = {
+        str(subject): int(count or 0) for subject, count in task_rows
+    }
     activity_days, word_done_today = await _load_activity(db, user, today)
     due_words = await _due_word_count(db, user, now)
     if due_words or word_done_today:

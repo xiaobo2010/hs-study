@@ -15,6 +15,8 @@ import type {
   CoachStreamOptions,
   CoachToolEvent,
   CoachWebSource,
+  ModelRatingResult,
+  ModelRatingValue,
 } from '../types/coach'
 
 const CHAT_COMPLETIONS_PATH = '/api/v1/ai/chat/completions'
@@ -108,6 +110,23 @@ function readCoachEvents(
 
 export function fetchCoachModels(): Promise<CoachModelsResponse> {
   return requestJson<CoachModelsResponse>(MODELS_PATH)
+}
+
+function ratingPath(targetId: number): string {
+  if (!Number.isSafeInteger(targetId) || targetId <= 0) throw new RangeError('invalid rating target')
+  return `/api/v1/ai/rating-targets/${targetId}/rating`
+}
+
+export function rateCoachModel(targetId: number, value: ModelRatingValue): Promise<ModelRatingResult> {
+  return requestJson<ModelRatingResult>(ratingPath(targetId), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value }),
+  })
+}
+
+export function withdrawCoachModelRating(targetId: number): Promise<void> {
+  return requestJson<void>(ratingPath(targetId), { method: 'DELETE' })
 }
 
 export async function streamCoachChat(options: CoachStreamOptions, tuning?: CoachStreamTuning): Promise<void> {

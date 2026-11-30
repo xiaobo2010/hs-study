@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +29,9 @@ class Settings(BaseSettings):
     pdf_cjk_font_path: str = "/usr/share/fonts/truetype/arphic/uming.ttc"
     job_lease_seconds: int = 300
     job_max_attempts: int = 3
+    job_max_active_per_user: int = Field(default=20, gt=0)
+    job_submit_rate_per_minute: int = Field(default=30, gt=0)
+    readiness_timeout_seconds: float = Field(default=2.0, gt=0, le=10)
     memory_search_rate_per_minute: int = 12
     memory_upstream_concurrency: int = 4
     tavily_api_key: str = ""

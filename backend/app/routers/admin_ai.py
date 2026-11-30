@@ -23,7 +23,7 @@ from app.ai.providers import UpstreamError
 from app.core.admin_audit import record_audit
 from app.core.deps import require_owner
 from app.db.engine import get_db
-from app.models.ai import AiApiKey, AiModel, AiProvider, AiUsageLog
+from app.models.ai import AiApiKey, AiModel, AiProvider, AiQuotaReservation, AiUsageLog
 from app.models.user import User
 from app.schemas.admin_ai import (
     AiKeyPatch,
@@ -240,6 +240,9 @@ async def status_snapshot(owner=Depends(require_owner), db: AsyncSession = Depen
         ocr_engine = "none"
     _, providers_enabled = await providers.provider_counts()
     slots = gateway._get_slots()
+    active_reservations = await db.scalar(select(func.count()).select_from(AiQuotaReservation).where(
+        AiQuotaReservation.status == "active"
+    ))
     return {
         "upstreamConfigured": await providers.upstream_configured(),
         "defaultModel": await registry.resolve_default_model(db, plan=owner.plan),
@@ -248,6 +251,9 @@ async def status_snapshot(owner=Depends(require_owner), db: AsyncSession = Depen
         "providersEnabled": providers_enabled,
         "modelCount": await registry.model_count(db),
         "rateLimitStore": billing.rate_store_kind(),
+        "pendingSettlements": gateway.pending_settles(),
+        "settlementFailures": gateway.settle_failures(),
+        "activeReservations": int(active_reservations or 0),
         "slots": {"limit": slots.limit, "inUse": slots.in_use, "waiting": slots.waiting},
     }
 
@@ -400,6 +406,7 @@ async def list_providers(owner=Depends(require_owner), db: AsyncSession = Depend
 @router.post("/providers", status_code=201)
 async def create_provider(
     body: AiProviderCreate,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
@@ -418,6 +425,9 @@ async def create_provider(
     )
     db.add(row)
     try:
+        await db.flush()
+        record_audit(db, request, owner, "ai_provider.create", "ai_provider", row.id,
+                     after=_provider_view(row))
         await db.commit()
     except IntegrityError:
         await db.rollback()
@@ -430,6 +440,7 @@ async def create_provider(
 async def update_provider(
     provider_id: int,
     body: AiProviderPatch,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
@@ -439,11 +450,14 @@ async def update_provider(
     row = await db.get(AiProvider, provider_id)
     if row is None:
         raise HTTPException(status_code=404, detail="provider_not_found")
+    before = _provider_view(row)
     for key, value in fields.items():
         setattr(row, key, value)
     row.updated_by = owner.id
     row.updated_at = datetime.now(timezone.utc)
     try:
+        record_audit(db, request, owner, "ai_provider.patch", "ai_provider", row.id,
+                     before=before, after=_provider_view(row))
         await db.commit()
     except IntegrityError:
         await db.rollback()
@@ -456,12 +470,14 @@ async def update_provider(
 async def rotate_provider_key(
     provider_id: int,
     body: AiProviderKeyRotate,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
     row = await db.get(AiProvider, provider_id)
     if row is None:
         raise HTTPException(status_code=404, detail="provider_not_found")
+    before = _provider_view(row)
     try:
         row.key_encrypted = encrypt_key(body.api_key)
     except ProviderKeyError as exc:
@@ -469,6 +485,8 @@ async def rotate_provider_key(
     row.key_hint = provider_key_hint(body.api_key)
     row.updated_by = owner.id
     row.updated_at = datetime.now(timezone.utc)
+    record_audit(db, request, owner, "ai_provider.rotate_key", "ai_provider", row.id,
+                 before=before, after=_provider_view(row))
     await db.commit()
     await db.refresh(row)
     return {"provider": _provider_view(row)}
@@ -505,17 +523,37 @@ async def discover_provider_models(
 @router.delete("/providers/{provider_id}", status_code=204)
 async def delete_provider(
     provider_id: int,
+    request: Request,
     owner=Depends(require_owner),
     db: AsyncSession = Depends(get_db),
 ):
     row = await db.get(AiProvider, provider_id)
     if row is None:
         raise HTTPException(status_code=404, detail="provider_not_found")
+    from app.models.ai import AiRatingTarget
+
+    before = _provider_view(row)
+    referenced = await db.scalar(select(AiRatingTarget.id).where(
+        AiRatingTarget.provider_id == provider_id
+    ).limit(1))
+    if referenced is not None:
+        row.enabled = False
+        row.updated_by = owner.id
+        row.updated_at = datetime.now(timezone.utc)
+        record_audit(db, request, owner, "ai_provider.disable", "ai_provider", row.id,
+                     before=before, after=_provider_view(row))
+        await db.commit()
+        return
     await db.execute(
-        update(AiModel).where(AiModel.provider_id == provider_id).values(provider_id=None)
+        update(AiModel).where(AiModel.provider_id == provider_id).values(provider_id=None, enabled=False)
     )
+    record_audit(db, request, owner, "ai_provider.delete", "ai_provider", row.id, before=before)
     await db.delete(row)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409, "provider_in_use") from None
 
 
 @router.get("/keys")
