@@ -29,7 +29,7 @@
 | 身份来源 | Authentik trusted headers（uid/username/email/name/groups）→ 每请求 upsert `users` 表 | — |
 | 角色 | 二值：`admins` 组 → `owner`，其余 → `student`（`role_from_groups`） | 无法表达付费档 |
 | 用户组 | 每请求从 header 带入，只存在于 `CurrentUser` 内存对象，**不落库** | 无法审计用户历史档位 |
-| 管理端点 | owner-only：`GET /ai/quota/{userId}`、`PUT /ai/quota/{userId}/limit`、`POST /ai/quota/{userId}/reset`；API keys owner 可管他人 | 够用 |
+| 管理端点 | owner-only：`GET /admin/users/{id}`、`PUT /admin/users/{id}/quota/limit`、`POST /admin/users/{id}/quota/reset`；API keys owner 可管他人（`/ai/quota/{userId}*` 旧三端点已于 2026-11-29 移除） | 够用 |
 
 ### 1.2 计费与配额（AI Fuel 的雏形）
 

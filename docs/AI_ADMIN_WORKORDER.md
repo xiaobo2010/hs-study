@@ -135,7 +135,7 @@ class AiProvider(Base):
 
 1. `billing.settle()` 检查 `quota.consume()` 返回的 `(False, …)`：当前记账但不扣额的窗口，至少记 error 级日志（带 user_id/units），语义决策留 TODO。
 2. `backend/.env.example` 变量名刷新为现行 `AI_MONTHLY_AF_*` / `AI_AF_OCR_FIXED`，补 `AI_MASTER_KEY` 示例（Fernet key 生成注释）。
-3. `/ai/quota/{user_id}` 三端点标 `deprecated=True`（收口 `/admin/users/{id}/quota/*`）。
+3. `/ai/quota/{user_id}` 三端点标 `deprecated=True`（收口 `/admin/users/{id}/quota/*`）。→ 已完成：三端点于 2026-11-29 移除。
 4. 启动时校验 seeding 后的注册表自洽：`AI_MODEL_RATES`/`AI_MODEL_PLAN_GATE` 里不在白名单的 key 记 warn 日志（拼写错误静默失效的现状修复）。
 
 ## 4. 不动清单

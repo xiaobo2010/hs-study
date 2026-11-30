@@ -47,7 +47,7 @@ ai_usage_logs   id, user_id fk, api_key_id nullable, request_id, model, endpoint
 | `GET /api/v1/ai/pricing` | 会话或 key | 只读价目：每模型 rate、OCR 固定 AF、计价公式 |
 | `GET/POST /api/v1/ai/keys`、`PATCH/DELETE /api/v1/ai/keys/{id}` | 会话 | 密钥 CRUD；创建响应唯一一次带回明文 |
 | `GET /api/v1/ai/quota` | 会话或 key | 当月 `{"fuel": {period, used, limit, plan, source, daily}}` |
-| `GET /api/v1/ai/quota/{user_id}`、`PUT .../limit`、`POST .../reset` | owner | 历史 deprecated 兼容接口；本轮提交不夹带本地清理，管理端应使用 `/admin/users/{id}/quota/*` |
+| ~~`GET /api/v1/ai/quota/{user_id}`、`PUT .../limit`、`POST .../reset`~~ | — | 已移除（2026-11-29 兼容期结束）；管理端改用 `/admin/users/{id}/quota/*` |
 | `GET /api/v1/ai/usage/summary` | 会话或 key | 当月用量汇总（调用次数、AF、token 合计） |
 
 配额错误：`429 AI_QUOTA_EXCEEDED`（带 used/limit）；模型档位门 `403 plan_required`；密钥统一 `401 AI_API_KEY_INVALID`；上游错误映射 `AI_UPSTREAM_*` / `AI_BUSY` / `AI_NO_PROVIDER`。

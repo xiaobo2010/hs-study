@@ -332,7 +332,7 @@ RevisionGoal     本次修改目标
 |---|---|---|---|
 | 用户 | `GET /admin/users?q=&cursor=` | 列表含 uid/username/email/plan/role/月度 AF used/limit/lastLoginAt | P0 |
 | 用户 | `GET /admin/users/{id}` | 详情：plan 来源（组/兑换码/手工）、quota 月/日、usage 概要、API keys 数、兑换历史 | P0 |
-| 配额 | `PUT /admin/users/{id}/quota/limit`、`POST /admin/users/{id}/quota/reset` | 现有 `/ai/quota/{userId}*` 三端点收口迁移至此；旧路径保留兼容期后废弃 | P0 |
+| 配额 | `PUT /admin/users/{id}/quota/limit`、`POST /admin/users/{id}/quota/reset` | 现有 `/ai/quota/{userId}*` 三端点已收口迁移至此，旧路径兼容期结束、于 2026-11-29 移除 | P0 |
 | 档位 | `PUT /admin/users/{id}/plan` | 手工档位覆盖（写 `user_plan_grants`，source=manual，可带过期；与兑换码共用合并机制） | P0 |
 | 兑换码 | `POST/GET /admin/redeem-codes`、`PATCH /admin/redeem-codes/{id}` | 按 `ACCOUNT_FUEL.md` §3.5（哈希存储、明文一次性展示） | P0 |
 | 用量 | `GET /admin/usage/summary?period=` | 全局：总调用、总 AF、按 endpoint 分布、按用户 top N | P0 |

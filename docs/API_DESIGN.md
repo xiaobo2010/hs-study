@@ -234,7 +234,7 @@ OCR 上游双通道（`AI_OCR_MODE=auto|vision|tencent`）：auto 下有 vision�
 
 ## 11. AI 网关与 AI Fuel（详见 AI_GATEWAY.md 与 ACCOUNT_FUEL.md）
 
-`POST /ai/chat/completions`（流式/非流式，唯一接受 API key 的域；模型档位不足 403 `plan_required`）、`GET /ai/models`（含 `modelGate`）、`GET /ai/pricing`（价目只读）、`/ai/keys` CRUD、`GET /ai/quota`（返回 `{"fuel": {period, used, limit, plan, source, daily}}`，plan 为生效档位：free/premium/owner）、`/ai/quota/{user_id}` owner 管理（deprecated，收口至 `/admin/users/{id}/quota/*`）、`GET /ai/usage/summary`。
+`POST /ai/chat/completions`（流式/非流式，唯一接受 API key 的域；模型档位不足 403 `plan_required`）、`GET /ai/models`（含 `modelGate`）、`GET /ai/pricing`（价目只读）、`/ai/keys` CRUD、`GET /ai/quota`（返回 `{"fuel": {period, used, limit, plan, source, daily}}`，plan 为生效档位：free/premium/owner）、`GET /ai/usage/summary`。旧 `/ai/quota/{user_id}` 三端点（owner 管理他人额度）已于 2026-11-29 移除，收口至 `/admin/users/{id}/quota/*`。
 
 计价：LLM 按 `AF = ceil(total_tokens/1000 × model_rate)`，OCR 固定 AF；档位预算 free 500/月 50/日、premium 3000/月 200/日；超额 429 `AI_QUOTA_EXCEEDED`。
 
@@ -267,8 +267,8 @@ OCR 上游双通道（`AI_OCR_MODE=auto|vision|tencent`）：auto 下有 vision�
 |---|---|---|
 | `/admin/users?q=&cursor=&limit=` | GET | `{items: [{id, authentikUid, username, email, groupPlan, effectivePlan, role, lastLoginAt, createdAt, quota: {period, used, limit}}], nextCursor}` |
 | `/admin/users/{id}` | GET | 详情 + fuel snapshot + 当月 usage + apiKeyCount + 活跃 grants + 最近 redemptions；404 `user_not_found` |
-| `/admin/users/{id}/quota/limit` | PUT | `{limit}` 调整当月额度（旧 `/ai/quota/{userId}/limit` deprecated） |
-| `/admin/users/{id}/quota/reset` | POST | 清当月 used（旧 `/ai/quota/{userId}/reset` deprecated） |
+| `/admin/users/{id}/quota/limit` | PUT | `{limit}` 调整当月额度（旧 `/ai/quota/{userId}/limit` 已移除） |
+| `/admin/users/{id}/quota/reset` | POST | 清当月 used（旧 `/ai/quota/{userId}/reset` 已移除） |
 | `/admin/users/{id}/plan` | PUT | `{plan: "free"|"premium", expiresAt?: iso|null}` 手工档位覆盖；`"owner"` 422 `invalid_plan` |
 | `/admin/redeem-codes` | POST | `{grants: {af?, plan?, planDays?}, maxUses?, expiresInDays?, note?}` → 201 含完整明文码（仅此一次）；grants 校验码 `invalid_grants`/`invalid_af`/`invalid_plan`/`invalid_plan_days` |
 | `/admin/redeem-codes?cursor=` | GET | `{items: [{id, codeHint, grants, maxUses, usedCount, enabled, expiresAt, note, createdAt}], nextCursor}`（无明文） |
