@@ -286,7 +286,7 @@
 - 源文件大小：655634 字节
 - 源文件 sha256：`14d2d271b0876187b5c4df1b8062bee2d7c522e0b57c586db81978995849dd1f`
 - 提取方式：Python `json.JSONDecoder.raw_decode` 解析页面内第一处 `window.SEED = ` 后的 JSON 对象；不执行页面 HTML/JS。`seed.raw.json` 为字节级原样切片，`seed.json` 及其他集合文件为等值 JSON。
-- 提取工具：`scripts/extract_wenshu.py`
+- 提取工具：`scripts/archive/extract_wenshu.py`
 - 清单：`data/seeds/chinese/wenshu/manifest.json`（含 `seed_meta`、各集合 sha256、计数）
 
 ### 文件与计数
