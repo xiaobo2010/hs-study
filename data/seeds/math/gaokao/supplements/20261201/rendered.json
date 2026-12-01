@@ -1,0 +1,149 @@
+{
+  "rendered": [
+    {
+      "path": "/math/figures/editorial/2022/national-a-li/q07-function-solution.svg",
+      "bytes": 26793,
+      "sha256": "660b8ec0f72457e9533b9497b324d57d4ea0740f6ac1b056aaa412769271a38c",
+      "expressions": [
+        "(3^x-3^(-x))*cos(x)"
+      ],
+      "xRange": [
+        -1.5707963267948966,
+        1.5707963267948966
+      ],
+      "yRange": [
+        -1.7,
+        1.7
+      ]
+    },
+    {
+      "path": "/math/figures/editorial/2022/national-a-sci/q05-function-solution.svg",
+      "bytes": 26793,
+      "sha256": "0d9e192488856f7bf674aec20339c60c03568311cc6fd1a8a997431967f7b21a",
+      "expressions": [
+        "(3^x-3^(-x))*cos(x)"
+      ],
+      "xRange": [
+        -1.5707963267948966,
+        1.5707963267948966
+      ],
+      "yRange": [
+        -1.7,
+        1.7
+      ]
+    },
+    {
+      "path": "/math/figures/editorial/2022/tianjin/q03-function-solution.svg",
+      "bytes": 27011,
+      "sha256": "6dd0a0240751103da5f30d600a9b1bbfc2f317b520e61319cfa75ff7b80503ca",
+      "expressions": [
+        "abs(x^2-1)/x"
+      ],
+      "xRange": [
+        -3,
+        3
+      ],
+      "yRange": [
+        -8,
+        8
+      ]
+    },
+    {
+      "path": "/math/figures/editorial/2024/national-a-li/q08-function-solution.svg",
+      "bytes": 26643,
+      "sha256": "50c68edeb5fa18e45de56afe9bbf320e0d534628642ce4440b7999d01ec2cc0f",
+      "expressions": [
+        "-x^2+(e^x-e^(-x))*sin(x)"
+      ],
+      "xRange": [
+        -2.8,
+        2.8
+      ],
+      "yRange": [
+        -3,
+        3
+      ]
+    },
+    {
+      "path": "/math/figures/editorial/2024/national-a-sci/q07-function-solution.svg",
+      "bytes": 26643,
+      "sha256": "6fea06d4e793a4e6beb02262a684614a8207904532fbb398d4c90d2e84e75247",
+      "expressions": [
+        "-x^2+(e^x-e^(-x))*sin(x)"
+      ],
+      "xRange": [
+        -2.8,
+        2.8
+      ],
+      "yRange": [
+        -3,
+        3
+      ]
+    },
+    {
+      "path": "/math/figures/editorial/2023/tianjin/q04-function-stem.svg",
+      "bytes": 27802,
+      "sha256": "7836f697cb09a50bf41e85bc6cd76695042691774e9cb70627de8ff09d7d67af",
+      "expressions": [
+        "5*cos(x)/(x^2+1)"
+      ],
+      "xRange": [
+        -4,
+        4
+      ],
+      "yRange": [
+        -2,
+        6
+      ]
+    },
+    {
+      "path": "/math/figures/editorial/2025/tianjin/q03-function-stem.svg",
+      "bytes": 27112,
+      "sha256": "e1621834c0afa25854a8da98bcb042a54b16afcfc0dbabadbd90ff61430dc34c",
+      "expressions": [
+        "abs(x)/(x^2-1)"
+      ],
+      "xRange": [
+        -3,
+        3
+      ],
+      "yRange": [
+        -4,
+        4
+      ]
+    },
+    {
+      "path": "/math/figures/editorial/2026/tianjin/q04-function-stem.svg",
+      "bytes": 27758,
+      "sha256": "8210f1fa0a6e87ded906a30b9543faaac4bcea8b8044139d208d054b09afbbbe",
+      "expressions": [
+        "-x+sin(pi*x)"
+      ],
+      "xRange": [
+        -2.5,
+        2.5
+      ],
+      "yRange": [
+        -4,
+        4
+      ]
+    },
+    {
+      "path": "/math/figures/editorial/2024/new-1/q07-function-solution.svg",
+      "bytes": 52611,
+      "sha256": "9ed68e5de15612e0623283630087af4d9122545bf9fad5045b4845404b30c990",
+      "expressions": [
+        "sin(x)",
+        "2*sin(3*x-pi/6)"
+      ],
+      "xRange": [
+        0,
+        6.283185307179586
+      ],
+      "yRange": [
+        -2.6,
+        2.6
+      ]
+    }
+  ]
+}

@@ -1,0 +1,214 @@
+{
+  "revision": "20261201",
+  "base": "data/seeds/math/gaokao/supplements/20261128/questions_20261128_editorial.jsonl",
+  "method": "使用 src/lib/math-lab.ts 的 buildPlotSvg（与函数画板同一采样/渲染实现）按题干解析式重绘；SVG 为原创算法图，不是上游原图或 PDF 裁图。",
+  "figures": [
+    {
+      "source_key": "gaokao-math:2022:national-a-li:q07",
+      "role": "explanation",
+      "path": "/math/figures/editorial/2022/national-a-li/q07-function-solution.svg",
+      "alt": "y=(3^x−3^(−x))cos x 在 [−π/2, π/2] 上的图象，关于原点对称，在 x=0 处为 0，两端趋于 0",
+      "source_ref": "mathlab://function-plot/gaokao-math:2022:national-a-li:q07/explanation",
+      "functions": [
+        {
+          "expression": "(3^x-3^(-x))*cos(x)"
+        }
+      ],
+      "xRange": [
+        -1.5707963267948966,
+        1.5707963267948966
+      ],
+      "yRange": [
+        -1.7,
+        1.7
+      ],
+      "note": "题干解析式图像；答案为 A。仅补解析参考图，四个选项图仍缺原件。"
+    },
+    {
+      "source_key": "gaokao-math:2022:national-a-sci:q05",
+      "role": "explanation",
+      "path": "/math/figures/editorial/2022/national-a-sci/q05-function-solution.svg",
+      "alt": "y=(3^x−3^(−x))cos x 在 [−π/2, π/2] 上的图象，关于原点对称，在 x=0 处为 0，两端趋于 0",
+      "source_ref": "mathlab://function-plot/gaokao-math:2022:national-a-sci:q05/explanation",
+      "functions": [
+        {
+          "expression": "(3^x-3^(-x))*cos(x)"
+        }
+      ],
+      "xRange": [
+        -1.5707963267948966,
+        1.5707963267948966
+      ],
+      "yRange": [
+        -1.7,
+        1.7
+      ],
+      "note": "题干解析式图像；答案为 A。仅补解析参考图，四个选项图仍缺原件。"
+    },
+    {
+      "source_key": "gaokao-math:2022:tianjin:q03",
+      "role": "explanation",
+      "path": "/math/figures/editorial/2022/tianjin/q03-function-solution.svg",
+      "alt": "y=|x²−1|/x 的图象，x→0 时两侧分别趋于 ±∞，在 x=±1 处与 x 轴相交",
+      "source_ref": "mathlab://function-plot/gaokao-math:2022:tianjin:q03/explanation",
+      "functions": [
+        {
+          "expression": "abs(x^2-1)/x"
+        }
+      ],
+      "xRange": [
+        -3,
+        3
+      ],
+      "yRange": [
+        -8,
+        8
+      ],
+      "note": "题干解析式图像；答案为 A。仅补解析参考图，四个选项图仍缺原件。"
+    },
+    {
+      "source_key": "gaokao-math:2024:national-a-li:q08",
+      "role": "explanation",
+      "path": "/math/figures/editorial/2024/national-a-li/q08-function-solution.svg",
+      "alt": "y=−x²+(e^x−e^(−x))sin x 在 [−2.8, 2.8] 上的偶函数图象，原点附近函数值为正",
+      "source_ref": "mathlab://function-plot/gaokao-math:2024:national-a-li:q08/explanation",
+      "functions": [
+        {
+          "expression": "-x^2+(e^x-e^(-x))*sin(x)"
+        }
+      ],
+      "xRange": [
+        -2.8,
+        2.8
+      ],
+      "yRange": [
+        -3,
+        3
+      ],
+      "note": "题干解析式图像；答案为 B。仅补解析参考图，四个选项图仍缺原件。"
+    },
+    {
+      "source_key": "gaokao-math:2024:national-a-sci:q07",
+      "role": "explanation",
+      "path": "/math/figures/editorial/2024/national-a-sci/q07-function-solution.svg",
+      "alt": "y=−x²+(e^x−e^(−x))sin x 在 [−2.8, 2.8] 上的偶函数图象，原点附近函数值为正",
+      "source_ref": "mathlab://function-plot/gaokao-math:2024:national-a-sci:q07/explanation",
+      "functions": [
+        {
+          "expression": "-x^2+(e^x-e^(-x))*sin(x)"
+        }
+      ],
+      "xRange": [
+        -2.8,
+        2.8
+      ],
+      "yRange": [
+        -3,
+        3
+      ],
+      "note": "题干解析式图像；答案为 B。仅补解析参考图，四个选项图仍缺原件。"
+    },
+    {
+      "source_key": "gaokao-math:2023:tianjin:q04",
+      "role": "stem",
+      "replace": [
+        "/math/figures/pending/gaokao-math/2023/tianjin/q04/stem_1.svg"
+      ],
+      "path": "/math/figures/editorial/2023/tianjin/q04-function-stem.svg",
+      "alt": "f(x)=5cos x/(x²+1) 的图象，偶函数，在 x=±2 处函数值为负，在 x=0 处取最大值 5",
+      "source_ref": "mathlab://function-plot/gaokao-math:2023:tianjin:q04/stem",
+      "functions": [
+        {
+          "expression": "5*cos(x)/(x^2+1)"
+        }
+      ],
+      "xRange": [
+        -4,
+        4
+      ],
+      "yRange": [
+        -2,
+        6
+      ],
+      "note": "题干给出图象选解析式；答案为 D。生成图为正确选项 D 的解析式图像。",
+      "resolve_pending_warning": true
+    },
+    {
+      "source_key": "gaokao-math:2025:tianjin:q03",
+      "role": "stem",
+      "replace": [
+        "/math/figures/pending/gaokao-math/2025/tianjin/q03/stem_1.svg"
+      ],
+      "path": "/math/figures/editorial/2025/tianjin/q03-function-stem.svg",
+      "alt": "f(x)=|x|/(x²−1) 的图象，偶函数，x=±1 为竖直渐近线，(−1,1) 内函数值为负",
+      "source_ref": "mathlab://function-plot/gaokao-math:2025:tianjin:q03/stem",
+      "functions": [
+        {
+          "expression": "abs(x)/(x^2-1)"
+        }
+      ],
+      "xRange": [
+        -3,
+        3
+      ],
+      "yRange": [
+        -4,
+        4
+      ],
+      "note": "题干给出图象选解析式；答案为 D。生成图为正确选项 D 的解析式图像。",
+      "resolve_pending_warning": true
+    },
+    {
+      "source_key": "gaokao-math:2026:tianjin:q04",
+      "role": "stem",
+      "replace": [
+        "/math/figures/pending/gaokao-math/2026/tianjin/q04/stem_1.svg"
+      ],
+      "path": "/math/figures/editorial/2026/tianjin/q04-function-stem.svg",
+      "alt": "f(x)=−x+sin πx 的图象，过原点，在 x=1 处函数值为 −1",
+      "source_ref": "mathlab://function-plot/gaokao-math:2026:tianjin:q04/stem",
+      "functions": [
+        {
+          "expression": "-x+sin(pi*x)"
+        }
+      ],
+      "xRange": [
+        -2.5,
+        2.5
+      ],
+      "yRange": [
+        -4,
+        4
+      ],
+      "note": "题干给出部分图象选解析式；答案为 C。生成图为正确选项 C 的解析式图像。",
+      "resolve_pending_warning": true
+    },
+    {
+      "source_key": "gaokao-math:2024:new-1:q07",
+      "role": "explanation",
+      "replace": [
+        "/math/figures/2024/new-1/q07_solution.png"
+      ],
+      "path": "/math/figures/editorial/2024/new-1/q07-function-solution.svg",
+      "alt": "y=sin x 与 y=2sin(3x−π/6) 在 [0, 2π] 上的图象，两条曲线有 6 个交点",
+      "source_ref": "mathlab://function-plot/gaokao-math:2024:new-1:q07/explanation",
+      "functions": [
+        {
+          "expression": "sin(x)"
+        },
+        {
+          "expression": "2*sin(3*x-pi/6)"
+        }
+      ],
+      "xRange": [
+        0,
+        6.283185307179586
+      ],
+      "yRange": [
+        -2.6,
+        2.6
+      ],
+      "note": "两条曲线交点个数为 6；答案为 C。生成图替换原 pending 的 PDF 裁图引用。"
+    }
+  ]
+}

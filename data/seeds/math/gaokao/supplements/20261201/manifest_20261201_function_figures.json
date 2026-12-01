@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "dataset_revision": "20261201",
+  "base": {
+    "path": "data/seeds/math/gaokao/supplements/20261128/questions_20261128_editorial.jsonl",
+    "sha256": "40d6921f404f052ca3e925897927d72d0ab489aa9d2a1a0f08fbb48f2ed2b716",
+    "record_count": 869
+  },
+  "output": {
+    "path": "data/seeds/math/gaokao/supplements/20261201/questions_20261201_function_figures.jsonl",
+    "sha256": "be87f9e19be741c33dbe594e779896be069b53889ff48daa41b8104cb1e233e0",
+    "bytes": 4129275,
+    "record_count": 869
+  },
+  "changed_keys": [
+    "gaokao-math:2022:national-a-li:q07",
+    "gaokao-math:2022:national-a-sci:q05",
+    "gaokao-math:2022:tianjin:q03",
+    "gaokao-math:2023:tianjin:q04",
+    "gaokao-math:2024:national-a-li:q08",
+    "gaokao-math:2024:national-a-sci:q07",
+    "gaokao-math:2024:new-1:q07",
+    "gaokao-math:2025:tianjin:q03",
+    "gaokao-math:2026:tianjin:q04"
+  ],
+  "verification_status": {
+    "pending": 869,
+    "verified": 0
+  },
+  "figures": {
+    "references": 238,
+    "status": {
+      "ready": 11,
+      "pending": 223,
+      "missing": 4
+    },
+    "unique_paths": 210,
+    "unique_status": {
+      "ready": 11,
+      "pending": 195,
+      "missing": 4
+    },
+    "note": "递归统计 stem.figures、options[].figure、explanation.figures；函数图仅覆盖能由题干解析式确定的题目。"
+  },
+  "method": "使用 src/lib/math-lab.ts 的 buildPlotSvg（与函数画板同一采样/渲染实现）按题干解析式重绘；SVG 为原创算法图，不是上游原图或 PDF 裁图。",
+  "notes": [
+    "9 张函数图由 buildPlotSvg 重绘，SVG 与 sha256 一一对应；不是上游原图或 PDF 裁图。",
+    "3 道“给图选解析式”题以正确选项的解析式图替换 pending 题干图，并清除 figure_pending。",
+    "5 道“选图象”题只补解析参考图，四个选项图仍缺原件，warning 保留。",
+    "全部记录仍为 pending：难度仅 estimated、评分策略未知，不满足 verified 合同。"
+  ]
+}
