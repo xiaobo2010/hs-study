@@ -2,11 +2,13 @@
 
 本文件记录 `.github/workflows/ci.yml` 的检查范围、依赖契约与本地复跑方式。
 
+推送到 `feat/chinese-workspace-backend-sync` 或 `main`，以及更新拉取请求时，GitHub Actions 会运行下表的全量检查。语文工作区分支的全量验收以对应提交的 CI 结果为准，本地可按需跑定向测试。
+
 ## 检查矩阵
 
 | 环节 | 命令 | 说明 |
 |---|---|---|
-| 后端测试 | `python -m pytest`（cwd `backend/`） | Python 3.12；SQLite 隔离库；根目录 Node 22 + pnpm 依赖；`fonts-arphic-uming` |
+| 后端测试 | `python -m pytest`（cwd `backend/`） | Python 3.12、SQLite 隔离库、PostgreSQL 和 Redis 测试服务、根目录 Node 22 + pnpm 依赖及 `fonts-arphic-uming` |
 | 前端类型检查 | `pnpm exec vue-tsc --noEmit` | 覆盖 `src/**` |
 | 前端纯逻辑测试 | `bash scripts/test-frontend.sh` | 自动发现 `tests/frontend/*.test.ts`；支持按文件名定向运行 |
 | 前端生产构建 | `VITE_USE_MOCK=false pnpm build` | 含 vue-tsc 与 Vite build，禁止 mock |
