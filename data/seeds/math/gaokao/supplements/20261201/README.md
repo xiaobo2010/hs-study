@@ -69,3 +69,24 @@ backend/.venv/bin/python scripts/import_math_gaokao.py \
 ```
 
 正式 apply / 部署静态资源仍需单独授权。
+
+## 生产应用记录（2026-12-01）
+
+- 提交 `6723a7de1638bd13f30fc6a91adb763c6d27a3e2` 已推送到 `main`；同 SHA CI run
+  `46677549203` 成功。
+- 生产库备份：`/var/backups/hs-study/math-20261201-233200-preapply.dump`
+  （101 MB，`pg_restore -l` 470 条），备份后执行导入。
+- 生产 dry-run：`planned_update=869 / conflict=0`；apply：`updated=869 / created=0 /
+  skipped=0`；重放：`skipped=869`。869 行 revision 全部为 `20261201`，version 各 +1，
+  只有 9 行 content_hash 变化。
+- 9 张 SVG 已同步到当前活动前端目录
+  `/www/study/prepared/0.2.1-20261130-145507/dist/math/figures/editorial/`；逐一通过
+  `https://study.xiaobocloud.fun` 访问，均 HTTP 200 且响应 SHA-256 与本地文件一致。
+- 生产图状态与候选清单一致：ready 11 / pending 223 / missing 4（唯一路径 210）；
+  `verification_status` 仍全部为 `pending`。
+- 本轮没有触发 0.2.1 应用 deploy：当前 main 还包含未发布的 0.2.1 后端改动和
+  Alembic `a4d8e2c7f901 → f3a9c1d7e5b2` 迁移，超出“补图上线”的授权范围。静态图与
+  数据已生效；完整 0.2.1 发布需单独授权后走 `deploy.yml`。
+
+回滚：数据库用上述 dump 恢复；前端删除这 9 个新增 SVG 即可，下一次整包部署会以
+仓库构建结果覆盖活动 dist。
