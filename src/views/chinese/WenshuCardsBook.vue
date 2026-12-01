@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { BookmarkPlus, Check, MessageCircle, Star } from '@lucide/vue'
@@ -355,7 +356,7 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
           <b class="font-display text-lg font-medium text-ink">{{ g.title }}</b>
           <span class="text-xs text-ink-faint">{{ g.items.length }} 张</span>
         </div>
-        <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <FilterResults class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <article v-for="m in g.items" :key="m.id" class="card flex min-w-0 flex-col p-4">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="chip border border-chinese/25 bg-chinese/[0.05] text-chinese">{{ typeName(m.type) }}</span>
@@ -386,7 +387,7 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
               </button>
             </div>
           </article>
-        </div>
+        </FilterResults>
       </section>
     </template>
 

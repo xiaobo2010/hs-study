@@ -174,12 +174,13 @@ onMounted(async () => {
       <p v-if="worksError" class="card border-danger/30 p-4 text-sm leading-6 text-danger">
         习作库加载失败：{{ worksError }}
       </p>
+      <Transition name="study-load" mode="out-in">
       <ChineseOvenLoader v-if="worksLoading" class="card p-8" />
       <div v-else-if="!works.length" class="card p-8 text-center text-[15px] text-ink-faint">
         还没有习作记录，去「习作批改」提交第一篇吧。
       </div>
 
-      <template v-else-if="!compareWork">
+      <div v-else-if="!compareWork">
         <div
           v-for="w in works"
           :key="w.id"
@@ -224,7 +225,7 @@ onMounted(async () => {
             </button>
           </div>
         </div>
-      </template>
+      </div>
 
       <div v-else class="card p-5 md:p-6">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -270,6 +271,7 @@ onMounted(async () => {
 
         <button class="btn-ghost mt-4" @click="compareWork = null">返回习作库</button>
       </div>
+      </Transition>
     </template>
   </section>
 </template>

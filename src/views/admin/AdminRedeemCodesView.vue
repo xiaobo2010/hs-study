@@ -207,6 +207,7 @@ async function toggle(row: AdminRedeemCode) {
           <p class="text-2xs text-ink-faint">按提示段辨认，明文不可再查</p>
         </div>
         <div class="mt-4">
+          <Transition name="study-load" mode="out-in">
           <Skeleton v-if="loading" :lines="4" />
           <ErrorState v-else-if="loadError" desc="兑换码列表暂时拉取失败。" @retry="reload" />
           <EmptyState v-else-if="rows.length === 0" title="还没有兑换码" desc="在左侧铸出第一张码，明文会在弹窗里出现一次。" />
@@ -252,6 +253,7 @@ async function toggle(row: AdminRedeemCode) {
               <span class="text-ink-soft">{{ row.note || '—' }}</span>
             </template>
           </AdminDataTable>
+          </Transition>
           <p v-if="moreError" class="mt-3 text-center text-xs text-danger">加载下一页失败，可再点一次「加载更多」</p>
         </div>
       </div>

@@ -14,7 +14,7 @@ defineEmits<{ open: [] }>()
 <template>
   <button
     type="button"
-    class="fixed bottom-[calc(env(safe-area-inset-bottom)_+_5.5rem)] right-5 z-40 grid h-12 w-12 place-items-center rounded-full bg-brand text-surface shadow-pop transition-transform hover:-translate-y-0.5 active:translate-y-0 md:bottom-8 md:right-8"
+    class="fixed bottom-[calc(env(safe-area-inset-bottom)_+_5.5rem)] right-5 z-40 grid h-12 w-12 place-items-center rounded-full bg-brand text-on-accent shadow-pop transition-transform hover:-translate-y-0.5 active:translate-y-0 md:bottom-8 md:right-8"
     aria-label="打开 AI 学习教练"
     aria-haspopup="dialog"
     aria-controls="coach-drawer-dialog"

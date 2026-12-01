@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowRight, CheckCircle2, CircleDashed, RefreshCw, Sparkles } from '@lucide/vue'
 import { useRoute } from 'vue-router'
@@ -203,13 +204,14 @@ async function markMastered(id: string) {
           <select v-model="status" class="input mt-1 min-h-11"><option v-for="s in statusFilters" :key="s.key" :value="s.key">{{ s.label }}</option></select>
         </label>
       </section>
+      <Transition name="study-load" mode="out-in">
       <p v-if="loading" class="card p-6 text-sm text-ink-soft" role="status">正在加载错题…</p>
-      <template v-else-if="!loadError">
+      <div v-else-if="!loadError">
         <p v-if="reviewId" class="card p-6 text-sm leading-7 text-ink-soft" role="status">当前列表里找不到这道错题。返回错题本可重新筛选。</p>
         <p v-else-if="filtered.length === 0" class="card p-6 text-sm leading-7 text-ink-soft">{{ knowledge === 'all' && errorType === 'all' && status === 'all' ? '暂时还没有错题。' : '当前筛选条件下没有错题。' }}</p>
         <section v-else aria-label="错题列表">
           <p class="mb-3 text-sm text-ink-soft" role="status">共 {{ filtered.length }} 道错题</p>
-          <ul class="divide-y divide-line border-y border-line">
+          <FilterResults tag="ul" class="divide-y divide-line border-y border-line">
             <li v-for="item in filtered" :key="item.id">
               <RouterLink :to="{ path: '/math/mistakes', query: { review: item.id, status: item.status === 'mastered' ? 'mastered' : undefined } }" class="grid min-h-20 grid-cols-[minmax(0,1fr)_auto] items-center gap-4 rounded-lg px-3 py-4 transition-colors hover:bg-sand/35 sm:px-5">
                 <div class="min-w-0">
@@ -224,9 +226,10 @@ async function markMastered(id: string) {
                 <ArrowRight class="h-4 w-4 text-ink-soft" aria-hidden="true" />
               </RouterLink>
             </li>
-          </ul>
+          </FilterResults>
         </section>
-      </template>
+      </div>
+      </Transition>
     </template>
   </div>
 </template>

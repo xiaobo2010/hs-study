@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { BookOpen, ChevronRight, Clock3, FileCode2, FolderOpen, Presentation, Trash2 } from '@lucide/vue'
@@ -108,7 +109,7 @@ onMounted(async () => {
         <p v-if="notice" class="mt-3 rounded-xl bg-success/[0.06] px-3 py-2 text-xs leading-6 text-success" role="status">{{ notice }}</p>
         <p v-if="error" class="mt-3 text-xs leading-6 text-danger" role="alert">{{ error }}</p>
         <EmptyState v-if="!filtered.length" class="mt-4" :icon="BookOpen" title="还没有可查看的课件" :desc="query ? '没有匹配标题，请清空搜索。' : '从左侧导入一份 HTML；PPT 转码接入后也能直接导入。'" />
-        <ul v-else class="mt-4 divide-y divide-line">
+        <FilterResults tag="ul" v-else class="mt-4 divide-y divide-line">
           <li v-for="row in filtered" :key="row.id" class="group flex min-w-0 items-center gap-3 py-4 first:pt-1">
             <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-ink/[0.05] text-ink-soft"><Presentation v-if="row.sourceType !== 'html'" class="size-5" aria-hidden="true" /><FileCode2 v-else class="size-5" aria-hidden="true" /></span>
             <div class="min-w-0 flex-1">
@@ -118,7 +119,7 @@ onMounted(async () => {
             <button v-if="row.localOnly" type="button" class="btn-ghost size-11 shrink-0 p-0" :aria-label="`移除本机预览 ${row.title}`" @click="removeLocal(row)"><Trash2 class="size-4" aria-hidden="true" /></button>
             <RouterLink :to="`/courseware/${row.id}`" class="btn-ghost size-11 shrink-0 p-0" :aria-label="`打开课件 ${row.title}`"><ChevronRight class="size-5" aria-hidden="true" /></RouterLink>
           </li>
-        </ul>
+        </FilterResults>
       </section>
     </div>
   </div>

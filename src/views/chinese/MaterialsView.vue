@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Pencil, Plus, Sparkles, Trash2, Wand2, X } from '@lucide/vue'
@@ -476,12 +477,14 @@ async function verifyMaterial(material: WritingMaterial) {
               AI 核实失败：{{ verifyError }}
             </p>
 
+            <Transition name="study-load" mode="out-in">
             <ChineseOvenLoader v-if="listLoading && !materials.length" class="mt-6" />
             <div v-else-if="!materials.length && !listError" class="mt-6 text-center text-[15px] text-ink-faint">
               还没有素材，试试上方「AI 生成素材」或「录入素材」。
             </div>
 
             <div v-else class="mt-4 space-y-3">
+            <FilterResults class="space-y-3">
               <div
                 v-for="m in materials"
                 :key="m.id"
@@ -580,11 +583,13 @@ async function verifyMaterial(material: WritingMaterial) {
                 </template>
               </div>
 
+            </FilterResults>
               <ChineseOvenLoader v-if="listLoading && materials.length" compact class="py-2" />
               <div v-if="hasMore && !listLoading" class="pt-1 text-center">
                 <button class="btn-ghost" @click="loadPage(false)">加载更多</button>
               </div>
             </div>
+            </Transition>
           </div>
         </template>
       </div>

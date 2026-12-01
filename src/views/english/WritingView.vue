@@ -316,7 +316,9 @@ function askCoach() {
       </RouterLink>
     </nav>
 
+    <Transition name="study-load" mode="out-in">
     <div v-if="!useMock && tab === 'library'" class="space-y-4">
+      <Transition name="study-load" mode="out-in">
       <p v-if="worksLoading" role="status" class="card p-8 text-center text-sm text-ink-faint">正在载入习作库…</p>
       <div v-else-if="worksError" class="card space-y-3 p-8 text-center text-sm text-danger">
         <p role="alert">{{ worksError }}</p>
@@ -340,6 +342,7 @@ function askCoach() {
           </div>
         </div>
       </div>
+      </Transition>
     </div>
 
     <p v-else-if="workspace.loading" role="status" class="card p-8 text-center text-sm text-ink-faint">正在载入写作任务…</p>
@@ -494,5 +497,6 @@ function askCoach() {
         <EssayReview :review="workspace.task.review" accent="english" />
       </div>
     </div>
+    </Transition>
   </div>
 </template>

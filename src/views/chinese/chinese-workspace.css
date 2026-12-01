@@ -32,69 +32,9 @@
     --rice-paper: 23 23 23;
   }
 
-  /* Elegant button accents - ink brush strokes */
-  .chinese-workspace .btn-primary,
-  .chinese-workspace .btn-ink {
-    position: relative;
-    overflow: hidden;
-    background: rgb(var(--brush-ink));
-    color: rgb(var(--rice-paper));
-    transition: transform var(--dur-base) var(--ease-soft), box-shadow var(--dur-base) var(--ease-soft);
-  }
-
-  .chinese-workspace .btn-primary::before,
-  .chinese-workspace .btn-ink::before {
-    position: absolute;
-    top: 0;
-    left: -100%;
-    width: 100%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
-    content: '';
-    transition: left var(--dur-slow) var(--ease-soft);
-  }
-
-  .chinese-workspace .btn-primary:hover::before,
-  .chinese-workspace .btn-ink:hover::before {
-    left: 100%;
-  }
-
-  .chinese-workspace .btn-primary:hover,
-  .chinese-workspace .btn-ink:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgb(var(--brush-ink) / 0.2);
-  }
-
-  .chinese-workspace .btn-primary:active,
-  .chinese-workspace .btn-ink:active {
-    transform: translateY(1px);
-  }
-
-  .chinese-workspace .btn-ghost {
-    position: relative;
-    border: 1px solid var(--c-line);
-    background: transparent;
-    color: rgb(var(--c-ink-soft));
-    transition: all var(--dur-base) var(--ease-soft);
-  }
-
-  .chinese-workspace .btn-ghost::after {
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    background: rgb(var(--bamboo) / 0.06);
-    content: '';
-    opacity: 0;
-    transition: opacity var(--dur-base) var(--ease-soft);
-  }
-
+  /* Chinese workspace button refinements — theme-safe, no colour overrides */
   .chinese-workspace .btn-ghost:hover {
     border-color: rgb(var(--bamboo) / 0.3);
-    color: rgb(var(--c-ink));
-  }
-
-  .chinese-workspace .btn-ghost:hover::after {
-    opacity: 1;
   }
 
   /* Navigation curtain overlay */
@@ -421,9 +361,6 @@
 
   /* Reduced motion support */
   @media (prefers-reduced-motion: reduce) {
-    .chinese-workspace .btn-primary::before,
-    .chinese-workspace .btn-ink::before,
-    .chinese-workspace .btn-ghost::after,
     .chinese-nav-item::before {
       transition: none !important;
     }
@@ -448,4 +385,18 @@
       }
     }
   }
+}
+
+/*
+ * Oven loader used as a full panel (`<ChineseOvenLoader class="card p-8" />`).
+ * Kept outside @layer on purpose: the loader's scoped styles are unlayered and
+ * would otherwise beat `.card` / `p-8`, leaving a small pill stuck to the left.
+ */
+.chinese-workspace .chinese-oven.card {
+  display: flex;
+  width: 100%;
+  min-height: 9rem;
+  justify-content: center;
+  padding: 2rem;
+  border-radius: 1rem;
 }

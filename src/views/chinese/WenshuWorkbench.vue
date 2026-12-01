@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -65,25 +66,27 @@ const results = computed(() => {
   const q = query.value.trim()
   const data = lib.data
   if (!q || !data) return []
-  const out: { kind: string; title: string; desc: string; go: () => void }[] = []
+  const out: { key: string; kind: string; title: string; desc: string; go: () => void }[] = []
   data.essays.forEach((e) => {
     if (e.title.includes(q) || e.paras.join('').includes(q) || e.exam.includes(q)) {
-      out.push({ kind: '范文', title: e.title, desc: e.exam, go: () => goW(router, 'essays', { essay: e.id }) })
+      out.push({ key: `essay:${e.id}`, kind: '范文', title: e.title, desc: e.exam, go: () => goW(router, 'essays', { essay: e.id }) })
     }
   })
   data.cards.concat(meState.me.myCards).forEach((m) => {
     if ((m.title + m.text + (m.quote || '')).includes(q)) {
-      out.push({ kind: '素材', title: m.title, desc: m.text.slice(0, 42), go: () => goMaterials(router, m.id) })
+      out.push({ key: `material:${m.id}`, kind: '素材', title: m.title, desc: m.text.slice(0, 42), go: () => goMaterials(router, m.id) })
     }
   })
   data.passages.concat(meState.me.myPassages).forEach((p) => {
     if (p.text.includes(q)) {
-      out.push({ kind: '语段', title: p.text.slice(0, 24) + '……', desc: p.source, go: () => goW(router, 'passages', { pass: p.id }) })
+      out.push({ key: `passage:${p.id}`, kind: '语段', title: p.text.slice(0, 24) + '……', desc: p.source, go: () => goW(router, 'passages', { pass: p.id }) })
     }
   })
-  data.questions.concat(Object.values(meState.me.questionEdits)).forEach((s) => {
+  const questions = new Map(data.questions.map((question) => [question.id, question]))
+  for (const edit of Object.values(meState.me.questionEdits)) questions.set(edit.id, edit)
+  questions.forEach((s) => {
     if ((s.material + s.keywords.join('') + s.region).includes(q)) {
-      out.push({ kind: '题目', title: `${s.year} ${s.region}`, desc: s.material.slice(0, 42), go: () => goW(router, 'questions', { question: s.id }) })
+      out.push({ key: `question:${s.id}`, kind: '题目', title: `${s.year} ${s.region}`, desc: s.material.slice(0, 42), go: () => goW(router, 'questions', { question: s.id }) })
     }
   })
   return out.slice(0, 12)
@@ -166,9 +169,10 @@ function importBackup(event: Event): void {
       </div>
       <div v-if="searchOpen && query.trim()" class="card mt-2 overflow-hidden p-1.5">
         <p v-if="!results.length" class="p-3 text-sm text-ink-faint">没有结果。试试「偏爱」「苦难」「杭州一模」。</p>
+        <FilterResults>
         <button
-          v-for="(r, i) in results"
-          :key="i"
+          v-for="r in results"
+          :key="r.key"
           type="button"
           class="flex w-full items-baseline gap-2 rounded-lg px-3 py-2.5 text-left hover:bg-ink/[0.04]"
           @click="pick(r)"
@@ -179,6 +183,7 @@ function importBackup(event: Event): void {
             <span class="mt-0.5 block break-words text-xs text-ink-faint">{{ r.desc }}</span>
           </span>
         </button>
+        </FilterResults>
       </div>
     </section>
 

@@ -3,14 +3,17 @@ import AppLayout from '@/layouts/AppLayout.vue'
 import { useAuthStore } from '@/stores/auth'
 import { essayFlowRedirect, outlineStepRedirect } from '@/views/chinese/wenshuNav'
 import { preloadableRoute } from './route-preload'
+import { screenKey } from '@/layouts/pageTransition'
 
 const loadComposition = preloadableRoute(() => import('@/views/chinese/CompositionView.vue'))
 const loadEnglishWriting = preloadableRoute(() => import('@/views/english/WritingView.vue'))
 
 const router = createRouter({
   history: createWebHistory(),
-  scrollBehavior(_to, _from, savedPosition) {
+  scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
+    if (to.hash) return { el: to.hash }
+    if (from.matched.length && screenKey(to) === screenKey(from)) return false
     return { top: 0 }
   },
   routes: [

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, Pencil, Plus, RotateCcw, Search, Trash2, X } from '@lucide/vue'
@@ -18,11 +19,10 @@ import WenshuState from './WenshuState.vue'
 
 const route = useRoute()
 const router = useRouter()
-const { state: lib, ensure, reload } = useWenshuLibrary()
+const { state: lib, reload } = useWenshuLibrary()
 const { me, ensure: ensureMe, mutate } = useWenshuMe()
 
 onMounted(() => {
-  void ensure()
   void ensureMe()
 })
 
@@ -88,6 +88,15 @@ function togglePreview(id: string): void {
     return
   }
   previewId.value = id
+}
+
+function closePreview(id: string): void {
+  if (previewId.value !== id) return
+  previewId.value = ''
+  void nextTick(() => {
+    const head = document.getElementById(`question-head-${id}`)
+    if (head instanceof HTMLElement) head.focus({ preventScroll: false })
+  })
 }
 
 function openQuestion(id: string): void {
@@ -410,7 +419,7 @@ function sendToPractice(q: WenshuQuestion): void {
           >{{ y }}</button>
         </div>
 
-        <div class="wq-list">
+        <FilterResults class="wq-list">
           <article
             v-for="q in list"
             :id="`question-${q.id}`"
@@ -419,33 +428,55 @@ function sendToPractice(q: WenshuQuestion): void {
             :class="{ 'is-preview': previewId === q.id }"
           >
             <button
+              :id="`question-head-${q.id}`"
               type="button"
               class="wq-card-head"
               :aria-expanded="previewId === q.id"
               :aria-controls="`question-preview-${q.id}`"
               @click="togglePreview(q.id)"
+              @keydown.escape="closePreview(q.id)"
             >
               <span class="wq-year">{{ q.year || '—' }}</span>
               <span class="wq-prompt">{{ questionPromptExcerpt(q) }}</span>
+              <span class="wq-toggle-icon" :class="{ 'is-open': previewId === q.id }" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M3 5l4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
             </button>
 
-            <div v-if="previewId === q.id" :id="`question-preview-${q.id}`" class="wq-preview">
-              <p class="wq-preview-text">{{ questionPreviewExcerpt(q) }}</p>
-              <div class="wq-preview-meta">
-                <span class="chip border" :class="qGroup(q.type) === '真题' ? 'border-danger/30 bg-danger/[0.05] text-danger' : 'border-line text-ink-soft'">{{ q.region || '未标地区' }}</span>
-                <span class="chip border border-line text-ink-soft">{{ qGroup(q.type) }}</span>
-                <span v-if="q.edited" class="chip border border-warn/30 bg-warn/[0.06] text-warn">已改</span>
-                <span v-if="q.mine" class="chip border border-warn/30 bg-warn/[0.06] text-warn">我补的</span>
-                <span v-for="k in (q.keywords || []).slice(0, 3)" :key="k" class="chip border border-chinese/25 text-chinese">{{ k }}</span>
-                <span class="ml-auto shrink-0 text-xs text-ink-faint">{{ relEssays(q).items.length ? relEssays(q).items.length + ' 篇范文' : '待写' }}</span>
+            <Transition name="wq-expand">
+              <div
+                v-if="previewId === q.id"
+                :id="`question-preview-${q.id}`"
+                class="wq-preview"
+                role="region"
+                :aria-label="`${q.year || '题目'} 预览`"
+              >
+                <p class="wq-preview-text">{{ questionPreviewExcerpt(q) }}</p>
+                <div class="wq-preview-meta">
+                  <span class="chip border" :class="qGroup(q.type) === '真题' ? 'border-danger/30 bg-danger/[0.05] text-danger' : 'border-line text-ink-soft'">{{ q.region || '未标地区' }}</span>
+                  <span class="chip border border-line text-ink-soft">{{ qGroup(q.type) }}</span>
+                  <span v-if="q.edited" class="chip border border-warn/30 bg-warn/[0.06] text-warn">已改</span>
+                  <span v-if="q.mine" class="chip border border-warn/30 bg-warn/[0.06] text-warn">我补的</span>
+                  <span v-for="k in (q.keywords || []).slice(0, 3)" :key="k" class="chip border border-chinese/25 text-chinese">{{ k }}</span>
+                  <span class="ml-auto shrink-0 text-xs text-ink-faint">{{ relEssays(q).items.length ? relEssays(q).items.length + ' 篇范文' : '待写' }}</span>
+                </div>
+                <div class="mt-3 flex flex-wrap items-center gap-2">
+                  <button type="button" class="btn-ink h-9" @click="openQuestion(q.id)">打开完整题目</button>
+                  <button
+                    type="button"
+                    class="wq-collapse-btn"
+                    :aria-controls="`question-preview-${q.id}`"
+                    @click="closePreview(q.id)"
+                    @keydown.escape="closePreview(q.id)"
+                  >
+                    <svg width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M11 9l-4-4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    收起
+                  </button>
+                </div>
               </div>
-              <div class="mt-3 flex flex-wrap items-center gap-2">
-                <button type="button" class="btn-ink h-9" @click="openQuestion(q.id)">打开完整题目</button>
-                <span class="text-xs text-ink-faint">再点一次题目也可打开完整详情</span>
-              </div>
-            </div>
+            </Transition>
           </article>
-        </div>
+        </FilterResults>
       </template>
     </template>
 
@@ -790,12 +821,134 @@ function sendToPractice(q: WenshuQuestion): void {
   }
 }
 
+/* Toggle chevron */
+.wq-toggle-icon {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: rgb(var(--c-ink-faint));
+  transition: transform var(--dur-base) var(--ease-soft), color var(--dur-base) var(--ease-soft);
+}
+
+.wq-card-head:hover .wq-toggle-icon {
+  color: rgb(var(--c-ink-soft));
+}
+
+.wq-toggle-icon.is-open {
+  transform: rotate(180deg);
+  color: rgb(var(--c-chinese));
+}
+
+/* Collapse button inside preview */
+.wq-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2rem;
+  padding: 0 0.65rem;
+  border: 1px solid var(--wq-line);
+  border-radius: 999px;
+  background: transparent;
+  color: rgb(var(--c-ink-soft));
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background var(--dur-base) var(--ease-soft), border-color var(--dur-base) var(--ease-soft), color var(--dur-base) var(--ease-soft), transform var(--dur-base) var(--ease-soft);
+}
+
+.wq-collapse-btn:hover {
+  background: rgb(var(--c-ink) / 0.05);
+  border-color: rgb(var(--c-ink) / 0.18);
+  color: rgb(var(--c-ink));
+}
+
+.wq-collapse-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+  transition-duration: 80ms;
+}
+
+.wq-collapse-btn:focus-visible {
+  outline: 2px solid var(--wq-accent);
+  outline-offset: 2px;
+}
+
+/* Card-head column layout: year | prompt | chevron */
+.wq-card-head {
+  grid-template-columns: 3.9rem minmax(0, 1fr) 1.4rem;
+}
+
+/* Expand/collapse transition */
+.wq-expand-enter-active {
+  transition: opacity var(--dur-enter) var(--ease-soft), transform var(--dur-enter) var(--ease-soft), max-height 260ms var(--ease-soft);
+  overflow: hidden;
+}
+
+.wq-expand-leave-active {
+  transition: opacity var(--dur-leave) var(--ease-soft), transform var(--dur-leave) var(--ease-soft), max-height 160ms var(--ease-soft);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.wq-expand-enter-from {
+  opacity: 0;
+  transform: translateY(-6px);
+  max-height: 0;
+}
+
+.wq-expand-enter-to {
+  max-height: 480px;
+}
+
+.wq-expand-leave-from {
+  max-height: 480px;
+}
+
+.wq-expand-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+  max-height: 0;
+}
+
+@media (max-width: 639px) {
+  .wq-card-head {
+    grid-template-columns: 3.2rem minmax(0, 1fr) 1.4rem;
+    gap: 0.65rem;
+    padding: 0.8rem;
+  }
+
+  .wq-preview {
+    margin: 0 0.8rem;
+    padding-left: 0;
+  }
+
+  .wq-detail-card {
+    padding: 0.8rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .wq-search-clear,
   .wq-card,
   .wq-back,
-  .wq-related {
+  .wq-related,
+  .wq-toggle-icon,
+  .wq-collapse-btn {
     transition: none !important;
+  }
+
+  .wq-expand-enter-active,
+  .wq-expand-leave-active {
+    transition: opacity var(--dur-fast) !important;
+  }
+
+  .wq-expand-enter-from,
+  .wq-expand-leave-to {
+    transform: none !important;
+    max-height: none !important;
+  }
+
+  .wq-expand-enter-to,
+  .wq-expand-leave-from {
+    max-height: none !important;
   }
 }
 </style>

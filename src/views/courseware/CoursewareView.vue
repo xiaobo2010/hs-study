@@ -300,7 +300,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-50 flex flex-col overflow-hidden bg-paper" data-od-id="courseware-reader" data-testid="courseware-reader" aria-label="课件全屏阅读">
+    <div class="fixed inset-0 z-50 flex flex-col overflow-hidden bg-paper" data-page-surface data-od-id="courseware-reader" data-testid="courseware-reader" aria-label="课件全屏阅读">
       <header class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-paper/95 px-3 py-2 backdrop-blur sm:px-4">
         <RouterLink to="/courseware" class="btn-ghost min-h-9 px-2 text-xs"><ArrowLeft class="size-4" aria-hidden="true" />返回</RouterLink>
         <div class="flex min-w-0 flex-1 items-center gap-2">
@@ -323,6 +323,7 @@ onBeforeUnmount(() => {
       </header>
 
       <p v-if="isLocal" class="shrink-0 border-b border-warn/30 bg-warn/[0.05] px-4 py-2 text-xs leading-6 text-ink-soft" role="note">未上传，关闭可能丢失</p>
+      <Transition name="study-load" mode="out-in">
       <p v-if="loadError" class="m-auto flex max-w-xl items-start gap-3 rounded-2xl border border-line bg-surface p-5 text-sm leading-7 text-danger" role="alert"><FileWarning class="mt-1 size-5 shrink-0" aria-hidden="true" />{{ loadError }} <RouterLink to="/courseware" class="ml-auto shrink-0 font-medium underline underline-offset-4">返回</RouterLink></p>
       <div v-else-if="loading" class="grid flex-1 place-items-center">
         <EmptyState title="正在打开课件" desc="正在准备隔离阅读环境。" />
@@ -371,6 +372,7 @@ onBeforeUnmount(() => {
           </div>
         </aside>
       </div>
+      </Transition>
     </div>
   </Teleport>
 </template>

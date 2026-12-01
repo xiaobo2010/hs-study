@@ -238,6 +238,7 @@ async function savePlan() {
       </div>
 
       <div class="mt-4">
+        <Transition name="study-load" mode="out-in">
         <Skeleton v-if="loading" :lines="4" />
         <ErrorState v-else-if="loadError" desc="用户列表暂时拉取失败，可以稍后重试。" @retry="reload" />
         <EmptyState
@@ -278,6 +279,7 @@ async function savePlan() {
             <button class="btn-ghost min-h-11 w-full md:w-auto" @click="openDetail(row.id)">详情</button>
           </template>
         </AdminDataTable>
+        </Transition>
         <p v-if="moreError" class="mt-3 text-center text-xs text-danger">加载下一页失败，可再点一次「加载更多」</p>
       </div>
     </div>

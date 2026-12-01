@@ -9,6 +9,7 @@ export interface QueueItemView {
 
 <script setup lang="ts">
 import { Check } from '@lucide/vue'
+import FilterResults from '@/components/FilterResults.vue'
 
 defineProps<{
   items: QueueItemView[]
@@ -24,7 +25,7 @@ const emit = defineEmits<{ jump: [id: string] }>()
       <h2 class="queue-title">本轮词表</h2>
       <p class="queue-sub">当前顺序 · 点击可跳过去，已作答的进度都会保留</p>
     </div>
-    <ol class="queue-list">
+    <FilterResults tag="ol" class="queue-list">
       <li v-for="(item, i) in items" :key="item.id">
         <button
           type="button"
@@ -40,7 +41,7 @@ const emit = defineEmits<{ jump: [id: string] }>()
           <Check v-if="item.done" class="queue-check" aria-hidden="true" />
         </button>
       </li>
-    </ol>
+    </FilterResults>
   </section>
 </template>
 
@@ -98,7 +99,7 @@ const emit = defineEmits<{ jump: [id: string] }>()
   box-shadow: none;
 }
 
-.queue-item--done {
+.queue-item--done:not(.queue-item--current) {
   color: rgb(var(--c-ink-faint));
 }
 

@@ -221,6 +221,7 @@ onMounted(load)
       back-label="返回题库"
     />
 
+    <Transition name="study-load" mode="out-in">
     <section v-if="loading" class="card grid min-h-52 place-items-center p-6 text-center" aria-label="题目">
       <p class="flex items-center gap-2 text-sm text-ink-soft" role="status">
         <LoaderCircle class="h-4 w-4 animate-spin text-math" aria-hidden="true" /> 正在加载题目…
@@ -439,5 +440,6 @@ onMounted(load)
         <p v-if="detail.attribution" class="mt-5 border-t border-line pt-3 text-2xs leading-5 text-ink-faint">来源：{{ detail.attribution }}</p>
       </section>
     </div>
+    </Transition>
   </div>
 </template>

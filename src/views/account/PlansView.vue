@@ -143,6 +143,7 @@ onMounted(async () => {
       description="账户状态、每日与每月 AF、存储用量一览，并对比 Basic / Plus / Pro 权益。"
     />
 
+    <Transition name="study-load" mode="out-in">
     <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint">正在加载账户信息…</div>
 
     <div v-else class="space-y-4">
@@ -283,5 +284,6 @@ onMounted(async () => {
         </p>
       </section>
     </div>
+    </Transition>
   </div>
 </template>

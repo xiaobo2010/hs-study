@@ -119,6 +119,7 @@ onBeforeUnmount(() => {
       class="card paper-workspace flex min-h-[32rem] flex-col overflow-hidden p-3 sm:p-4 h-[calc(100dvh-13rem)]"
       aria-label="中文 AI 辅导对话"
     >
+      <Transition name="study-load" mode="out-in">
       <div v-if="!ready" class="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
         <ChineseOvenLoader />
         <p class="text-sm text-ink-faint" role="status">正在打开中文辅导…</p>
@@ -130,6 +131,7 @@ onBeforeUnmount(() => {
         :context="context"
         chinese
       />
+      </Transition>
     </section>
   </div>
 </template>

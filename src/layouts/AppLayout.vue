@@ -17,7 +17,6 @@ import AccountMenu from '@/components/AccountMenu.vue'
 import CoachWorkspace from '@/layouts/CoachWorkspace.vue'
 import CompositionRail from '@/layouts/CompositionRail.vue'
 import { compositionActiveKey } from '@/layouts/compositionRail'
-import { pageTransitionName } from '@/layouts/pageTransition'
 import DemoBanner from '@/components/DemoBanner.vue'
 import CoachLauncher from '@/components/coach/CoachLauncher.vue'
 import CoachDrawer from '@/components/coach/CoachDrawer.vue'
@@ -106,7 +105,6 @@ function openCoach() {
 
 <template>
   <div>
-    <Transition :name="pageTransitionName" mode="out-in">
       <CoachWorkspace v-if="isCoachPage">
         <RouterView v-slot="{ Component }">
           <component :is="Component" :badge="badge?.text" :badge-class="badge?.class" />
@@ -152,11 +150,7 @@ function openCoach() {
           </header>
           <main class="mx-auto max-w-[96rem] px-5 pb-24 pt-6 md:px-12 md:pb-16 md:pt-7 lg:px-14">
             <DemoBanner />
-            <RouterView v-slot="{ Component }">
-              <Transition :name="pageTransitionName" mode="out-in">
-                <component :is="Component" />
-              </Transition>
-            </RouterView>
+            <RouterView />
           </main>
         </div>
         <MobileNav
@@ -169,7 +163,6 @@ function openCoach() {
           <CoachLauncher :expanded="coach.drawerOpen" @open="openCoach" />
         </div>
       </div>
-    </Transition>
     <CoachDrawer :chinese="isChineseWorkspace" />
   </div>
 </template>

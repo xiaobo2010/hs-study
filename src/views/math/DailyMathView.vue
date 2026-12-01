@@ -160,6 +160,7 @@ onUnmounted(() => {
       </time>
     </MathWorkspaceHero>
 
+    <Transition name="study-load" mode="out-in">
     <section v-if="loading" class="card grid min-h-52 place-items-center p-6 text-center" aria-label="今日题目">
       <p class="flex items-center gap-2 text-sm text-ink-soft" role="status">
         <LoaderCircle class="h-4 w-4 animate-spin text-math" aria-hidden="true" /> 正在加载今日题目…
@@ -274,5 +275,6 @@ onUnmounted(() => {
         </button>
       </section>
     </div>
+    </Transition>
   </div>
 </template>

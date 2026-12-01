@@ -467,6 +467,7 @@ async function reloadGenerated(type: PracticeGenerateType, origin: string) {
     <p v-if="genMessage" class="text-sm leading-6 text-success" role="status">{{ genMessage }}</p>
     <p v-if="genError" class="text-sm leading-6 text-danger" role="alert">{{ genError }}</p>
 
+    <Transition name="study-load" mode="out-in">
     <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint" role="status">正在加载题目…</div>
     <div v-else-if="loadError" class="card p-6" role="alert"><p class="text-sm text-danger">{{ loadError }}</p><button class="btn-ghost mt-3" @click="loadSet">重新加载</button><button v-if="needLogin" class="btn-ghost mt-2" type="button" @click="loginAgain"><LogIn class="h-4 w-4" aria-hidden="true" />重新登录</button></div>
     <p v-else-if="!questionCount" class="card p-6 text-sm text-ink-soft" role="status">{{ canGenerate ? '暂无可用练习，可在上方生成一组。' : '这个题型暂时还没有练习。' }}</p>
@@ -704,6 +705,7 @@ async function reloadGenerated(type: PracticeGenerateType, origin: string) {
         </button>
       </div>
     </div>
+    </Transition>
     </template>
   </div>
 </template>

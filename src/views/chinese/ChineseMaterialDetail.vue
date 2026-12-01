@@ -34,16 +34,19 @@ watch([() => props.materialId, sessionKey, retry], async ([id], _, onCleanup) =>
     <RouterLink to="/chinese/materials?tab=mine" class="btn-ghost">
       <ArrowLeft class="h-4 w-4" aria-hidden="true" />返回个人素材
     </RouterLink>
-    <ChineseOvenLoader v-if="loading" />
-    <div v-else-if="error" class="space-y-2" role="alert">
-      <p>{{ error }}</p>
-      <button type="button" class="btn-ghost" @click="retry++">重试</button>
-    </div>
-    <MaterialItemPanel
-      v-else-if="item"
-      :item="item"
-      @updated="item = $event"
-      @deleted="$router.replace('/chinese/materials?tab=mine')"
-    />
+    <Transition name="study-load" mode="out-in">
+      <ChineseOvenLoader v-if="loading" />
+      <div v-else-if="error" class="space-y-2" role="alert">
+        <p>{{ error }}</p>
+        <button type="button" class="btn-ghost" @click="retry++">重试</button>
+      </div>
+      <div v-else-if="item">
+        <MaterialItemPanel
+          :item="item"
+          @updated="item = $event"
+          @deleted="$router.replace('/chinese/materials?tab=mine')"
+        />
+      </div>
+    </Transition>
   </section>
 </template>

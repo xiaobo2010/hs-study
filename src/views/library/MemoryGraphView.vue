@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { Brain, Plus, RefreshCw, Save, Trash2, X } from '@lucide/vue'
@@ -738,6 +739,7 @@ onMounted(() => {
 
     <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_23rem]">
       <section class="card min-w-0 p-3 sm:p-4" aria-label="记忆图谱">
+        <Transition name="study-load" mode="out-in">
         <Skeleton v-if="loading" :lines="4" />
         <ErrorState v-else-if="loadError && !graph" :desc="loadError" @retry="loadGraph()" />
         <EmptyState
@@ -758,6 +760,7 @@ onMounted(() => {
           :neighbors="neighborIds"
           @select="selectNode"
         />
+        </Transition>
 
         <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3 text-2xs text-ink-faint">
           <span class="inline-flex items-center gap-1.5"><span class="size-2 rounded-full bg-chinese" aria-hidden="true" />语文</span>
@@ -778,12 +781,13 @@ onMounted(() => {
         <section class="card min-w-0 p-4 sm:p-5" aria-label="记忆列表">
           <h2 class="font-display text-xl font-medium text-ink">记忆列表</h2>
           <p class="mt-1 text-xs text-ink-faint">全部记忆按 50 条分页，图谱窗口外的也能打开管理</p>
+          <Transition name="study-load" mode="out-in">
           <Skeleton v-if="listLoading" class="mt-4" :lines="3" />
           <ErrorState v-else-if="listError && !listItems.length" class="mt-4" :desc="listError" @retry="loadList()" />
-          <template v-else>
+          <div v-else>
             <p v-if="listError" class="mt-3 text-2xs leading-5 text-danger" role="alert">{{ listError }}</p>
             <p v-if="!listItems.length" class="mt-4 py-5 text-center text-xs text-ink-faint">暂无可显示的记忆。</p>
-            <ul v-else class="mt-3 max-h-96 divide-y divide-line overflow-y-auto">
+            <FilterResults tag="ul" v-else class="mt-3 max-h-96 divide-y divide-line overflow-y-auto">
               <li v-for="item in listItems" :key="item.id">
                 <button
                   type="button"
@@ -813,14 +817,15 @@ onMounted(() => {
                   </span>
                 </button>
               </li>
-            </ul>
+            </FilterResults>
             <div v-if="listCursor" class="mt-4 text-center">
               <button type="button" class="btn-ghost min-h-11" :disabled="listLoadingMore" @click="loadList(true)">
                 {{ listLoadingMore ? '加载中…' : '加载更多' }}
               </button>
             </div>
             <p v-else-if="listItems.length" class="mt-3 text-center text-2xs text-ink-faint">已经到底了</p>
-          </template>
+          </div>
+          </Transition>
         </section>
 
         <section class="card min-w-0 p-4 sm:p-5" aria-label="记忆详情">

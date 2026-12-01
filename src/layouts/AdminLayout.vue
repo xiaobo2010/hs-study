@@ -6,7 +6,6 @@ import { AppSidebar, type NavGroup } from 'xiaobo-ui'
 import AccountMenu from '@/components/AccountMenu.vue'
 import AdminToasts from '@/components/admin/AdminToasts.vue'
 import { useMock } from '@/lib/mode'
-import { pageTransitionName } from '@/layouts/pageTransition'
 import { useUiStore } from '@/stores/ui'
 import { useUserStore } from '@/stores/user'
 
@@ -93,11 +92,7 @@ watch(() => route.path, revealActiveNav, { immediate: true })
 
     <main class="shell-content">
       <div class="mx-auto max-w-[96rem] px-4 pb-28 pt-6 md:px-8 md:pb-12 md:pt-8">
-        <RouterView v-slot="{ Component }">
-          <Transition :name="pageTransitionName" mode="out-in">
-            <component :is="Component" />
-          </Transition>
-        </RouterView>
+        <RouterView />
       </div>
     </main>
 

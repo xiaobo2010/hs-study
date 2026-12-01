@@ -480,6 +480,7 @@ const doneSummary = computed(() => {
       <button class="btn-ghost mt-3 min-h-11" @click="askCoach"><Sparkles class="h-4 w-4" aria-hidden="true" />{{ canShareWord && current ? 'AI 助记' : 'AI 记忆方法' }}</button>
     </StudyWorkspaceHeader>
 
+    <Transition name="study-load" mode="out-in">
     <div v-if="loading" class="card overflow-hidden">
       <div class="skeleton h-44 w-full" />
       <div class="space-y-3 p-5">
@@ -503,7 +504,7 @@ const doneSummary = computed(() => {
       <button class="btn-ghost mt-5" @click="load"><RefreshCw class="h-4 w-4" aria-hidden="true" />刷新词单</button>
     </div>
 
-    <template v-else>
+    <div v-else class="space-y-4">
       <WordGoalMeter
         :round-done="completedCount"
         :round-total="visibleIds.length"
@@ -789,6 +790,7 @@ const doneSummary = computed(() => {
           />
         </div>
       </div>
-    </template>
+    </div>
+    </Transition>
   </div>
 </template>

@@ -215,6 +215,7 @@ async function verify(decision: 'retain' | 'remove') {
       </div>
 
       <div class="mt-4">
+        <Transition name="study-load" mode="out-in">
         <Skeleton v-if="loading" :lines="4" />
         <ErrorState v-else-if="loadError" :desc="useMock ? '演示模式下无法使用生成内容复核，请连接真实后端。' : '待复核内容暂时拉取失败，请重试。'" @retry="reload" />
         <EmptyState
@@ -254,6 +255,7 @@ async function verify(decision: 'retain' | 'remove') {
             <button class="btn-ghost min-h-11 w-full md:w-auto" @click="openReview(row)">查看</button>
           </template>
         </AdminDataTable>
+        </Transition>
         <p v-if="moreError" class="mt-3 text-center text-xs text-danger">加载下一页失败，可再点一次「加载更多」</p>
       </div>
     </div>

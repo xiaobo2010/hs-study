@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Activity,
@@ -637,6 +638,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <Transition name="study-load" mode="out-in">
       <div v-if="ovLoading" class="space-y-4">
         <Skeleton variant="block" />
         <Skeleton :lines="4" />
@@ -735,6 +737,7 @@ onBeforeUnmount(() => {
 
         <div class="card p-4 md:p-5">
           <h2 class="font-display text-lg font-medium text-ink">网关状态</h2>
+          <Transition name="study-load" mode="out-in">
           <Skeleton v-if="stLoading" :lines="3" />
           <ErrorState v-else-if="stError" desc="网关状态暂时拉取失败。" @retry="() => loadStatus()" />
           <dl v-else-if="status" class="mt-4 grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -783,11 +786,13 @@ onBeforeUnmount(() => {
               <dd class="mt-0.5 tabular-nums text-sm text-ink">{{ status.activeReservations }}</dd>
             </div>
           </dl>
+          </Transition>
           <p v-if="status && !status.upstreamConfigured" class="mt-3 text-2xs text-warn">
             尚未配置任何上游，AI 功能当前不可用。
           </p>
         </div>
       </div>
+      </Transition>
     </div>
 
     <div v-show="tab === 'models'" class="card p-4 md:p-5">
@@ -802,6 +807,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
       <div class="mt-4">
+        <Transition name="study-load" mode="out-in">
         <Skeleton v-if="modelsLoading" :lines="4" />
         <ErrorState v-else-if="modelsError" desc="模型列表暂时拉取失败。" @retry="loadModels" />
         <EmptyState v-else-if="models.length === 0" title="还没有配置模型" desc="新建第一个模型后，AI 网关才能按倍率转发请求。" />
@@ -868,6 +874,7 @@ onBeforeUnmount(() => {
             </div>
           </li>
         </ul>
+        </Transition>
       </div>
     </div>
 
@@ -892,6 +899,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <div class="mt-4">
+        <Transition name="study-load" mode="out-in">
         <Skeleton v-if="keyLoading" :lines="4" />
         <ErrorState v-else-if="keyLoadError" desc="密钥列表暂时拉取失败。" @retry="keyReload" />
         <EmptyState
@@ -903,7 +911,7 @@ onBeforeUnmount(() => {
             <button v-if="hasKeyFilter" class="btn-ghost" @click="keyUserId = ''">清空筛选</button>
           </template>
         </EmptyState>
-        <ul v-else class="divide-y divide-line">
+        <FilterResults v-else tag="ul" class="divide-y divide-line">
           <li v-for="k in keyRows" :key="k.id" class="py-4">
             <div class="flex flex-wrap items-start gap-x-6 gap-y-3">
               <div class="min-w-[11rem] flex-1">
@@ -945,7 +953,8 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </li>
-        </ul>
+        </FilterResults>
+        </Transition>
         <div v-if="keyHasMore || keyLoadingMore" class="mt-4 flex justify-center">
           <button class="btn-ghost min-h-11" :disabled="keyLoadingMore" @click="keyLoadMore">
             {{ keyLoadingMore ? '加载中…' : '加载更多' }}
@@ -994,6 +1003,7 @@ onBeforeUnmount(() => {
           <p class="text-2xs text-ink-faint">有历史评价关联的上游会保留并停用。删除后，关联模型需在模型库存中重新绑定。</p>
         </div>
         <div class="mt-4">
+          <Transition name="study-load" mode="out-in">
           <Skeleton v-if="provLoading" :lines="3" />
           <ErrorState v-else-if="provError" desc="上游列表暂时拉取失败。" @retry="() => loadProviders()" />
           <EmptyState
@@ -1063,6 +1073,7 @@ onBeforeUnmount(() => {
               </div>
             </li>
           </ul>
+          </Transition>
         </div>
       </div>
     </div>

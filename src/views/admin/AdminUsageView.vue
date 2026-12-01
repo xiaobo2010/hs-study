@@ -75,6 +75,7 @@ function endpointShare(units: number): number {
       </button>
     </div>
 
+    <Transition name="study-load" mode="out-in">
     <div v-if="loading" class="space-y-4">
       <Skeleton variant="block" />
       <Skeleton :lines="4" />
@@ -152,5 +153,6 @@ function endpointShare(units: number): number {
         </div>
       </div>
     </div>
+    </Transition>
   </div>
 </template>

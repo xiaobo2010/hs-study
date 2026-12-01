@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
@@ -778,6 +779,7 @@ onMounted(() => {
           <p class="mt-1 text-xs text-ink-faint">{{ isChinese ? '打开就能接着改，删除前会再确认' : '资源库里的内容可直接改' }}</p>
         </div>
       </div>
+      <Transition name="study-load" mode="out-in">
       <ChineseOvenLoader v-if="loading && isChinese" compact class="mt-4" />
       <Skeleton v-else-if="loading" class="mt-4" :lines="4" />
       <ErrorState v-else-if="loadError && !resources.length" class="mt-4" :desc="loadError" @retry="load()" />
@@ -788,7 +790,7 @@ onMounted(() => {
         :title="resources.length ? '这个用途下没有匹配的资源' : `「${activeView.label}」还没有资源`"
         :desc="resources.length ? '试试清空搜索。' : activeView.hint"
       />
-      <ul v-else class="divide-y divide-line">
+      <FilterResults tag="ul" v-else class="divide-y divide-line">
         <li v-for="resource in visible" :key="resource.id" class="flex min-w-0 items-center gap-3 py-4">
           <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-ink/[0.05] text-ink-soft"><component :is="kindMeta[resource.kind].icon" class="size-5" /></span>
           <button type="button" class="min-w-0 flex-1 text-left" @click="openResource(resource)">
@@ -803,7 +805,8 @@ onMounted(() => {
           </button>
           <button type="button" class="btn-ghost min-h-10 shrink-0 px-3" @click="openResource(resource)">{{ isEditorLike(resource) ? '编辑' : '管理' }}</button>
         </li>
-      </ul>
+      </FilterResults>
+      </Transition>
       <div v-if="hasMore" class="mt-4 flex justify-center">
         <ChineseOvenLoader v-if="loadingMore && isChinese" compact />
         <button v-else type="button" class="btn-ghost min-h-11" :disabled="loadingMore" @click="load(true)">{{ loadingMore ? '加载中…' : '加载更多' }}</button>

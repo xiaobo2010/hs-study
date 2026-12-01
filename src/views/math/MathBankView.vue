@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { BookOpenText, LoaderCircle, LogIn, RefreshCw, SearchX, SlidersHorizontal, Sparkles } from '@lucide/vue'
@@ -227,6 +228,7 @@ onMounted(async () => {
       </div>
     </section>
 
+    <Transition name="study-load" mode="out-in">
     <section v-if="loading" class="card grid min-h-52 place-items-center p-6 text-center" aria-label="题目列表">
       <p class="flex items-center gap-2 text-sm text-ink-soft" role="status">
         <LoaderCircle class="h-4 w-4 animate-spin text-math" aria-hidden="true" /> 正在加载题目…
@@ -263,7 +265,7 @@ onMounted(async () => {
     </section>
 
     <section v-else aria-label="题目列表">
-      <ul class="grid gap-3 sm:grid-cols-2">
+      <FilterResults tag="ul" class="grid gap-3 sm:grid-cols-2">
         <li v-for="item in items" :key="item.sourceKey">
           <RouterLink
             :to="{ name: 'math-bank-question', params: { sourceKey: item.sourceKey } }"
@@ -304,12 +306,13 @@ onMounted(async () => {
             </p>
           </RouterLink>
         </li>
-      </ul>
+      </FilterResults>
       <div v-if="nextCursor" class="mt-4 text-center">
         <button type="button" class="btn-ghost h-11" :disabled="loadingMore" @click="loadMore">
           <LoaderCircle v-if="loadingMore" class="h-4 w-4 animate-spin" aria-hidden="true" />{{ loadingMore ? '加载中…' : '加载更多' }}
         </button>
       </div>
     </section>
+    </Transition>
   </div>
 </template>

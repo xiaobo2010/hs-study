@@ -11,14 +11,14 @@ import { copyText, mutateMe, showToast, useWenshuMe } from './wenshuStore'
 import type { WenshuEssay, WenshuQuestion } from './wenshuTypes'
 import MaterialMatches from './MaterialMatches.vue'
 import WenshuState from './WenshuState.vue'
+import FilterResults from '@/components/FilterResults.vue'
 
 const route = useRoute()
 const router = useRouter()
-const { state: lib, ensure, reload } = useWenshuLibrary()
+const { state: lib, reload } = useWenshuLibrary()
 const { me, ensure: ensureMe, mutate } = useWenshuMe()
 
 onMounted(() => {
-  void ensure()
   void ensureMe()
 })
 
@@ -179,7 +179,7 @@ function sendToReview(e: WenshuEssay): void {
           >{{ mo.name }} {{ motherCounts[mo.id] ?? 0 }}</button>
         </div>
 
-        <div class="grid gap-3 lg:grid-cols-2">
+        <FilterResults class="grid gap-3 lg:grid-cols-2">
           <button
             v-for="e in list"
             :key="e.id"
@@ -207,7 +207,7 @@ function sendToReview(e: WenshuEssay): void {
               </span>
             </span>
           </button>
-        </div>
+        </FilterResults>
       </template>
     </template>
 
