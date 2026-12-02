@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import FilterResults from '@/components/FilterResults.vue'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookmarkPlus, Check, MessageCircle, Star } from '@lucide/vue'
+import { MessageCircle, Quote as QuoteIcon } from '@lucide/vue'
 import { composeFrame, typeName } from './wenshuEngine'
 import { useWenshuLibrary } from './wenshuApi'
-import { createWritingMaterial } from '@/api/chinese'
+import {
+  collectWritingMaterial,
+  fetchCollectedWritingMaterials,
+  uncollectWritingMaterial,
+} from '@/api/chinese'
 import { useAuthStore } from '@/stores/auth'
 import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import { askCoachCompose } from './wenshuCoach'
@@ -13,13 +17,15 @@ import { goW } from './wenshuNav'
 import { filterByMother, wenshuMothers } from './wenshuMothers'
 import { copyText, showToast, useWenshuMe } from './wenshuStore'
 import type { WenshuMaterial, WenshuMyPassage } from './wenshuTypes'
+import MaterialCompactCard from './MaterialCompactCard.vue'
+import { collectedCardIds, isCardCollected, wenshuCardQuote, wenshuCollectDraft } from './materialCards'
 import WenshuMaterialDetail from './WenshuMaterialDetail.vue'
 import WenshuState from './WenshuState.vue'
 
 withDefaults(defineProps<{ embedded?: boolean }>(), {
   embedded: false,
 })
-const emit = defineEmits<{ (e: 'saved-personal'): void }>()
+const emit = defineEmits<{ (e: 'collected-change'): void }>()
 
 function identityKey(): string {
   try {
@@ -33,19 +39,24 @@ function identityKey(): string {
 const identity = computed(() => identityKey())
 
 let alive = true
-let saveSeq = 0
-const savingId = ref('')
-const savedIds = ref(new Set<string>())
+let collectSeq = 0
+let identityVersion = 0
+const collectedByCard = ref(new Map<string, number>())
+const starPending = ref(new Set<string>())
+const loadingStars = ref(true)
 
 onUnmounted(() => {
   alive = false
-  saveSeq++
+  identityVersion++
+  collectSeq++
 })
 
 watch(identity, () => {
-  saveSeq++
-  savingId.value = ''
-  savedIds.value = new Set<string>()
+  identityVersion++
+  collectSeq++
+  starPending.value = new Set<string>()
+  collectedByCard.value = new Map<string, number>()
+  void loadCollected()
 })
 
 const route = useRoute()
@@ -56,7 +67,36 @@ const { me, ensure: ensureMe, mutate } = useWenshuMe()
 onMounted(() => {
   void ensure()
   void ensureMe()
+  void loadCollected()
 })
+
+async function loadCollected(): Promise<void> {
+  const seq = ++collectSeq
+  const idKey = identityKey()
+  loadingStars.value = true
+  try {
+    const materials = await fetchCollectedWritingMaterials()
+    if (!alive || seq !== collectSeq || idKey !== identityKey()) return
+    const next = new Map<string, number>()
+    materials.forEach((material) => {
+      if (material.wenshuCardId) next.set(material.wenshuCardId, material.id)
+    })
+    collectedByCard.value = next
+  } catch {
+    // 拉不到服务端素材时仍保留旧版 wenshu 收藏，不阻断公开素材浏览。
+  } finally {
+    if (alive && seq === collectSeq) loadingStars.value = false
+  }
+}
+
+const collectedIds = computed(() => collectedCardIds(
+  [...collectedByCard.value.keys()].map((wenshuCardId) => ({ wenshuCardId })),
+  me.fav,
+))
+
+function isCollected(id: string): boolean {
+  return isCardCollected(id, collectedIds.value, me.fav)
+}
 
 const ERA_TABS: [string, string][] = [
   ['cn-ancient', '中国古代'], ['cn-modern', '中国近现代'], ['cn-now', '中国当代'],
@@ -75,6 +115,7 @@ const regionFilter = ref('')
 const motherFilter = ref('')
 const favOnly = ref(false)
 const kw = ref('')
+const previewId = ref('')
 const detail = ref<WenshuMaterial | null>(null)
 const tryClaim = ref('')
 const tryOut = ref<ReturnType<typeof composeFrame> | null>(null)
@@ -94,7 +135,7 @@ const list = computed(() => {
   if (fieldFilter.value) out = out.filter((m) => m.field === fieldFilter.value)
   if (regionFilter.value) out = out.filter((m) => (m.region || '外国') === regionFilter.value)
   if (motherFilter.value) out = filterByMother(out, motherFilter.value)
-  if (favOnly.value) out = out.filter((m) => me.fav.includes(m.id))
+  if (favOnly.value) out = out.filter((m) => isCollected(m.id))
   const k = kw.value.trim()
   if (k) out = out.filter((m) => (m.title + m.text + (m.quote || '') + (m.themes || []).join('')).includes(k))
   return out
@@ -146,7 +187,11 @@ function resolveCard(id: unknown): void {
   const found = all.value.find((c) => c.id === id)
   if (found) {
     detail.value = found
+    previewId.value = id
     resolvedCard = id
+    void nextTick(() => {
+      document.getElementById(`wenshu-card-${id}`)?.scrollIntoView({ block: 'nearest' })
+    })
   }
 }
 
@@ -169,13 +214,48 @@ function pickType(t: string): void {
   motherFilter.value = ''
 }
 
-function toggleFav(m: WenshuMaterial): void {
-  mutate((s) => {
-    const i = s.fav.indexOf(m.id)
-    if (i >= 0) s.fav.splice(i, 1)
-    else s.fav.push(m.id)
-  })
-  showToast('正在保存…')
+function togglePreview(id: string): void {
+  previewId.value = previewId.value === id ? '' : id
+}
+
+function collapsePreview(id: string): void {
+  if (previewId.value === id) previewId.value = ''
+}
+
+async function toggleFav(m: WenshuMaterial): Promise<void> {
+  if (loadingStars.value || starPending.value.has(m.id)) return
+  const on = isCollected(m.id)
+  const idKey = identityKey()
+  const version = identityVersion
+  starPending.value = new Set(starPending.value).add(m.id)
+  try {
+    if (on) {
+      await uncollectWritingMaterial(m.id)
+      if (!alive || version !== identityVersion || idKey !== identityKey()) return
+      const next = new Map(collectedByCard.value)
+      next.delete(m.id)
+      collectedByCard.value = next
+      if (me.fav.includes(m.id)) mutate((s) => { s.fav = s.fav.filter((id) => id !== m.id) })
+      showToast('已从个人素材库移除')
+    } else {
+      const material = await collectWritingMaterial(wenshuCollectDraft(m))
+      if (!alive || version !== identityVersion || idKey !== identityKey()) return
+      const next = new Map(collectedByCard.value)
+      next.set(m.id, material.id)
+      collectedByCard.value = next
+      showToast('已加入个人素材库')
+    }
+    emit('collected-change')
+  } catch (err) {
+    if (!alive || version !== identityVersion || idKey !== identityKey()) return
+    showToast(`${on ? '取消收藏' : '收藏'}失败${err instanceof Error && err.message ? '：' + err.message : ''}`)
+  } finally {
+    if (alive && version === identityVersion) {
+      const next = new Set(starPending.value)
+      next.delete(m.id)
+      starPending.value = next
+    }
+  }
 }
 
 function runTry(): void {
@@ -216,34 +296,7 @@ function saveQuoteAsPassage(text: string): void {
   showToast('正在保存…')
 }
 
-const KIND_OF: Record<string, string> = { person: 'person', quote: 'quote', event: 'event', theory: 'expression', poem: 'expression' }
 
-async function saveToMine(m: WenshuMaterial): Promise<void> {
-  if (savingId.value || savedIds.value.has(m.id)) return
-  const idKey = identityKey()
-  const seq = ++saveSeq
-  savingId.value = m.id
-  try {
-    await createWritingMaterial({
-      kind: KIND_OF[m.type] ?? 'expression',
-      title: m.title,
-      content: m.quote ? `${m.text}\n金句：「${m.quote}」` : m.text,
-      themes: m.themes ?? [],
-      angles: [],
-      source: m.source ?? null,
-      note: m.usage ? `适用：${m.usage}` : null,
-    })
-    if (!alive || seq !== saveSeq || idKey !== identityKey()) return
-    savedIds.value.add(m.id)
-    showToast('已存入个人素材库')
-    emit('saved-personal')
-  } catch (err) {
-    if (!alive || seq !== saveSeq || idKey !== identityKey()) return
-    showToast(`保存失败，没有存入个人素材库${err instanceof Error && err.message ? '：' + err.message : ''}`)
-  } finally {
-    if (seq === saveSeq) savingId.value = ''
-  }
-}
 </script>
 
 <template>
@@ -356,37 +409,35 @@ async function saveToMine(m: WenshuMaterial): Promise<void> {
           <b class="font-display text-lg font-medium text-ink">{{ g.title }}</b>
           <span class="text-xs text-ink-faint">{{ g.items.length }} 张</span>
         </div>
-        <FilterResults class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          <article v-for="m in g.items" :key="m.id" class="card flex min-w-0 flex-col p-4">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="chip border border-chinese/25 bg-chinese/[0.05] text-chinese">{{ typeName(m.type) }}</span>
-              <span v-if="(m.type === 'person' || m.type === 'theory') && m.field" class="chip border border-line text-ink-soft">{{ m.field }}</span>
-              <button type="button" class="btn-ghost ml-auto h-8 w-8 p-0" :aria-label="me.fav.includes(m.id) ? '取消收藏' : '收藏'" @click="toggleFav(m)">
-                <Star class="h-4 w-4" :class="me.fav.includes(m.id) ? 'fill-warn text-warn' : 'text-ink-faint'" aria-hidden="true" />
-              </button>
+        <FilterResults class="space-y-2">
+          <MaterialCompactCard
+            v-for="m in g.items"
+            :key="m.id"
+            :dom-id="`wenshu-card-${m.id}`"
+            :title="m.title"
+            :quote="wenshuCardQuote(m)"
+            :expanded="previewId === m.id"
+            :starred="isCollected(m.id)"
+            :star-label="isCollected(m.id) ? '取消收藏，从个人素材库移除' : '收藏到个人素材库'"
+            :star-pending="loadingStars || starPending.has(m.id)"
+            @toggle="togglePreview(m.id)"
+            @star="toggleFav(m)"
+            @collapse="collapsePreview(m.id)"
+          >
+            <div v-if="(m.type === 'person' || m.type === 'theory') && (m.field || m.era)" class="mb-2 flex flex-wrap gap-1.5">
+              <span v-if="m.field" class="chip border border-line text-ink-soft">{{ m.field }}</span>
+              <span v-if="m.era" class="chip border border-line text-ink-soft">{{ m.era }}</span>
             </div>
-            <h3 class="mt-2 break-words font-display text-lg font-medium text-ink">{{ m.title }}</h3>
-            <p v-if="m.quote" class="mt-1.5 break-words text-sm leading-7 text-chinese">「{{ m.quote }}」</p>
-            <p class="mt-1.5 line-clamp-4 break-words text-sm leading-7 text-ink-soft">{{ m.text }}</p>
-            <p v-if="m.usage" class="mt-1.5 break-words text-xs leading-6 text-ink-faint">适用：{{ m.usage }}</p>
-            <div class="mt-2 flex flex-wrap gap-1.5">
-              <span v-for="t in (m.themes || []).slice(0, 4)" :key="t" class="rounded-full border border-line px-2 py-0.5 text-xs leading-5 text-ink-soft">{{ t }}</span>
+            <p class="whitespace-pre-wrap break-words text-sm leading-7 text-ink-soft">{{ m.text }}</p>
+            <p v-if="m.usage" class="mt-2 break-words text-xs leading-6 text-ink-faint">适用：{{ m.usage }}</p>
+            <div v-if="(m.themes || []).length" class="mt-2 flex flex-wrap gap-1.5">
+              <span v-for="t in (m.themes || []).slice(0, 6)" :key="t" class="rounded-full border border-line px-2 py-0.5 text-xs leading-5 text-ink-soft">{{ t }}</span>
             </div>
             <div class="mt-3 flex flex-wrap gap-1.5">
               <button type="button" class="btn-ghost h-8" @click="detail = m">配段</button>
               <button type="button" class="btn-ghost h-8" @click="copyText(m.text, '表述已复制')">复制</button>
-              <button
-                type="button"
-                class="btn-ghost h-8"
-                :disabled="savingId === m.id || savedIds.has(m.id)"
-                @click="saveToMine(m)"
-              >
-                <Check v-if="savedIds.has(m.id)" class="h-3.5 w-3.5" aria-hidden="true" />
-                <BookmarkPlus v-else class="h-3.5 w-3.5" aria-hidden="true" />
-                {{ savedIds.has(m.id) ? '已存入个人素材库' : savingId === m.id ? '存入中…' : '存到个人素材库' }}
-              </button>
             </div>
-          </article>
+          </MaterialCompactCard>
         </FilterResults>
       </section>
     </template>

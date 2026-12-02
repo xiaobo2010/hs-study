@@ -358,7 +358,7 @@ onMounted(() => {
 
 <template>
   <div class="min-w-0" data-testid="outline-workspace">
-    <CompositionExitHeader v-if="!embedded" title="写作大纲" to="/chinese/composition" />
+    <CompositionExitHeader v-if="!embedded" title="写作大纲" to="/chinese" />
     <WritingMasthead
       v-if="!embedded"
       class="mt-4"

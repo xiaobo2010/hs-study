@@ -10,7 +10,7 @@ const props = withDefaults(
     exit?: () => void | Promise<void>
   }>(),
   {
-    to: '/chinese/composition',
+    to: '/chinese',
     busy: false,
     exit: undefined,
   },
@@ -29,7 +29,7 @@ async function onExit(): Promise<void> {
 <template>
   <header class="sticky top-0 z-10 border-b border-line bg-paper/95 backdrop-blur">
     <div class="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 py-2.5 sm:px-6">
-      <button type="button" class="btn-ghost h-8 px-2" :disabled="busy" aria-label="返回作文工作台" @click="onExit">
+      <button type="button" class="btn-ghost h-8 px-2" :disabled="busy" aria-label="返回语文空间" @click="onExit">
         <ArrowLeft class="h-4 w-4" aria-hidden="true" />返回
       </button>
       <h1 class="font-display text-lg font-medium text-ink">{{ title }}</h1>

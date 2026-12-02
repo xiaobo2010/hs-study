@@ -286,7 +286,7 @@ def _material_branch(
     id_text = cast(WritingMaterial.id, String)
     return _branch(
         "writing_material",
-        WritingMaterial.user_id == user_id,
+        and_(WritingMaterial.user_id == user_id, WritingMaterial.uncollected_at.is_(None)),
         sort_ts,
         id_text,
         WritingMaterial.id,

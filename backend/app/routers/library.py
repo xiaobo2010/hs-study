@@ -447,6 +447,7 @@ async def library_detail(db: AsyncSession, user: CurrentUser, kind: str, row_id:
             "verification": material.verification,
             "note": material.note,
             "linkedWorkIds": material.linked_work_ids or [],
+            "wenshuCardId": material.wenshu_card_id,
             "createdAt": _iso(material.created_at),
         }
         return detail

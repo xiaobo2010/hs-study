@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from app.schemas.common import APIModel, QuestionText
 
@@ -101,6 +101,18 @@ class MaterialIn(APIModel):
     origin: Literal["self", "web"] = "self"
 
 
+class MaterialCollectIn(MaterialIn):
+    card_id: str = Field(min_length=1, max_length=128)
+
+    @field_validator("card_id")
+    @classmethod
+    def _strip_card_id(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("card_id must not be blank")
+        return stripped
+
+
 class MaterialPatchIn(APIModel):
     title: str | None = None
     content: str | None = None
@@ -127,6 +139,7 @@ class MaterialOut(APIModel):
     verification: str
     note: str | None = None
     linked_work_ids: list = []
+    wenshu_card_id: str | None = None
     created_at: datetime
 
 

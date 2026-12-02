@@ -118,7 +118,7 @@ async function exitFlow(): Promise<void> {
     if (!ok) return
     leaveConfirmed = true
   }
-  goW(router, 'home')
+  void router.push('/chinese')
 }
 
 function onKeydown(event: KeyboardEvent): void {

@@ -18,15 +18,14 @@ const overlayRef = ref<HTMLElement>()
 const panelRef = ref<HTMLElement>()
 const closeButtonRef = ref<HTMLButtonElement>()
 const returnFocusTarget = ref<HTMLElement | null>(null)
-const curtainEdgeRef = ref<HTMLElement>()
 
 const levelStack = ref<Array<{ type: 'group' | 'item'; id: string; label: string }>>([])
-const visibleGroups = ref<Set<number>>(new Set())
 const wipingOut = ref(false)
-const showCurtainEdge = ref(false)
+const changedLevel = ref(false)
 const animationTimers = ref<number[]>([])
 const particles = new Set<HTMLElement>()
 const isAnimating = ref(false)
+const levelKey = computed(() => levelStack.value.map(({ type, id }) => `${type}:${id}`).join('/'))
 
 const currentNav = computed<{ type: 'groups' | 'items'; data: NavGroup[] | NavItem[] }>(() => {
   if (levelStack.value.length === 0) {
@@ -84,48 +83,39 @@ function createParticles(element: HTMLElement) {
   }
 }
 
-function drillIntoGroup(group: NavGroup) {
-  if (isAnimating.value || !group.id) return
+function changeLevel(update: () => void, focusBack = false) {
+  if (isAnimating.value) return
   isAnimating.value = true
-
   wipingOut.value = true
-  const groups = document.querySelectorAll('.chinese-nav-group')
-  groups.forEach(g => createParticles(g as HTMLElement))
-
-  const timer = window.setTimeout(() => {
-    levelStack.value.push({ type: 'group', id: group.id!, label: group.label })
-    visibleGroups.value.clear()
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const finish = () => {
+    update()
+    changedLevel.value = true
     wipingOut.value = false
     isAnimating.value = false
-    nextTick(() => {
-      startStaggerAnimation()
-      trapFocusToFirstItem()
+    void nextTick(() => {
+      if (!props.open) return
+      panelRef.value?.scrollTo({ top: 0 })
+      const target = panelRef.value?.querySelector<HTMLButtonElement>(focusBack ? '.chinese-nav-level-back' : '.chinese-nav-item')
+      const focusTarget = target ?? closeButtonRef.value
+      focusTarget?.focus({ preventScroll: true })
     })
-  }, 300)
+  }
+  if (reduced) {
+    finish()
+    return
+  }
+  panelRef.value?.querySelectorAll<HTMLElement>('.chinese-nav-group').forEach(createParticles)
+  animationTimers.value.push(window.setTimeout(finish, 250))
+}
 
-  animationTimers.value.push(timer)
+function drillIntoGroup(group: NavGroup) {
+  const { id, label } = group
+  if (id) changeLevel(() => levelStack.value.push({ type: 'group', id, label }))
 }
 
 function drillIntoItem(item: NavItem) {
-  if (isAnimating.value) return
-  isAnimating.value = true
-
-  wipingOut.value = true
-  const groups = document.querySelectorAll('.chinese-nav-group')
-  groups.forEach(g => createParticles(g as HTMLElement))
-
-  const timer = window.setTimeout(() => {
-    levelStack.value.push({ type: 'item', id: item.id, label: item.label })
-    visibleGroups.value.clear()
-    wipingOut.value = false
-    isAnimating.value = false
-    nextTick(() => {
-      startStaggerAnimation()
-      trapFocusToFirstItem()
-    })
-  }, 300)
-
-  animationTimers.value.push(timer)
+  changeLevel(() => levelStack.value.push({ type: 'item', id: item.id, label: item.label }))
 }
 
 function navigateToItem(path: string, query?: Record<string, string>) {
@@ -135,52 +125,11 @@ function navigateToItem(path: string, query?: Record<string, string>) {
 }
 
 function goBack() {
-  if (levelStack.value.length > 0 && !isAnimating.value) {
-    isAnimating.value = true
-    wipingOut.value = true
-
-    const groups = document.querySelectorAll('.chinese-nav-group')
-    groups.forEach(g => createParticles(g as HTMLElement))
-
-    const timer = window.setTimeout(() => {
-      levelStack.value.pop()
-      visibleGroups.value.clear()
-      wipingOut.value = false
-      isAnimating.value = false
-      nextTick(() => {
-        startStaggerAnimation()
-        closeButtonRef.value?.focus()
-      })
-    }, 300)
-
-    animationTimers.value.push(timer)
-  }
+  if (levelStack.value.length) changeLevel(() => levelStack.value.pop(), true)
 }
 
 function close() {
-  if (!isAnimating.value) {
-    emit('close')
-  }
-}
-
-function startStaggerAnimation() {
-  if (!props.open) return
-
-  const count = currentNav.value.data.length
-
-  for (let i = 0; i < count; i++) {
-    const timer = window.setTimeout(() => {
-      visibleGroups.value.add(i)
-    }, i * 60)
-    animationTimers.value.push(timer)
-  }
-}
-
-function trapFocusToFirstItem() {
-  nextTick(() => {
-    const firstItem = panelRef.value?.querySelector('button.chinese-nav-item') as HTMLElement
-    firstItem?.focus()
-  })
+  emit('close')
 }
 
 function clearTimers() {
@@ -195,7 +144,7 @@ function handleKeydown(event: KeyboardEvent) {
 
   if (event.key === 'Escape') {
     event.preventDefault()
-    if (levelStack.value.length > 0) {
+      if (levelStack.value.length > 0 && !isAnimating.value) {
       goBack()
     } else {
       close()
@@ -243,25 +192,12 @@ watch(() => props.open, (isOpen) => {
 
     clearTimers()
     levelStack.value = []
-    visibleGroups.value.clear()
     wipingOut.value = false
+    changedLevel.value = false
     isAnimating.value = false
-    showCurtainEdge.value = true
-
-    const edgeTimer = window.setTimeout(() => {
-      showCurtainEdge.value = false
-    }, 500)
-    animationTimers.value.push(edgeTimer)
-
-    const staggerTimer = window.setTimeout(() => {
-      startStaggerAnimation()
-    }, 250)
-    animationTimers.value.push(staggerTimer)
-
-    const focusTimer = window.setTimeout(() => {
-      closeButtonRef.value?.focus()
-    }, 350)
-    animationTimers.value.push(focusTimer)
+    void nextTick(() => {
+      if (props.open) closeButtonRef.value?.focus({ preventScroll: true })
+    })
   } else {
     clearTimers()
     isAnimating.value = false
@@ -293,35 +229,31 @@ onUnmounted(() => {
       />
     </Transition>
 
+    <Transition name="chinese-nav-curtain">
     <aside
       v-if="open"
       ref="panelRef"
-      class="chinese-nav-panel chinese-nav-panel-enter"
+      class="chinese-nav-panel"
       role="dialog"
       aria-modal="true"
       aria-labelledby="chinese-nav-title"
     >
       <div class="chinese-nav-bamboo" aria-hidden="true" />
 
-      <div
-        v-if="showCurtainEdge"
-        ref="curtainEdgeRef"
-        class="chinese-curtain-edge chinese-curtain-edge-animate"
-        aria-hidden="true"
-      />
+      <div class="chinese-curtain-edge" aria-hidden="true" />
 
       <header class="chinese-nav-header">
         <button
           v-if="levelStack.length > 0"
           type="button"
-          class="chinese-shell-back"
+          class="chinese-shell-back chinese-nav-level-back"
           aria-label="返回上一级"
           @click="goBack"
         >
           <ChevronLeft :size="20" />
         </button>
 
-        <h2 id="chinese-nav-title" class="chinese-nav-title">
+        <h2 id="chinese-nav-title" :key="levelKey" class="chinese-nav-title">
           {{ currentTitle }}
         </h2>
 
@@ -336,15 +268,15 @@ onUnmounted(() => {
         </button>
       </header>
 
-      <nav class="chinese-nav-content" aria-label="主导航">
-        <TransitionGroup name="fade-slide">
+      <nav :key="levelKey" class="chinese-nav-content" aria-label="主导航" :inert="wipingOut">
+        <div class="chinese-nav-level" :class="{ 'chinese-nav-level--reveal': changedLevel, 'chinese-nav-wipe-out': wipingOut }">
+          <div class="chinese-curtain-edge" aria-hidden="true" />
           <template v-if="currentNav.type === 'groups'">
             <div
               v-for="(group, index) in (currentNav.data as NavGroup[])"
-              v-show="visibleGroups.has(index)"
               :key="`group-${group.id || index}`"
+              :style="{ '--nav-index': index }"
               class="chinese-nav-group"
-              :class="{ 'chinese-nav-wipe-out': wipingOut }"
             >
               <button
                 type="button"
@@ -362,10 +294,9 @@ onUnmounted(() => {
           <template v-else>
             <div
               v-for="(item, index) in (currentNav.data as NavItem[])"
-              v-show="visibleGroups.has(index)"
               :key="`item-${item.id}`"
+              :style="{ '--nav-index': index }"
               class="chinese-nav-group"
-              :class="{ 'chinese-nav-wipe-out': wipingOut }"
             >
               <button
                 v-if="item.children && item.children.length > 0"
@@ -395,8 +326,9 @@ onUnmounted(() => {
               </button>
             </div>
           </template>
-        </TransitionGroup>
+        </div>
       </nav>
     </aside>
+    </Transition>
   </Teleport>
 </template>

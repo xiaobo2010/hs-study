@@ -182,6 +182,10 @@ export interface MaterialDraft {
   origin?: 'self' | 'web'
 }
 
+export interface MaterialCollectInput extends MaterialDraft {
+  cardId: string
+}
+
 export interface MaterialPatch {
   title?: string
   content?: string
@@ -390,7 +394,7 @@ export async function fetchWritingWorks(): Promise<WritingWork[]> {
 export async function fetchWritingMaterials(query: MaterialsQuery = {}): Promise<WritingMaterial[]> {
   if (useMock) {
     await delay()
-    let items = writingMaterials
+    let items = writingMaterials.filter((material) => !mockUncollectedCards.has(material.id))
     if (query.kind) items = items.filter((m) => m.kind === query.kind)
     if (query.theme) items = items.filter((m) => m.themes.includes(query.theme as string))
     return [...items]
@@ -401,6 +405,70 @@ export async function fetchWritingMaterials(query: MaterialsQuery = {}): Promise
   if (query.cursor) params.set('cursor', query.cursor)
   params.set('limit', String(query.limit ?? 20))
   return requestJson<WritingMaterial[]>(`${MATERIALS_PATH}?${params.toString()}`)
+}
+
+const mockUncollectedCards = new Set<number>()
+
+function findMockLegacy(input: MaterialCollectInput): WritingMaterial | undefined {
+  return writingMaterials.find(
+    (m) => !m.wenshuCardId
+      && m.kind === input.kind
+      && m.title === input.title
+      && (m.content === input.content || (!!input.source && m.source === input.source)),
+  )
+}
+
+export async function fetchCollectedWritingMaterials(): Promise<WritingMaterial[]> {
+  if (useMock) {
+    await delay()
+    return writingMaterials.filter((m) => m.wenshuCardId && !mockUncollectedCards.has(m.id))
+  }
+  return requestJson<WritingMaterial[]>(`${MATERIALS_PATH}/collected`)
+}
+
+export async function collectWritingMaterial(input: MaterialCollectInput): Promise<WritingMaterial> {
+  if (useMock) {
+    await delay()
+    const known = writingMaterials.find((m) => m.wenshuCardId === input.cardId)
+    if (known) {
+      mockUncollectedCards.delete(known.id)
+      return known
+    }
+    const legacy = findMockLegacy(input)
+    if (legacy) {
+      legacy.wenshuCardId = input.cardId
+      return legacy
+    }
+    return addMockMaterial({
+      kind: input.kind,
+      title: input.title,
+      content: input.content,
+      themes: input.themes,
+      angles: input.angles,
+      origin: input.origin ?? 'self',
+      source: input.source ?? null,
+      verification: 'unverified',
+      note: input.note ?? null,
+      wenshuCardId: input.cardId,
+    })
+  }
+  return requestJson<WritingMaterial>(`${MATERIALS_PATH}/collect`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(input),
+  })
+}
+
+export async function uncollectWritingMaterial(cardId: string): Promise<void> {
+  if (useMock) {
+    await delay()
+    const material = writingMaterials.find((m) => m.wenshuCardId === cardId)
+    if (material) {
+      mockUncollectedCards.add(material.id)
+    }
+    return
+  }
+  await requestJson<void>(`${MATERIALS_PATH}/collect/${encodeURIComponent(cardId)}`, { method: 'DELETE' })
 }
 
 export async function createWritingMaterial(draft: MaterialDraft, options: { idempotencyKey?: string } = {}): Promise<WritingMaterial> {

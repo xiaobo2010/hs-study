@@ -75,13 +75,20 @@
     }
   }
 
-  .chinese-nav-panel-enter {
-    animation: curtain-descend 0.5s var(--ease-soft) forwards;
+  .chinese-nav-curtain-enter-active {
+    animation: curtain-descend 460ms var(--ease-soft) both;
+  }
+
+  .chinese-nav-curtain-leave-active {
+    animation: curtain-descend 260ms ease-in reverse both;
+    pointer-events: none;
   }
 
   /* Moving horizontal line during curtain descent */
   .chinese-curtain-edge {
     position: absolute;
+    top: 0;
+    translate: 0 -2px;
     left: 0;
     right: 0;
     height: 2px;
@@ -89,6 +96,7 @@
     box-shadow: 0 0 8px rgb(var(--bamboo) / 0.5);
     pointer-events: none;
     z-index: 102;
+    opacity: 0;
   }
 
   @keyframes edge-descend {
@@ -100,8 +108,17 @@
     }
   }
 
-  .chinese-curtain-edge-animate {
-    animation: edge-descend 0.5s var(--ease-soft) forwards;
+  @keyframes edge-glow {
+    0%, 100% { opacity: 0; }
+    14%, 76% { opacity: 1; }
+  }
+
+  .chinese-nav-curtain-enter-active > .chinese-curtain-edge {
+    animation: edge-descend 460ms var(--ease-soft), edge-glow 460ms linear;
+  }
+
+  .chinese-nav-curtain-leave-active > .chinese-curtain-edge {
+    animation: edge-descend 260ms ease-in reverse, edge-glow 260ms linear;
   }
 
   /* Bamboo decorative accent at top */
@@ -132,11 +149,35 @@
     font-size: 1.125rem;
     font-weight: 600;
     color: rgb(var(--c-ink));
+    animation: chinese-nav-ink-in 280ms var(--ease-soft) both;
   }
 
   /* Navigation content */
   .chinese-nav-content {
-    padding: 1.5rem 1.25rem;
+    padding: 0 1.25rem;
+  }
+
+  .chinese-nav-level {
+    position: relative;
+    padding: 1.5rem 0;
+  }
+
+  .chinese-nav-level--reveal {
+    animation: curtain-descend 380ms var(--ease-soft) backwards;
+  }
+
+  .chinese-nav-level--reveal > .chinese-curtain-edge {
+    animation: edge-descend 380ms var(--ease-soft), edge-glow 380ms linear;
+  }
+
+  .chinese-nav-group {
+    animation: chinese-nav-ink-in 320ms var(--ease-soft) backwards;
+    animation-delay: calc(65ms + var(--nav-index, 0) * 42ms);
+  }
+
+  @keyframes chinese-nav-ink-in {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
   }
 
   .chinese-nav-group {
@@ -318,12 +359,8 @@
   }
 
   /* Particle effects for transitions */
-  .chinese-nav-wipe {
-    position: relative;
-  }
-
   .chinese-nav-wipe-out {
-    animation: chinese-wipe-out 0.3s var(--ease-soft) forwards;
+    animation: chinese-wipe-out 250ms var(--ease-soft) both;
   }
 
   @keyframes chinese-wipe-out {
@@ -365,18 +402,14 @@
       transition: none !important;
     }
 
-    .chinese-nav-panel-enter {
-      animation: none !important;
-    }
-
-    .chinese-curtain-edge-animate {
-      animation: none !important;
-      display: none;
-    }
-
+    .chinese-nav-curtain-enter-active,
+    .chinese-nav-curtain-leave-active,
+    .chinese-nav-level--reveal,
+    .chinese-curtain-edge,
+    .chinese-nav-title,
+    .chinese-nav-group,
     .chinese-nav-wipe-out {
       animation: none !important;
-      opacity: 0;
     }
 
     @keyframes chinese-particle-float {

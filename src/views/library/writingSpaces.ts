@@ -206,6 +206,7 @@ export interface MaterialRecord {
   source: string
   note: string
   verification: string
+  wenshuCardId: string
 }
 
 export function materialRecord(item: { title: string; summary: string; material?: Record<string, unknown> }): MaterialRecord | null {
@@ -225,5 +226,6 @@ export function materialRecord(item: { title: string; summary: string; material?
     source: str(rec.source),
     note: str(rec.note),
     verification: str(rec.verification),
+    wenshuCardId: str(rec.wenshuCardId),
   }
 }

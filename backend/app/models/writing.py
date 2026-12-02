@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, json_column
@@ -8,6 +8,14 @@ from app.db.base import Base, json_column
 
 class WritingMaterial(Base):
     __tablename__ = "writing_materials"
+    __table_args__ = (
+        Index(
+            "uq_writing_materials_user_wenshu_card",
+            "user_id",
+            "wenshu_card_id",
+            unique=True,
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(
@@ -16,6 +24,10 @@ class WritingMaterial(Base):
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    # 公开素材卡（wenshu card id）来源键：收藏同一张卡时据此复用同一条个人素材，
+    # 避免重复入库；旧数据为 NULL，仍按普通个人素材处理。
+    wenshu_card_id: Mapped[str | None] = mapped_column(String(128))
+    uncollected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     themes: Mapped[list | None] = json_column(default=list)
     angles: Mapped[list | None] = json_column(default=list)
     origin: Mapped[str] = mapped_column(String(16), default="self", nullable=False)

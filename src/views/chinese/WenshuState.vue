@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import { Home, PenLine } from '@lucide/vue'
-import { goW } from './wenshuNav'
 import ChineseOvenLoader from './ChineseOvenLoader.vue'
 
 defineProps<{
@@ -24,7 +23,7 @@ const router = useRouter()
     <p class="mt-1.5 text-sm leading-6 text-ink-soft">书库加载失败，批改、大纲、片段修改仍可用</p>
     <div class="mt-3.5 flex flex-wrap gap-2">
       <button type="button" class="btn-ink h-9" @click="$emit('retry')">重试</button>
-      <button type="button" class="btn-ghost h-9" @click="goW(router, 'home')"><Home class="h-4 w-4" aria-hidden="true" />返回工作台</button>
+      <button type="button" class="btn-ghost h-9" @click="router.push('/chinese')"><Home class="h-4 w-4" aria-hidden="true" />返回语文空间</button>
       <RouterLink to="/chinese/composition/essay" class="btn-ghost h-9"><PenLine class="h-4 w-4" aria-hidden="true" />去写作文</RouterLink>
     </div>
     <details class="mt-3 text-xs leading-6 text-ink-faint">
@@ -37,7 +36,7 @@ const router = useRouter()
     <p v-if="emptyText" class="mx-auto mt-2 max-w-md break-words text-sm leading-6 text-ink-faint">{{ emptyText }}</p>
     <div class="mt-4 flex flex-wrap justify-center gap-2">
       <slot name="actions" />
-      <button type="button" class="btn-ghost h-9" @click="goW(router, 'home')">返回工作台</button>
+      <button type="button" class="btn-ghost h-9" @click="router.push('/chinese')">返回语文空间</button>
     </div>
   </div>
 </template>

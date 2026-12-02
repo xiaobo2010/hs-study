@@ -1,6 +1,7 @@
 import { nextTick, shallowRef } from 'vue'
 import type { RouteLocationNormalized, Router } from 'vue-router'
 import { isFlowStep } from '@/views/chinese/compositionFlow'
+import { recapTaskFromQuery } from '@/views/chinese/recapTasks'
 import { normalizeWenshuView } from '@/views/chinese/wenshuNav'
 import './pageTransition.css'
 
@@ -12,11 +13,15 @@ export function screenKey(route: RouteLocationNormalized): string {
     const view = normalizeWenshuView(query.w) ?? 'home'
     const detail = view === 'questions' ? query.question
       : view === 'essays' ? query.essay
-        : view === 'practice' ? (isFlowStep(query.step) ? query.step : 'topic')
-          : ''
+        : view === 'passages' ? query.pass
+          : view === 'recap' ? (recapTaskFromQuery(query) ?? 'home')
+            : view === 'practice' ? (isFlowStep(query.step) ? query.step : 'topic')
+              : ''
     return JSON.stringify([path, view, detail])
   }
   if (path === '/chinese/materials') return JSON.stringify([path, query.tab === 'mine', query.item, query.card])
+  if (path === '/chinese/practices') return JSON.stringify([path, query.edit])
+  if (path === '/chinese/coach') return JSON.stringify([path, query.from])
   if (path === '/math/mistakes') return JSON.stringify([path, query.review])
   if (path === '/math/variant') return JSON.stringify([path, query.variant])
   return path

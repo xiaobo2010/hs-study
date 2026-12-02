@@ -13,6 +13,7 @@ import ChineseOvenLoader from './ChineseOvenLoader.vue'
 import { useWenshuLibrary } from './wenshuApi'
 import { wenshuToast, useWenshuMe } from './wenshuStore'
 import { essayFlowRedirect, findWenshuDirItem, normalizeWenshuView, type WenshuViewName } from './wenshuNav'
+import { findRecapTask, recapTaskFromQuery } from './recapTasks'
 
 const props = defineProps<{ mode?: 'essay' }>()
 
@@ -29,7 +30,21 @@ watch([current, () => props.mode], () => {
   if (props.mode !== 'essay' && usesSharedLibrary.value) void ensure()
 }, { immediate: true, flush: 'sync' })
 
-const meta = computed(() => findWenshuDirItem(current.value))
+const header = computed<{ group: string; title: string; desc: string } | null>(() => {
+  const item = findWenshuDirItem(current.value)
+  if (current.value !== 'recap' || !item) {
+    return item ? { group: item.group, title: item.item.title, desc: item.item.desc } : null
+  }
+  const task = findRecapTask(recapTaskFromQuery(route.query))
+  if (!task) {
+    return {
+      group: item.group,
+      title: item.item.title,
+      desc: '结构与语言的 AI 体检和改写；按任务进入，只显示这一页的操作。',
+    }
+  }
+  return { group: '写作复盘', title: task.title, desc: task.desc }
+})
 
 const historyTab = computed(() => route.query.tab === 'history')
 
@@ -55,10 +70,10 @@ watch(current, (w) => {
   <div class="min-w-0">
       <EssayWorkspace v-if="mode === 'essay' && historyTab" />
       <div v-else-if="mode !== 'essay'" class="min-w-0">
-        <header v-if="current !== 'home' && meta" class="mb-4 min-w-0">
-          <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">{{ meta.group }}</p>
-          <h1 class="mt-1 break-words font-display text-2xl font-medium leading-snug text-ink">{{ meta.item.title }}</h1>
-          <p class="mt-1 break-words text-sm leading-6 text-ink-soft">{{ meta.item.desc }}</p>
+        <header v-if="current !== 'home' && header" class="mb-4 min-w-0">
+          <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">{{ header.group }}</p>
+          <h1 class="mt-1 break-words font-display text-2xl font-medium leading-snug text-ink">{{ header.title }}</h1>
+          <p class="mt-1 break-words text-sm leading-6 text-ink-soft">{{ header.desc }}</p>
         </header>
 
         <p v-if="me.conflict" class="mb-4 rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="alert">

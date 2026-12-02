@@ -18,6 +18,37 @@ function locate(rel: string): string {
 }
 
 const source = fs.readFileSync(locate('src/views/chinese/WenshuRecap.vue'), 'utf8')
+const composition = fs.readFileSync(locate('src/views/chinese/CompositionView.vue'), 'utf8')
+
+test('复盘首页列出独立任务，进入某个 task 才显示该页操作', () => {
+  assert.match(source, /data-testid="recap-task-home"/)
+  assert.match(source, /v-for="item in RECAP_TASKS"/)
+  assert.match(source, /:data-testid="`recap-task-\$\{item\.key\}`"/)
+  for (const key of ['review', 'language', 'structure', 'materials', 'save']) {
+    assert.ok(source.includes(`activeTaskKey === '${key}'`), `缺任务分支：${key}`)
+  }
+  assert.match(source, /recapTaskFromQuery\(route\.query\)/)
+  assert.match(source, /recapTaskHref\(key, route\.query\)/)
+  assert.match(source, /recapEntryHref\(route\.query\)/)
+  assert.match(source, /openReviewForSource\(Boolean\(handoff\)\)/)
+  assert.match(source, /recapTaskHref\('review', route\.query\)/)
+  assert.match(source, /data-testid="recap-task-back"/)
+  assert.match(composition, /recapTaskFromQuery\(route\.query\)/)
+  assert.match(composition, /findRecapTask/)
+})
+
+test('任务切换保留原草稿、AI 请求、历史、重试与采纳链路', () => {
+  assert.match(source, /:key="panelKey"/)
+  assert.match(source, /sessionKey/)
+  assert.match(source, /@retry="reload"/)
+  assert.ok(source.includes('@click="askFramework"'))
+  assert.match(source, /feedbackError/)
+  assert.match(source, /@click="adopt"/)
+  assert.match(source, /@click="undoAdopt"/)
+  assert.match(source, /saveAiBack/)
+  assert.match(source, /历史复盘在「AI 复盘」页的会话历史里/)
+  assert.ok(!source.includes('@change="onTask"'), '任务切换不能重置复盘结果')
+})
 
 test('写作复盘输入和 AI 会话并排占据全屏工作区', () => {
   assert.match(source, /lg:h-\[calc\(100dvh-12rem\)\]/)
