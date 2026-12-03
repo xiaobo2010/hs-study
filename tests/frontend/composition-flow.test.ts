@@ -9,6 +9,7 @@ import {
   FLOW_DOC_KEYS_MAX,
   FLOW_PARA_MAX,
   FLOW_PARA_TEXT_MAX,
+  FLOW_STEPS,
   FLOW_TITLE_MAX,
   flowArchivePayload,
   flowAssemble,
@@ -44,10 +45,12 @@ function treeDoc(): MindmapDoc {
   return b.doc
 }
 
-test('isFlowStep 只认四个步骤', () => {
+test('isFlowStep 认五个步骤，全文预览在点评前', () => {
+  assert.deepEqual([...FLOW_STEPS], ['topic', 'outline', 'write', 'fulltext', 'review'])
   assert.equal(isFlowStep('topic'), true)
   assert.equal(isFlowStep('outline'), true)
   assert.equal(isFlowStep('write'), true)
+  assert.equal(isFlowStep('fulltext'), true)
   assert.equal(isFlowStep('review'), true)
   assert.equal(isFlowStep('nope'), false)
   assert.equal(isFlowStep(undefined), false)
@@ -236,7 +239,7 @@ test('flowParasFromText 分段承接不静默截断', () => {
 
 test('flowStepReady 标记可走的步骤', () => {
   const doc = createFlowDoc('q1')
-  assert.deepEqual(flowStepReady(doc), { topic: false, outline: false, write: false, review: false })
+  assert.deepEqual(flowStepReady(doc), { topic: false, outline: false, write: false, fulltext: false, review: false })
   const readyDoc: WenshuFlowDoc = {
     ...doc,
     topicText: '题面',
@@ -247,6 +250,7 @@ test('flowStepReady 标记可走的步骤', () => {
   assert.equal(ready.topic, true)
   assert.equal(ready.outline, true)
   assert.equal(ready.write, true)
+  assert.equal(ready.fulltext, true)
   assert.equal(ready.review, false)
 })
 

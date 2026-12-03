@@ -6,6 +6,13 @@ import { useCoachStore } from '@/stores/coach'
 import CoachPanel from './CoachPanel.vue'
 import { demoMode } from './context'
 
+withDefaults(
+  defineProps<{
+    chinese?: boolean
+  }>(),
+  { chinese: false },
+)
+
 const store = useCoachStore()
 const route = useRoute()
 const panelRef = ref<HTMLElement | null>(null)
@@ -159,12 +166,12 @@ onBeforeUnmount(() => {
           ref="panelRef"
           role="dialog"
           aria-modal="true"
-          aria-label="AI 学习教练"
+          :aria-label="chinese ? '中文 AI 辅导' : 'AI 学习教练'"
           class="absolute inset-0 flex flex-col overflow-hidden bg-paper"
         >
           <header class="flex items-center gap-2.5 border-b border-line px-4 py-2 md:px-8">
             <div class="min-w-0 flex-1">
-              <h2 class="font-display text-lg font-medium leading-[1.4] text-ink">AI 学习教练</h2>
+              <h2 class="font-display text-lg font-medium leading-[1.4] text-ink">{{ chinese ? '中文 AI 辅导' : 'AI 学习教练' }}</h2>
               <p v-if="demoMode" class="text-2xs text-ink-faint">演示模式 · 回复为本地模拟</p>
             </div>
             <button
@@ -185,7 +192,7 @@ onBeforeUnmount(() => {
           </header>
 
           <div class="min-h-0 flex-1 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 md:px-8">
-            <CoachPanel v-if="store.drawerOpen" ref="panelInstance" variant="drawer" wide />
+            <CoachPanel v-if="store.drawerOpen" ref="panelInstance" variant="drawer" wide :chinese="chinese" />
           </div>
         </section>
       </div>

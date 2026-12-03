@@ -180,6 +180,7 @@ const attemptSummary = computed(() => {
 
     <p v-if="generateError" class="mb-4 text-sm text-danger" role="alert">{{ generateError }}</p>
     <p v-if="generateNote" class="mb-4 text-sm text-success" role="status">{{ generateNote }}</p>
+    <Transition name="study-load" mode="out-in">
     <p v-if="loading" class="card p-7 text-sm text-ink-soft" role="status">正在加载变式…</p>
     <div v-else-if="loadError" class="card p-6" role="alert">
       <p class="text-sm text-danger">{{ loadError }}</p>
@@ -240,5 +241,6 @@ const attemptSummary = computed(() => {
         {{ sourceItemId === null ? '还没有变式题。完成解题诊断后，可用题面生成变式。' : '这道题还没有变式，可用上方「生成新变式」创建。' }}
       </div>
     </section>
+    </Transition>
   </div>
 </template>

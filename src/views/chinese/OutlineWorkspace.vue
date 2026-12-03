@@ -5,7 +5,7 @@ import { ListTree, MessageCircle, PenLine, Save, Sparkles } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { fetchFrameworkFeedback, fetchOutline } from '@/api/chinese'
 import { fetchWritingPractice, saveWritingPractice, type WritingPractice } from '@/api/writingPractice'
-import OcrInput from '@/components/OcrInput.vue'
+import OcrInput from './ChineseOcrInput.vue'
 import { useAuthStore } from '@/stores/auth'
 import type { CompositionOutline, CompositionTopic } from '@/mock/types'
 import CompositionTopicCard from './CompositionTopicCard.vue'
@@ -358,7 +358,7 @@ onMounted(() => {
 
 <template>
   <div class="min-w-0" data-testid="outline-workspace">
-    <CompositionExitHeader v-if="!embedded" title="写作大纲" to="/chinese/composition" />
+    <CompositionExitHeader v-if="!embedded" title="写作大纲" to="/chinese" />
     <WritingMasthead
       v-if="!embedded"
       class="mt-4"
@@ -402,7 +402,7 @@ onMounted(() => {
         </p>
         <p class="text-xs leading-5 text-ink-faint">
           下次从
-          <RouterLink to="/library" class="underline">我的空间</RouterLink>
+          <RouterLink to="/chinese/practices" class="underline">我的练习</RouterLink>
           打开继续改。
         </p>
       </section>

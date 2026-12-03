@@ -158,6 +158,7 @@ async function remove() {
   <div class="space-y-5">
     <div class="flex flex-wrap items-center gap-1.5">
       <span class="chip border border-chinese/25 bg-chinese/[0.05] text-chinese">写作素材</span>
+      <span v-if="record?.wenshuCardId" class="chip border border-warn/30 bg-warn/[0.06] text-warn">来自公开素材</span>
       <span v-if="record?.verification" class="chip border border-line text-ink-soft">{{ record.verification }}</span>
       <span class="ml-auto text-2xs text-ink-faint">更新于 {{ formatClock(item.updatedAt) }}</span>
     </div>

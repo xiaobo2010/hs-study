@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onMounted, ref, shallowRef } from 'vue'
 import { EmptyState, ErrorState, PageHeader, Skeleton } from 'xiaobo-ui'
 import { fetchAdminAuditLogs } from '@/api/adminResources'
@@ -112,10 +113,11 @@ onMounted(applyFilters)
         <p v-if="filterError" class="text-sm text-danger" role="alert">{{ filterError }}</p>
       </form>
 
+      <Transition name="study-load" mode="out-in">
       <div v-if="loading" class="px-4 py-6 md:px-5"><Skeleton :lines="5" role="status" aria-label="正在加载审计日志" /></div>
       <ErrorState v-else-if="error" title="无法加载审计日志" :desc="errorMessage" @retry="reload" />
       <EmptyState v-else-if="!rows.length" title="没有找到操作记录" :desc="hasFilters ? '请调整或清除筛选条件后重试。' : '该页暂无日志。'" />
-      <template v-else>
+      <div v-else>
         <p class="border-b border-line px-4 py-2 text-xs text-ink-faint md:px-5 xl:hidden">左右滑动查看其余列</p>
         <div tabindex="0" aria-label="审计日志表，可横向滚动" class="min-w-0 overflow-x-auto">
           <table class="w-full min-w-[49rem] border-collapse text-left text-sm" aria-label="审计日志">
@@ -129,7 +131,7 @@ onMounted(applyFilters)
                 <th scope="col" class="hidden px-4 py-3 text-right font-medium md:px-5 xl:table-cell">操作</th>
               </tr>
             </thead>
-            <tbody>
+            <FilterResults tag="tbody">
               <tr v-for="row in rows" :key="row.id" class="border-b border-line last:border-b-0 hover:bg-ink/[0.02]">
                 <td class="whitespace-nowrap px-4 py-3 tabular-nums text-ink-soft md:px-5">
                   <button type="button" class="rounded-xs text-brand underline decoration-brand/40 underline-offset-2 xl:hidden" :aria-label="`查看日志 ${row.id} 的变更`" @click="selected = row">
@@ -150,10 +152,11 @@ onMounted(applyFilters)
                   <button type="button" class="btn-ghost" :aria-label="`查看日志 ${row.id} 的变更`" @click="selected = row">查看变更</button>
                 </td>
               </tr>
-            </tbody>
+            </FilterResults>
           </table>
         </div>
-      </template>
+      </div>
+      </Transition>
       <AdminResourcePager :page="page" :count="rows.length" :has-next="nextCursor !== null" :loading="loading" :failed="Boolean(error)" @previous="previous" @next="next" />
     </section>
 

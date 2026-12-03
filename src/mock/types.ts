@@ -115,6 +115,8 @@ export interface WritingMaterial {
   verification: string
   note: string | null
   linkedWorkIds: number[]
+  /** 公开素材卡来源键；收藏公开卡片时用于跨重载去重。 */
+  wenshuCardId?: string | null
   createdAt: string
 }
 

@@ -89,13 +89,14 @@ const quickEntries = [
       accent="brand"
     />
 
+    <Transition name="study-load" mode="out-in">
     <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint" role="status">正在加载学习记录…</div>
     <div v-else-if="loadError" class="card flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-danger" aria-live="polite">
       <p>学习记录加载失败：{{ loadError }}</p>
       <button class="btn-soft min-h-11 px-4" @click="loadToday">重试</button>
     </div>
 
-    <template v-else>
+    <div v-else>
       <section class="card mb-9 overflow-hidden" aria-labelledby="learning-activity-title">
         <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 pt-5 sm:px-7 sm:pt-6">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -196,6 +197,7 @@ const quickEntries = [
           <StudyCalendar />
         </aside>
       </div>
-    </template>
+    </div>
+    </Transition>
   </div>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts" generic="T">
+import FilterResults from '@/components/FilterResults.vue'
 import { ChevronDown } from '@lucide/vue'
 import type { AdminTableColumn } from './table'
 
@@ -41,17 +42,17 @@ function cellText(row: T, key: string): string {
             </th>
           </tr>
         </thead>
-        <tbody>
+        <FilterResults tag="tbody">
           <tr v-for="row in rows" :key="rowKey(row)" class="border-b border-line transition-colors last:border-0 hover:bg-ink/[0.02]">
             <td v-for="c in columns" :key="c.key" class="px-3 py-3 align-middle text-sm" :class="c.class">
               <slot :name="`cell-${c.key}`" :row="row">{{ cellText(row, c.key) }}</slot>
             </td>
           </tr>
-        </tbody>
+        </FilterResults>
       </table>
     </div>
 
-    <div class="space-y-3 md:hidden">
+    <FilterResults class="space-y-3 md:hidden">
       <article v-for="row in rows" :key="rowKey(row)" class="rounded-xl border border-line bg-surface p-3.5">
         <div class="text-sm font-medium text-ink">
           <slot :name="`cell-${columns[0].key}`" :row="row">{{ cellText(row, columns[0].key) }}</slot>
@@ -67,7 +68,7 @@ function cellText(row: T, key: string): string {
           </template>
         </dl>
       </article>
-    </div>
+    </FilterResults>
 
     <div v-if="hasMore || loadingMore" class="mt-4 flex justify-center">
       <button class="btn-ghost min-h-11" :disabled="loadingMore" @click="emit('load-more')">

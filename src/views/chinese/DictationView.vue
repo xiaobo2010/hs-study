@@ -6,6 +6,8 @@ const roundReviewItems = shallowRef<(ReviewCard & { response: string })[]>([])
 </script>
 
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
+import ChineseOvenLoader from './ChineseOvenLoader.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { AlarmClock, CheckCircle2, RefreshCw, ScrollText, Sparkles } from '@lucide/vue'
@@ -32,7 +34,7 @@ import {
 } from '@/lib/dictationCategories'
 import { countDiffKinds, diffChars, type DiffChar } from '@/lib/diff'
 import { useMock } from '@/lib/mode'
-import OcrInput from '@/components/OcrInput.vue'
+import OcrInput from './ChineseOcrInput.vue'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import { useCoachStore } from '@/stores/coach'
 
@@ -481,8 +483,6 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
       :title="pageMeta.title"
       :description="pageMeta.description"
       subject="chinese"
-      back-to="/"
-      back-label="返回今日学习"
     >
       <button class="btn-ghost mt-3 min-h-11" @click="askAboutCurrent"><Sparkles class="h-4 w-4" aria-hidden="true" />AI 学习提示</button>
     </StudyWorkspaceHeader>
@@ -506,13 +506,13 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
         :class="tab === 'due' ? 'border-chinese/30 bg-chinese/[0.06] font-medium text-chinese' : 'border-line bg-surface text-ink-faint hover:text-ink'"
         :aria-current="tab === 'due' ? 'page' : undefined"
       ><AlarmClock class="hidden h-4 w-4 sm:block" aria-hidden="true" />到期复习
-        <span v-if="dueCount > 0" class="rounded-full bg-chinese px-1.5 text-[11px] font-medium leading-4 text-surface">{{ dueCount }}</span>
+        <span v-if="dueCount > 0" class="rounded-full bg-chinese px-1.5 text-[11px] font-medium leading-4 text-on-accent">{{ dueCount }}</span>
       </RouterLink>
     </nav>
 
-    <div v-if="loading && !loaded && tab === 'answer'" class="card p-8 text-center text-sm text-ink-faint" role="status">正在加载题库…</div>
-
-    <template v-else-if="tab === 'answer'">
+    <Transition name="study-load" mode="out-in">
+      <ChineseOvenLoader v-if="loading && !loaded && tab === 'answer'" class="card" />
+      <div v-else-if="tab === 'answer'" key="answer" class="min-w-0">
       <div v-if="loadError" class="card p-6 text-center">
         <p class="text-sm text-danger">题库加载失败：{{ loadError }}</p>
         <button class="btn-ink mt-3" @click="load"><RefreshCw class="h-4 w-4" />重试</button>
@@ -530,7 +530,9 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
             @click="switchKind(k.key)"
           >{{ k.label }}</button>
         </div>
-        <div v-if="catalogLoading" class="mt-4 text-xs text-ink-faint" role="status">正在加载篇目目录…</div>
+        <div v-if="catalogLoading" class="mt-4">
+          <ChineseOvenLoader compact />
+        </div>
         <div v-else-if="catalogError" class="mt-4 flex flex-wrap items-center gap-2 text-xs text-danger">
           <span>篇目目录加载失败：{{ catalogError }}</span>
           <button class="btn-ghost min-h-11" @click="loadCatalog"><RefreshCw class="h-4 w-4" />重试</button>
@@ -585,16 +587,16 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
                   @click="selectPiece('all')"
                 >全部篇目</button>
               </div>
-              <TransitionGroup name="catalog" tag="div">
-                <div v-for="volumeGroup in pieceGroups" :key="volumeGroup.volume" class="mt-1.5">
-                  <p class="px-1 pb-0.5 pt-1.5 text-[11px] font-medium tracking-[0.22em] text-ink-faint">{{ volumeGroup.volume }}</p>
+              <FilterResults>
+                <FilterResults v-for="volumeGroup in pieceGroups" :key="volumeGroup.volume" class="mt-1.5">
+                  <p key="heading" class="px-1 pb-0.5 pt-1.5 text-[11px] font-medium tracking-[0.22em] text-ink-faint">{{ volumeGroup.volume }}</p>
                   <div
                     v-for="lesson in volumeGroup.lessons"
                     :key="`${volumeGroup.volume}-${lesson.unit}-${lesson.lesson}`"
                     class="mt-1"
                   >
                     <p class="px-1 pb-1 text-[11px] text-ink-faint/80">{{ lessonGroupLabel(lesson) }}</p>
-                    <div class="flex flex-wrap gap-1.5">
+                    <FilterResults class="flex flex-wrap gap-1.5">
                       <button
                         v-for="entry in lesson.entries"
                         :key="entry.piece"
@@ -603,10 +605,10 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
                         :aria-pressed="pieceFilter === entry.piece"
                         @click="selectPiece(entry.piece)"
                       >{{ entry.piece }}<span v-if="entry.author" class="ml-1 text-[11px] opacity-70">{{ entry.author }}</span></button>
-                    </div>
+                    </FilterResults>
                   </div>
-                </div>
-              </TransitionGroup>
+                </FilterResults>
+              </FilterResults>
               <p v-if="!pieceGroups.length" class="px-1 py-2 text-xs text-ink-faint">当前分类下没有具体篇目，可改选其他册次或体裁。</p>
             </div>
           </div>
@@ -617,9 +619,11 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
             <option v-for="p in phenomena" :key="p" :value="p">{{ p === 'all' ? '全部现象' : p }}</option>
           </select>
         </div>
-        <button class="btn-ink mt-4" :disabled="items.length === 0 || loading" @click="start"><RefreshCw class="h-4 w-4" />开始默写</button>
-        <p v-if="items.length === 0" class="mt-2 text-xs text-ink-faint">当前筛选下暂无题目，可切换册次、体裁或篇目。</p>
-        <p v-else-if="loading" class="mt-2 text-xs text-ink-faint">正在更新题目…</p>
+        <div class="mt-4 flex flex-wrap items-center gap-3">
+          <button class="btn-ink" :disabled="items.length === 0 || loading" @click="start"><RefreshCw class="h-4 w-4" />开始默写</button>
+          <ChineseOvenLoader v-if="loading" compact />
+        </div>
+        <p v-if="!loading && items.length === 0" class="mt-2 text-xs text-ink-faint">当前筛选下暂无题目，可切换册次、体裁或篇目。</p>
       </div>
 
       <div v-else-if="finished" class="card p-6 text-center">
@@ -657,9 +661,10 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
           <textarea id="dictation-answer" v-model="input" rows="4" class="input min-h-32 text-base leading-8" :disabled="submitting" :placeholder="KIND_META[kindTab].placeholder" aria-describedby="dictation-ocr-hint" @keydown.ctrl.enter="submitOne" />
           <p id="dictation-ocr-hint" class="mb-3 mt-2 text-xs leading-5 text-ink-soft">识别后追加，校对再提交</p>
           <OcrInput :key="current?.id" :disabled="submitting" @recognized="appendOcr" />
-          <button class="btn-ink mt-3" :disabled="!input.trim() || submitting" @click="submitOne">
-            {{ submitting ? '判分中…' : '提交本题' }}
-          </button>
+          <div class="mt-3 flex flex-wrap items-center gap-3">
+            <button class="btn-ink" :disabled="!input.trim() || submitting" @click="submitOne">提交本题</button>
+            <ChineseOvenLoader v-if="submitting" compact />
+          </div>
           <p v-if="submitError" class="mt-2 text-[13px] text-danger" role="alert">
             判分未完成，本次作答未保存：{{ submitError }}
           </p>
@@ -699,9 +704,9 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
           </button>
         </div>
       </div>
-    </template>
+      </div>
 
-    <template v-else-if="tab === 'review'">
+      <div v-else-if="tab === 'review'" key="review" class="min-w-0">
       <div class="card p-5" :class="new Set(wrongIds).size ? 'border-chinese/30' : ''">
         <p class="text-[15px] font-medium text-ink-soft">
           {{ reviewItems.length ? `本轮错题 ${reviewItems.length} 题` : '还没有本轮错题' }}
@@ -732,9 +737,10 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
           <button class="btn-ghost mt-3 min-h-11" @click="askCoach(item, item.response)"><Sparkles class="h-4 w-4" aria-hidden="true" />请 AI 帮我复盘这题</button>
         </div>
       </div>
-    </template>
+      </div>
 
-    <template v-else>
+      <ChineseOvenLoader v-else-if="dueLoading && !dueStarted" class="card" />
+      <div v-else key="due" class="min-w-0">
       <template v-if="!dueStarted">
         <div class="card p-5">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -743,13 +749,12 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
               <p v-if="!dueLoading && !dueError && dueCount" class="mt-1 text-sm text-ink-soft">有 {{ dueCount }} 题到期，可以开始重练。</p>
             </div>
             <button class="btn-ghost" :disabled="dueLoading" @click="loadDue">
-              <RefreshCw class="h-4 w-4" :class="dueLoading ? 'animate-spin' : ''" />{{ dueLoading ? '刷新中…' : '刷新' }}
+              <RefreshCw class="h-4 w-4" />刷新
             </button>
           </div>
           <button v-if="!dueLoading && !dueError && dueCount" class="btn-ink mt-4" @click="startDue">开始复习（{{ dueCount }} 题）</button>
         </div>
-        <div v-if="dueLoading" class="card mt-3 p-8 text-center text-sm text-ink-faint">正在加载到期复习…</div>
-        <div v-else-if="dueError" class="card mt-3 p-6 text-center">
+        <div v-if="dueError" class="card mt-3 p-6 text-center">
           <p class="text-sm text-danger">到期复习加载失败：{{ dueError }}</p>
           <button class="btn-ink mt-3" @click="loadDue">重试</button>
         </div>
@@ -806,9 +811,10 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
           <textarea id="dictation-due-answer" v-model="dueInput" rows="4" class="input min-h-32 text-base leading-8" :disabled="dueSubmitting" placeholder="凭记忆作答，按题面写下答案…" aria-describedby="dictation-due-ocr-hint" @keydown.ctrl.enter="submitDue" />
           <p id="dictation-due-ocr-hint" class="mb-3 mt-2 text-xs leading-5 text-ink-soft">拍照识别会追加文字，保留已输入内容；校对后再提交。</p>
           <OcrInput :key="dueCurrent?.id" :disabled="dueSubmitting" @recognized="appendDueOcr" />
-          <button class="btn-ink mt-3" :disabled="!dueInput.trim() || dueSubmitting" @click="submitDue">
-            {{ dueSubmitting ? '判分中…' : '提交本题' }}
-          </button>
+          <div class="mt-3 flex flex-wrap items-center gap-3">
+            <button class="btn-ink" :disabled="!dueInput.trim() || dueSubmitting" @click="submitDue">提交本题</button>
+            <ChineseOvenLoader v-if="dueSubmitting" compact />
+          </div>
           <p v-if="dueSubmitError" class="mt-2 text-[13px] text-danger" role="alert">
             判分未完成，本次作答未保存：{{ dueSubmitError }}
           </p>
@@ -848,31 +854,7 @@ const wrongCountTotal = computed(() => currentCounts.value.wrong + currentCounts
           </button>
         </div>
       </div>
-    </template>
+      </div>
+    </Transition>
   </div>
 </template>
-
-<style scoped>
-.catalog-enter-active,
-.catalog-leave-active {
-  transition: opacity 0.16s ease, transform 0.16s ease;
-}
-
-.catalog-enter-from,
-.catalog-leave-to {
-  opacity: 0;
-  transform: translateY(4px);
-}
-
-.catalog-move {
-  transition: transform 0.2s ease;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .catalog-enter-active,
-  .catalog-leave-active,
-  .catalog-move {
-    transition: none;
-  }
-}
-</style>

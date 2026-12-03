@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
@@ -6,6 +7,7 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
+  Home,
   LineChart,
   Pencil,
   Plus,
@@ -31,6 +33,7 @@ import { useMock } from '@/lib/mode'
 import { useAuthStore } from '@/stores/auth'
 import { fetchWenshuMe } from '@/views/chinese/wenshuApi'
 import type { WenshuMyPassage } from '@/views/chinese/wenshuTypes'
+import ChineseOvenLoader from '@/views/chinese/ChineseOvenLoader.vue'
 import MaterialItemPanel from './MaterialItemPanel.vue'
 import LibraryItemEditor from '@/components/library/LibraryItemEditor.vue'
 import { sameSession, sessionKey } from './sessionIdentity'
@@ -65,6 +68,13 @@ type ViewDetail = LibraryDetail & { localOnly?: boolean }
 
 const WENSHU_PASSAGE_PREFIX = 'wenshu-passage:'
 const WENSHU_VIEW_KEYS = new Set(['practice', 'imitation'])
+const CHINESE_VIEW_KEYS = new Set(['practice', 'work', 'language', 'imitation', 'paragraph', 'outline', 'collection'])
+
+const props = withDefaults(defineProps<{ variant?: 'global' | 'chinese' }>(), { variant: 'global' })
+const isChinese = computed(() => props.variant === 'chinese')
+const availableViews = computed(() => (
+  isChinese.value ? spaceViews.filter((view) => CHINESE_VIEW_KEYS.has(view.key)) : spaceViews
+))
 
 function isWenshuResource(id: string): boolean {
   return id.startsWith(WENSHU_PASSAGE_PREFIX)
@@ -140,6 +150,14 @@ const notice = ref('')
 const deleteArmed = ref(false)
 
 const activeView = computed<SpaceView>(() => spaceViewOf(viewKey.value))
+const pageEyebrow = computed(() => (isChinese.value ? '语文 · 我的练习' : '我的 · 个人空间'))
+const pageTitle = computed(() => (isChinese.value ? '写过的，接着改' : '写过的东西，都在这儿'))
+const pageDesc = computed(() => (
+  isChinese.value
+    ? '作文存稿、提纲、语言升格和语段仿写都在语文里继续，不用跳回个人空间。'
+    : '练习、素材、习作和资料按用途归类，都能打开、修改、删除。'
+))
+const listTitle = computed(() => (isChinese.value ? '已保存练习' : '资源'))
 const visible = computed(() => resources.value.filter((r) => matchesView(r, activeView.value, purposeCache[r.id] ?? null)))
 const hasMore = computed(() => Object.values(cursors).some((cursor) => !!cursor))
 const drawerOpen = computed(() => selectedId.value !== null)
@@ -213,7 +231,16 @@ function viewFromQuery(): string {
   const tab = typeof route.query.tab === 'string' ? route.query.tab : ''
   if (tab === 'practice') return 'practice'
   const purpose = typeof route.query.purpose === 'string' ? route.query.purpose : ''
-  return spaceViews.some((view) => view.key === purpose) ? purpose : 'practice'
+  return availableViews.value.some((view) => view.key === purpose) ? purpose : 'practice'
+}
+
+function queryEditorId(): string | null {
+  if (isChinese.value) {
+    const edit = typeof route.query.edit === 'string' ? route.query.edit.trim() : ''
+    if (edit) return edit
+  }
+  const item = typeof route.query.item === 'string' ? route.query.item.trim() : ''
+  return item || null
 }
 
 function syncQuery() {
@@ -223,7 +250,7 @@ function syncQuery() {
   const q = query.value.trim()
   if (q) next.q = q
   const activeItemId = editorItem.value?.id ?? selectedId.value
-  if (activeItemId) next.item = activeItemId
+  if (activeItemId) next[isChinese.value ? 'edit' : 'item'] = activeItemId
   const keys = Object.keys(next)
   const current = route.query
   const same = keys.length === Object.keys(current).length && keys.every((key) => current[key] === next[key])
@@ -602,8 +629,8 @@ async function downloadSelected() {
   }
 }
 
-watch(() => route.query.item, (raw) => {
-  const id = typeof raw === 'string' && raw ? raw : null
+watch([() => route.query.item, () => route.query.edit], () => {
+  const id = queryEditorId()
   if (id === (editorItem.value?.id ?? selectedId.value)) return
   if (id) void openById(id)
   else {
@@ -674,22 +701,28 @@ onMounted(() => {
   viewKey.value = viewFromQuery()
   query.value = typeof route.query.q === 'string' ? route.query.q : ''
   void load()
-  const item = typeof route.query.item === 'string' ? route.query.item : ''
+  const item = queryEditorId()
   if (item) void openById(item)
 })
 </script>
 
 <template>
   <div class="mx-auto max-w-[88rem]" data-od-id="personal-space">
-    <PageHeader eyebrow="我的 · 个人空间" title="写过的东西，都在这儿" desc="练习、素材、习作和资料按用途归类，都能打开、修改、删除。" compact />
+    <PageHeader :eyebrow="pageEyebrow" :title="pageTitle" :desc="pageDesc" compact />
     <div class="mb-4 flex flex-wrap gap-2">
-      <RouterLink to="/courseware" class="btn-brand min-h-10"><Plus class="size-4" />导入课件</RouterLink>
-      <RouterLink to="/chinese/composition" class="btn-ghost min-h-10"><Sparkles class="size-4" />去语文写作</RouterLink>
-      <RouterLink to="/math/lab" class="btn-ghost min-h-10"><LineChart class="size-4" />开始数学探究</RouterLink>
-      <RouterLink to="/library/memories" class="btn-ghost min-h-10"><Brain class="size-4" />记忆图谱</RouterLink>
+      <template v-if="isChinese">
+        <RouterLink to="/chinese/composition?w=practice" class="btn-brand min-h-10"><Sparkles class="size-4" />继续写作</RouterLink>
+        <RouterLink to="/chinese" class="btn-ghost min-h-10"><Home class="size-4" />语文工作台</RouterLink>
+      </template>
+      <template v-else>
+        <RouterLink to="/courseware" class="btn-brand min-h-10"><Plus class="size-4" />导入课件</RouterLink>
+        <RouterLink to="/chinese/composition" class="btn-ghost min-h-10"><Sparkles class="size-4" />去语文写作</RouterLink>
+        <RouterLink to="/math/lab" class="btn-ghost min-h-10"><LineChart class="size-4" />开始数学探究</RouterLink>
+        <RouterLink to="/library/memories" class="btn-ghost min-h-10"><Brain class="size-4" />记忆图谱</RouterLink>
+      </template>
     </div>
 
-    <section class="card mb-4 grid gap-4 p-4 sm:grid-cols-3 sm:p-5" aria-label="个人空间概览">
+    <section class="card mb-4 grid gap-4 p-4 sm:grid-cols-3 sm:p-5" :aria-label="isChinese ? '语文练习概览' : '个人空间概览'">
       <div>
         <p class="text-xs text-ink-faint">当前分类 · {{ activeView.label }}</p>
         <p class="mt-1 font-display text-3xl font-medium tabular-nums text-ink">{{ visible.length }}</p>
@@ -703,7 +736,7 @@ onMounted(() => {
       <div>
         <div class="flex items-baseline justify-between gap-2">
           <p class="text-xs text-ink-faint">账户存储</p>
-          <RouterLink to="/account/plans" class="text-xs text-ink-soft underline underline-offset-4">存储详情</RouterLink>
+          <RouterLink v-if="!isChinese" to="/account/plans" class="text-xs text-ink-soft underline underline-offset-4">存储详情</RouterLink>
         </div>
         <p v-if="storageView" class="mt-2 text-sm tabular-nums text-ink">{{ storageView.used }} <span class="text-ink-faint">/ {{ storageView.limit }}</span></p>
         <div v-if="storageView && storage?.limitBytes" class="mt-2 h-1.5 overflow-hidden rounded-full bg-ink/[0.06]"><div class="h-full rounded-full bg-brand" :style="{ width: `${storageView.percent}%` }" /></div>
@@ -713,7 +746,7 @@ onMounted(() => {
     <section class="card mb-4 min-w-0 p-4 sm:p-5" aria-label="按用途筛选">
       <div class="flex flex-wrap items-center gap-2" role="group" aria-label="用途分类">
         <button
-          v-for="view in spaceViews"
+          v-for="view in availableViews"
           :key="view.key"
           type="button"
           class="chip min-h-10 px-3 text-sm transition-colors"
@@ -728,7 +761,7 @@ onMounted(() => {
         <span class="sr-only">搜索个人资源</span>
         <span class="relative block">
           <Search class="pointer-events-none absolute left-3 top-3 size-4 text-ink-faint" />
-          <input v-model="query" class="input pl-9" type="search" placeholder="搜索标题或内容" @input="onSearchInput" />
+          <input v-model="query" class="input pl-9" type="search" :placeholder="isChinese ? '搜索练习标题或正文' : '搜索标题或内容'" @input="onSearchInput" />
         </span>
       </label>
       <p class="mt-2 text-xs text-ink-faint">{{ useMock ? '演示资源与本机保存会明确标记' : '资源按当前账户隔离' }}</p>
@@ -741,12 +774,14 @@ onMounted(() => {
       <div class="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4">
         <div>
           <div class="flex flex-wrap items-center gap-2">
-            <h2 id="resource-list-title" class="font-display text-xl font-medium text-ink">资源 · {{ activeView.label }}</h2>
+            <h2 id="resource-list-title" class="font-display text-xl font-medium text-ink">{{ listTitle }} · {{ activeView.label }}</h2>
           </div>
-          <p class="mt-1 text-xs text-ink-faint">资源库里的内容可直接改</p>
+          <p class="mt-1 text-xs text-ink-faint">{{ isChinese ? '打开就能接着改，删除前会再确认' : '资源库里的内容可直接改' }}</p>
         </div>
       </div>
-      <Skeleton v-if="loading" class="mt-4" :lines="4" />
+      <Transition name="study-load" mode="out-in">
+      <ChineseOvenLoader v-if="loading && isChinese" compact class="mt-4" />
+      <Skeleton v-else-if="loading" class="mt-4" :lines="4" />
       <ErrorState v-else-if="loadError && !resources.length" class="mt-4" :desc="loadError" @retry="load()" />
       <EmptyState
         v-else-if="!visible.length"
@@ -755,7 +790,7 @@ onMounted(() => {
         :title="resources.length ? '这个用途下没有匹配的资源' : `「${activeView.label}」还没有资源`"
         :desc="resources.length ? '试试清空搜索。' : activeView.hint"
       />
-      <ul v-else class="divide-y divide-line">
+      <FilterResults tag="ul" v-else class="divide-y divide-line">
         <li v-for="resource in visible" :key="resource.id" class="flex min-w-0 items-center gap-3 py-4">
           <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-ink/[0.05] text-ink-soft"><component :is="kindMeta[resource.kind].icon" class="size-5" /></span>
           <button type="button" class="min-w-0 flex-1 text-left" @click="openResource(resource)">
@@ -770,15 +805,18 @@ onMounted(() => {
           </button>
           <button type="button" class="btn-ghost min-h-10 shrink-0 px-3" @click="openResource(resource)">{{ isEditorLike(resource) ? '编辑' : '管理' }}</button>
         </li>
-      </ul>
-      <div v-if="hasMore" class="mt-4 text-center">
-        <button type="button" class="btn-ghost min-h-11" :disabled="loadingMore" @click="load(true)">{{ loadingMore ? '加载中…' : '加载更多' }}</button>
+      </FilterResults>
+      </Transition>
+      <div v-if="hasMore" class="mt-4 flex justify-center">
+        <ChineseOvenLoader v-if="loadingMore && isChinese" compact />
+        <button v-else type="button" class="btn-ghost min-h-11" :disabled="loadingMore" @click="load(true)">{{ loadingMore ? '加载中…' : '加载更多' }}</button>
       </div>
     </section>
 
     <AdminDrawer :open="drawerOpen" :title="drawerTitle" :desc="drawerDesc" @close="closeDrawer">
       <div v-if="selected" class="space-y-5">
-        <Skeleton v-if="detailLoading" :lines="4" />
+        <ChineseOvenLoader v-if="detailLoading && isChinese" compact />
+        <Skeleton v-else-if="detailLoading" :lines="4" />
         <template v-else-if="detailError">
           <p class="text-xs leading-6 text-danger" role="alert">{{ detailError }}</p>
           <p class="text-xs leading-6 text-ink-faint">详情没读到；为避免误改，修改和删除已停用。</p>
@@ -834,6 +872,7 @@ onMounted(() => {
       v-if="editorItem"
       :key="editorItem.id"
       :resource="editorItem"
+      :variant="isChinese ? 'chinese' : 'global'"
       @close="closeEditor"
       @saved="onEditorSaved"
       @deleted="onEditorDeleted"

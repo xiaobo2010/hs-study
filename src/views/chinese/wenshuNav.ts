@@ -96,7 +96,7 @@ export const wenshuDirectory: WenshuDirGroup[] = [
       { key: 'practice', title: '作文写作', desc: '审题、提纲、写作与评改', icon: Target, path: '/chinese/composition', query: { w: 'practice' } },
       { key: 'langup', title: '语言升格', desc: '议论文的观点与论证表达', icon: Sparkles, path: '/chinese/composition', query: { w: 'langup' } },
       { key: 'recap', title: '写作复盘', desc: '结构与语言的 AI 体检和改写', icon: ScanLine, path: '/chinese/composition', query: { w: 'recap' } },
-      { key: 'mine', title: '我的练习', desc: '存稿、批注与收藏', icon: UserRound, path: '/library', query: { tab: 'practice' } },
+      { key: 'mine', title: '我的练习', desc: '存稿、批注与收藏', icon: UserRound, path: '/chinese/practices' },
     ],
   },
   {

@@ -1,0 +1,435 @@
+/* Chinese Workspace - Ink on Paper Aesthetic */
+
+@layer components {
+  /* Core workspace wrapper */
+  .chinese-workspace {
+    --bamboo: 46 125 50;
+    --brush-ink: 25 25 24;
+    --rice-paper: 252 251 247;
+    --seal-red: 185 28 28;
+
+    position: relative;
+    min-height: 100vh;
+  }
+
+  [data-theme='dark'] .chinese-workspace {
+    --bamboo: 134 239 172;
+    --rice-paper: 23 23 23;
+  }
+
+  /* Extend scope to teleported elements */
+  .chinese-nav-panel,
+  .chinese-particle {
+    --bamboo: 46 125 50;
+    --brush-ink: 25 25 24;
+    --rice-paper: 252 251 247;
+    --seal-red: 185 28 28;
+  }
+
+  [data-theme='dark'] .chinese-nav-panel,
+  [data-theme='dark'] .chinese-particle {
+    --bamboo: 134 239 172;
+    --rice-paper: 23 23 23;
+  }
+
+  /* Chinese workspace button refinements — theme-safe, no colour overrides */
+  .chinese-workspace .btn-ghost:hover {
+    border-color: rgb(var(--bamboo) / 0.3);
+  }
+
+  /* Navigation curtain overlay */
+  .chinese-nav-overlay {
+    position: fixed;
+    z-index: 100;
+    inset: 0;
+    background: rgb(var(--c-ink) / 0.4);
+    backdrop-filter: blur(4px);
+  }
+
+  .chinese-nav-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 101;
+    width: 100%;
+    max-width: 420px;
+    overflow-y: auto;
+    background: var(--c-surface);
+    box-shadow: -8px 0 32px rgb(var(--c-shadow) / 0.15);
+  }
+
+  @media (width >= 48rem) {
+    .chinese-nav-panel {
+      max-width: 480px;
+    }
+  }
+
+  /* Curtain descending animation */
+  @keyframes curtain-descend {
+    from {
+      clip-path: inset(0 0 100% 0);
+    }
+    to {
+      clip-path: inset(0 0 0% 0);
+    }
+  }
+
+  .chinese-nav-curtain-enter-active {
+    animation: curtain-descend 460ms var(--ease-soft) both;
+  }
+
+  .chinese-nav-curtain-leave-active {
+    animation: curtain-descend 260ms ease-in reverse both;
+    pointer-events: none;
+  }
+
+  /* Moving horizontal line during curtain descent */
+  .chinese-curtain-edge {
+    position: absolute;
+    top: 0;
+    translate: 0 -2px;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, rgb(var(--bamboo)), transparent);
+    box-shadow: 0 0 8px rgb(var(--bamboo) / 0.5);
+    pointer-events: none;
+    z-index: 102;
+    opacity: 0;
+  }
+
+  @keyframes edge-descend {
+    from {
+      top: 0;
+    }
+    to {
+      top: 100%;
+    }
+  }
+
+  @keyframes edge-glow {
+    0%, 100% { opacity: 0; }
+    14%, 76% { opacity: 1; }
+  }
+
+  .chinese-nav-curtain-enter-active > .chinese-curtain-edge {
+    animation: edge-descend 460ms var(--ease-soft), edge-glow 460ms linear;
+  }
+
+  .chinese-nav-curtain-leave-active > .chinese-curtain-edge {
+    animation: edge-descend 260ms ease-in reverse, edge-glow 260ms linear;
+  }
+
+  /* Bamboo decorative accent at top */
+  .chinese-nav-bamboo {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, rgb(var(--bamboo) / 0.3), transparent);
+  }
+
+  /* Navigation header */
+  .chinese-nav-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    border-bottom: 1px solid var(--c-line);
+    background: var(--c-surface);
+    padding: 1rem 1.25rem;
+  }
+
+  .chinese-nav-title {
+    flex: 1;
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: rgb(var(--c-ink));
+    animation: chinese-nav-ink-in 280ms var(--ease-soft) both;
+  }
+
+  /* Navigation content */
+  .chinese-nav-content {
+    padding: 0 1.25rem;
+  }
+
+  .chinese-nav-level {
+    position: relative;
+    padding: 1.5rem 0;
+  }
+
+  .chinese-nav-level--reveal {
+    animation: curtain-descend 380ms var(--ease-soft) backwards;
+  }
+
+  .chinese-nav-level--reveal > .chinese-curtain-edge {
+    animation: edge-descend 380ms var(--ease-soft), edge-glow 380ms linear;
+  }
+
+  .chinese-nav-group {
+    animation: chinese-nav-ink-in 320ms var(--ease-soft) backwards;
+    animation-delay: calc(65ms + var(--nav-index, 0) * 42ms);
+  }
+
+  @keyframes chinese-nav-ink-in {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .chinese-nav-group {
+    margin-bottom: 2rem;
+  }
+
+  .chinese-nav-group:last-child {
+    margin-bottom: 0;
+  }
+
+  .chinese-nav-group-label {
+    margin-bottom: 0.75rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: rgb(var(--c-ink-faint));
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+  }
+
+  /* Navigation items */
+  .chinese-nav-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    border-radius: 0.75rem;
+    padding: 0.875rem 1rem;
+    color: rgb(var(--c-ink-soft));
+    text-decoration: none;
+    transition: all var(--dur-base) var(--ease-soft);
+  }
+
+  .chinese-nav-item::before {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: rgb(var(--bamboo) / 0.05);
+    content: '';
+    opacity: 0;
+    transition: opacity var(--dur-base) var(--ease-soft);
+  }
+
+  .chinese-nav-item:hover {
+    color: rgb(var(--c-ink));
+  }
+
+  .chinese-nav-item:hover::before {
+    opacity: 1;
+  }
+
+  .chinese-nav-item[aria-current='page'] {
+    color: rgb(var(--c-ink));
+    background: rgb(var(--bamboo) / 0.08);
+  }
+
+  .chinese-nav-item[aria-current='page']::before {
+    opacity: 0;
+  }
+
+  .chinese-nav-item:focus-visible {
+    outline: 2px solid rgb(var(--bamboo));
+    outline-offset: 2px;
+  }
+
+  .chinese-nav-item-icon {
+    z-index: 1;
+    flex-shrink: 0;
+    color: rgb(var(--c-ink-faint));
+    transition: color var(--dur-base) var(--ease-soft);
+  }
+
+  .chinese-nav-item:hover .chinese-nav-item-icon,
+  .chinese-nav-item[aria-current='page'] .chinese-nav-item-icon {
+    color: rgb(var(--bamboo));
+  }
+
+  .chinese-nav-item-content {
+    z-index: 1;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .chinese-nav-item-label {
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  .chinese-nav-item-desc {
+    margin-top: 0.125rem;
+    font-size: 0.8125rem;
+    color: rgb(var(--c-ink-faint));
+    line-height: 1.4;
+  }
+
+  /* Shell header */
+  .chinese-shell-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    border-bottom: 1px solid var(--c-line);
+    background: var(--c-surface);
+    padding: 1rem 1.25rem;
+  }
+
+  .chinese-shell-back {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 0.5rem;
+    background: transparent;
+    padding: 0.5rem;
+    color: rgb(var(--c-ink-soft));
+    cursor: pointer;
+    transition: all var(--dur-base) var(--ease-soft);
+  }
+
+  .chinese-shell-back:hover {
+    background: rgb(var(--bamboo) / 0.1);
+    color: rgb(var(--c-ink));
+  }
+
+  .chinese-shell-back:focus-visible {
+    outline: 2px solid rgb(var(--bamboo));
+    outline-offset: 2px;
+  }
+
+  .chinese-shell-title {
+    flex: 1;
+    font-size: 1rem;
+    font-weight: 600;
+    color: rgb(var(--c-ink));
+  }
+
+  .chinese-shell-menu-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 0.5rem;
+    background: transparent;
+    padding: 0.5rem;
+    color: rgb(var(--c-ink-soft));
+    cursor: pointer;
+    transition: all var(--dur-base) var(--ease-soft);
+  }
+
+  .chinese-shell-menu-btn:hover {
+    background: rgb(var(--bamboo) / 0.1);
+    color: rgb(var(--c-ink));
+  }
+
+  .chinese-shell-menu-btn:focus-visible {
+    outline: 2px solid rgb(var(--bamboo));
+    outline-offset: 2px;
+  }
+
+  /* Shell content area */
+  .chinese-shell-content {
+    max-width: 80rem;
+    margin: 0 auto;
+    padding: 1.5rem 1rem;
+  }
+
+  @media (width >= 48rem) {
+    .chinese-shell-content {
+      padding: 2rem 1.5rem;
+    }
+  }
+
+  @media (width >= 64rem) {
+    .chinese-shell-content {
+      padding: 2.5rem 2rem;
+    }
+  }
+
+  /* Particle effects for transitions */
+  .chinese-nav-wipe-out {
+    animation: chinese-wipe-out 250ms var(--ease-soft) both;
+  }
+
+  @keyframes chinese-wipe-out {
+    0% {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(-20px);
+    }
+  }
+
+  @keyframes chinese-particle-float {
+    0% {
+      opacity: 0.6;
+      transform: translate(0, 0) scale(1);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(var(--tx, 20px), var(--ty, -40px)) scale(0.3) rotate(180deg);
+    }
+  }
+
+  .chinese-particle {
+    position: fixed;
+    z-index: 103;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: rgb(var(--bamboo) / 0.5);
+    animation: chinese-particle-float 0.8s var(--ease-soft) forwards;
+    pointer-events: none;
+  }
+
+  /* Reduced motion support */
+  @media (prefers-reduced-motion: reduce) {
+    .chinese-nav-item::before {
+      transition: none !important;
+    }
+
+    .chinese-nav-curtain-enter-active,
+    .chinese-nav-curtain-leave-active,
+    .chinese-nav-level--reveal,
+    .chinese-curtain-edge,
+    .chinese-nav-title,
+    .chinese-nav-group,
+    .chinese-nav-wipe-out {
+      animation: none !important;
+    }
+
+    @keyframes chinese-particle-float {
+      0%, 100% {
+        opacity: 0;
+      }
+    }
+  }
+}
+
+/*
+ * Oven loader used as a full panel (`<ChineseOvenLoader class="card p-8" />`).
+ * Kept outside @layer on purpose: the loader's scoped styles are unlayered and
+ * would otherwise beat `.card` / `p-8`, leaving a small pill stuck to the left.
+ */
+.chinese-workspace .chinese-oven.card {
+  display: flex;
+  width: 100%;
+  min-height: 9rem;
+  justify-content: center;
+  padding: 2rem;
+  border-radius: 1rem;
+}

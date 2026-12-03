@@ -423,7 +423,7 @@ watch(() => auth.user?.id, () => {
       <div class="mb-4 flex flex-wrap items-center gap-1.5">
         <button type="button" class="chip border" :class="tab === 'drill' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'drill'">论证表达 <span class="opacity-60">{{ drills.length }}</span></button>
         <button type="button" class="chip border" :class="tab === 'lex' ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : 'border-line text-ink-soft'" @click="tab = 'lex'">词库 <span class="opacity-60">{{ lexicon.length }}</span></button>
-        <RouterLink to="/library?tab=practice" class="chip border border-line text-ink-soft"><UserRound class="h-3.5 w-3.5" aria-hidden="true" />我的练习</RouterLink>
+        <RouterLink to="/chinese/practices" class="chip border border-line text-ink-soft"><UserRound class="h-3.5 w-3.5" aria-hidden="true" />我的练习</RouterLink>
         <span class="ml-auto self-center text-xs text-ink-faint">议论文 · 论证表达：把观点、概念、因果与边界说清楚</span>
       </div>
 
@@ -608,7 +608,7 @@ watch(() => auth.user?.id, () => {
           <div class="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
             <button type="button" class="btn-ghost h-9 disabled:opacity-40" :disabled="savingDraft" @click="pushVersion(true)">{{ savingDraft ? '保存中…' : '保存并再写一版' }}</button>
             <button type="button" class="btn-ghost h-9" @click="nextDrill">下一组 →</button>
-            <RouterLink to="/library?tab=practice" class="btn-ghost h-9">去我的练习看存稿</RouterLink>
+            <RouterLink to="/chinese/practices" class="btn-ghost h-9">去我的练习看存稿</RouterLink>
             <button type="button" class="btn-ghost h-9" @click="sendToDiagnose">把我的升格稿送去写作复盘</button>
             <button type="button" class="btn-ghost h-9" @click="copyText(current.demo, '示例已复制')">复制示例</button>
             <button type="button" class="btn-ghost h-9" @click="tab = 'lex'">去词库</button>

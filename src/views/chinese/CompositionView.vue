@@ -9,9 +9,11 @@ import WenshuPractice from './WenshuPractice.vue'
 import WenshuQuestions from './WenshuQuestions.vue'
 import WenshuRecap from './WenshuRecap.vue'
 import WenshuWorkbench from './WenshuWorkbench.vue'
-import WenshuDirectory from './WenshuDirectory.vue'
+import ChineseOvenLoader from './ChineseOvenLoader.vue'
+import { useWenshuLibrary } from './wenshuApi'
 import { wenshuToast, useWenshuMe } from './wenshuStore'
 import { essayFlowRedirect, findWenshuDirItem, normalizeWenshuView, type WenshuViewName } from './wenshuNav'
+import { findRecapTask, recapTaskFromQuery } from './recapTasks'
 
 const props = defineProps<{ mode?: 'essay' }>()
 
@@ -20,8 +22,29 @@ const router = useRouter()
 const { state: me, overwriteWithLocal, useRemoteDiscardLocal } = useWenshuMe()
 
 const current = computed<WenshuViewName>(() => normalizeWenshuView(route.query.w) ?? 'home')
+const { state: library, ensure } = useWenshuLibrary()
+const usesSharedLibrary = computed(() => ['questions', 'essays', 'passages'].includes(current.value))
+const waitingForLibrary = computed(() => usesSharedLibrary.value && library.loading && !library.loaded)
 
-const meta = computed(() => findWenshuDirItem(current.value))
+watch([current, () => props.mode], () => {
+  if (props.mode !== 'essay' && usesSharedLibrary.value) void ensure()
+}, { immediate: true, flush: 'sync' })
+
+const header = computed<{ group: string; title: string; desc: string } | null>(() => {
+  const item = findWenshuDirItem(current.value)
+  if (current.value !== 'recap' || !item) {
+    return item ? { group: item.group, title: item.item.title, desc: item.item.desc } : null
+  }
+  const task = findRecapTask(recapTaskFromQuery(route.query))
+  if (!task) {
+    return {
+      group: item.group,
+      title: item.item.title,
+      desc: '结构与语言的 AI 体检和改写；按任务进入，只显示这一页的操作。',
+    }
+  }
+  return { group: '写作复盘', title: task.title, desc: task.desc }
+})
 
 const historyTab = computed(() => route.query.tab === 'history')
 
@@ -38,22 +61,19 @@ watch(current, (w) => {
   if (w === 'cards') {
     void router.replace({ path: '/chinese/materials', query: rest })
   } else if (w === 'mine') {
-    void router.replace({ path: '/library', query: { ...rest, tab: 'practice' } })
+    void router.replace({ path: '/chinese/practices', query: rest })
   }
 }, { immediate: true })
 </script>
 
 <template>
   <div class="min-w-0">
-    <Transition name="fade" mode="out-in">
       <EssayWorkspace v-if="mode === 'essay' && historyTab" />
       <div v-else-if="mode !== 'essay'" class="min-w-0">
-        <WenshuDirectory :current="current" class="mb-5 md:hidden" />
-
-        <header v-if="current !== 'home' && meta" class="mb-4 min-w-0">
-          <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">{{ meta.group }}</p>
-          <h1 class="mt-1 break-words font-display text-2xl font-medium leading-snug text-ink">{{ meta.item.title }}</h1>
-          <p class="mt-1 break-words text-sm leading-6 text-ink-soft">{{ meta.item.desc }}</p>
+        <header v-if="current !== 'home' && header" class="mb-4 min-w-0">
+          <p class="text-xs font-medium tracking-[0.18em] text-ink-faint">{{ header.group }}</p>
+          <h1 class="mt-1 break-words font-display text-2xl font-medium leading-snug text-ink">{{ header.title }}</h1>
+          <p class="mt-1 break-words text-sm leading-6 text-ink-soft">{{ header.desc }}</p>
         </header>
 
         <p v-if="me.conflict" class="mb-4 rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="alert">
@@ -68,22 +88,24 @@ watch(current, (w) => {
           我的练习数据保存失败：{{ me.error }}
         </p>
 
-        <Transition name="fade" mode="out-in">
-          <WenshuWorkbench v-if="current === 'home'" />
-          <WenshuEssayLibrary v-else-if="current === 'essays'" />
-          <WenshuPassages v-else-if="current === 'passages'" />
-          <WenshuQuestions v-else-if="current === 'questions'" />
-          <WenshuPractice v-else-if="current === 'practice'" />
-          <WenshuLangUp v-else-if="current === 'langup'" />
-          <WenshuRecap v-else-if="current === 'recap'" />
+        <Transition name="study-load" mode="out-in" :css="!waitingForLibrary">
+          <ChineseOvenLoader v-if="waitingForLibrary" class="card" />
+          <div v-else class="min-w-0">
+            <WenshuWorkbench v-if="current === 'home'" />
+            <WenshuEssayLibrary v-else-if="current === 'essays'" />
+            <WenshuPassages v-else-if="current === 'passages'" />
+            <WenshuQuestions v-else-if="current === 'questions'" />
+            <WenshuPractice v-else-if="current === 'practice'" />
+            <WenshuLangUp v-else-if="current === 'langup'" />
+            <WenshuRecap v-else-if="current === 'recap'" />
+          </div>
         </Transition>
       </div>
-    </Transition>
 
     <Transition name="fade">
       <div
         v-if="wenshuToast.on"
-        class="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-white shadow-pop"
+        class="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-surface shadow-pop"
         role="status"
       >{{ wenshuToast.message }}</div>
     </Transition>

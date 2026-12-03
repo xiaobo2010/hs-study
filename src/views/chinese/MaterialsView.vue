@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Pencil, Plus, Sparkles, Trash2, Wand2, X } from '@lucide/vue'
@@ -13,12 +14,15 @@ import {
   verifyWritingMaterial,
   type MaterialGenerateResult,
 } from '@/api/chinese'
-import OcrInput from '@/components/OcrInput.vue'
+import OcrInput from './ChineseOcrInput.vue'
 import StudyWorkspaceHeader from '@/components/workspace/StudyWorkspaceHeader.vue'
 import WebSearchButton from '@/components/search/WebSearchButton.vue'
 import { safeWebUrl } from '@/api/web-search'
 import WenshuCardsBook from './WenshuCardsBook.vue'
-import WenshuDirectory from './WenshuDirectory.vue'
+import ChineseOvenLoader from './ChineseOvenLoader.vue'
+import ChineseMaterialDetail from './ChineseMaterialDetail.vue'
+import MaterialCompactCard from './MaterialCompactCard.vue'
+import { personalMaterialQuote } from './materialCards'
 import { useWenshuLibrary } from './wenshuApi'
 import { sameSession, sessionKey } from '@/views/library/sessionIdentity'
 
@@ -35,7 +39,8 @@ const route = useRoute()
 const router = useRouter()
 const { state: lib, ensure } = useWenshuLibrary()
 
-const shelf = ref<'public' | 'mine'>(route.query.tab === 'mine' ? 'mine' : 'public')
+const shelf = computed(() => deepScope.value ?? (route.query.tab === 'mine' ? 'mine' : 'public'))
+const detailId = computed(() => typeof route.query.item === 'string' && /^\d+$/.test(route.query.item) ? route.query.item : '')
 
 const deepScope = computed<'public' | null>(() => {
   const id = route.query.card
@@ -43,18 +48,13 @@ const deepScope = computed<'public' | null>(() => {
   return (lib.data?.cards ?? []).some((c) => c.id === id) ? 'public' : null
 })
 
-watch(deepScope, (scope) => {
-  if (scope) shelf.value = scope
-}, { immediate: true })
-
 function pickShelf(next: 'public' | 'mine'): void {
-  shelf.value = next
-  const query: Record<string, string> = {}
-  for (const [k, v] of Object.entries(route.query)) {
-    if (typeof v === 'string' && k !== 'tab') query[k] = v
-  }
+  const query = { ...route.query }
+  delete query.tab
+  delete query.card
+  delete query.item
   if (next === 'mine') query.tab = 'mine'
-  void router.replace({ path: '/chinese/materials', query })
+  void router.push({ path: '/chinese/materials', query })
 }
 
 const kindFilter = ref('all')
@@ -66,6 +66,7 @@ const listLoading = ref(true)
 const listError = ref('')
 
 const editingId = ref<number | null>(null)
+const expandedId = ref<number | null>(null)
 const editForm = ref(blankForm())
 const editSaving = ref(false)
 const editError = ref('')
@@ -116,6 +117,7 @@ watch(identity, (next, prev) => {
   cursor.value = undefined
   hasMore.value = false
   editingId.value = null
+  expandedId.value = null
   editError.value = ''
   genResult.value = null
   void loadPage(true)
@@ -206,9 +208,14 @@ onMounted(() => {
   void loadPage(true)
 })
 
+watch(shelf, (next) => {
+  if (next === 'mine') void loadPage(true)
+})
+
 function startEdit(material: WritingMaterial) {
   if (editSaving.value) return
   if (editDirty.value && !window.confirm('有尚未保存的素材修改，确定放弃吗？')) return
+  expandedId.value = material.id
   editingId.value = material.id
   editForm.value = {
     kind: material.kind,
@@ -259,6 +266,19 @@ function cancelEdit() {
   if (editSaving.value) return
   if (editDirty.value && !window.confirm('有尚未保存的素材修改，确定放弃吗？')) return
   editingId.value = null
+}
+
+function toggleMaterial(material: WritingMaterial): void {
+  if (editingId.value === material.id) return
+  expandedId.value = expandedId.value === material.id ? null : material.id
+}
+
+function collapseMaterial(material: WritingMaterial): void {
+  if (editingId.value === material.id) {
+    cancelEdit()
+    if (editingId.value === material.id) return
+  }
+  if (expandedId.value === material.id) expandedId.value = null
 }
 
 function appendEditOcr(text: string) {
@@ -348,8 +368,6 @@ async function verifyMaterial(material: WritingMaterial) {
 <template>
   <div class="min-w-0">
     <div class="lg:flex lg:items-start lg:gap-8">
-      <WenshuDirectory current="materials" class="mb-5 md:hidden" />
-
       <div class="min-w-0 flex-1">
         <StudyWorkspaceHeader
           class="mb-5"
@@ -379,7 +397,9 @@ async function verifyMaterial(material: WritingMaterial) {
           <span class="ml-auto self-center text-xs text-ink-faint">公开素材直接用；个人素材可录入、生成和管理</span>
         </div>
 
-        <WenshuCardsBook v-if="shelf === 'public'" embedded @saved-personal="loadPage(true)" />
+        <ChineseMaterialDetail v-if="shelf === 'mine' && detailId" :key="detailId" :material-id="detailId" />
+
+        <WenshuCardsBook v-else-if="shelf === 'public'" embedded @collected-change="loadPage(true)" />
 
         <template v-else>
           <div class="card p-5 md:p-6">
@@ -400,9 +420,7 @@ async function verifyMaterial(material: WritingMaterial) {
                 </button>
               </div>
             </div>
-            <p v-if="genLoading" class="mt-3 text-[15px] leading-7 text-ink-faint">
-              正在生成，约十几秒…
-            </p>
+            <ChineseOvenLoader v-if="genLoading" class="mt-3" />
             <p v-if="genError" class="mt-3 rounded-xl border-l-2 border-danger bg-danger/[0.03] p-3.5 text-sm leading-6 text-danger">
               生成失败：{{ genError }}
             </p>
@@ -481,16 +499,24 @@ async function verifyMaterial(material: WritingMaterial) {
               AI 核实失败：{{ verifyError }}
             </p>
 
-            <div v-if="listLoading && !materials.length" class="mt-6 text-center text-sm text-ink-faint">正在加载素材…</div>
+            <Transition name="study-load" mode="out-in">
+            <ChineseOvenLoader v-if="listLoading && !materials.length" class="mt-6" />
             <div v-else-if="!materials.length && !listError" class="mt-6 text-center text-[15px] text-ink-faint">
               还没有素材，试试上方「AI 生成素材」或「录入素材」。
             </div>
 
             <div v-else class="mt-4 space-y-3">
-              <div
+            <FilterResults class="space-y-2">
+              <MaterialCompactCard
                 v-for="m in materials"
                 :key="m.id"
-                class="rounded-xl border border-line p-4"
+                :dom-id="`material-${m.id}`"
+                :badge="KIND_LABELS[m.kind] ?? m.kind"
+                :title="m.title"
+                :quote="personalMaterialQuote(m)"
+                :expanded="expandedId === m.id || editingId === m.id"
+                @toggle="toggleMaterial(m)"
+                @collapse="collapseMaterial(m)"
               >
                 <template v-if="editingId === m.id">
                   <fieldset :disabled="editSaving" class="min-w-0">
@@ -537,6 +563,7 @@ async function verifyMaterial(material: WritingMaterial) {
                         {{ editSaving ? '保存中…' : '保存修改' }}
                       </button>
                       <button class="btn-ghost" @click="cancelEdit"><X class="h-4 w-4" />取消</button>
+                      <ChineseOvenLoader v-if="editSaving" compact />
                       <p v-if="editError" class="text-sm text-danger">{{ editError }}</p>
                     </div>
                   </fieldset>
@@ -545,6 +572,7 @@ async function verifyMaterial(material: WritingMaterial) {
                 <template v-else>
                   <div class="flex flex-wrap items-center gap-2">
                     <span class="chip border border-chinese/25 text-chinese">{{ KIND_LABELS[m.kind] ?? m.kind }}</span>
+                    <span v-if="m.wenshuCardId" class="chip border border-warn/30 bg-warn/[0.06] text-warn">来自公开素材</span>
                     <span class="chip" :class="originBadge[m.origin]?.cls ?? 'bg-ink/[0.06] text-ink-soft'">
                       {{ originBadge[m.origin]?.label ?? m.origin }}
                     </span>
@@ -552,8 +580,7 @@ async function verifyMaterial(material: WritingMaterial) {
                       {{ verificationBadge[m.verification]?.label ?? m.verification }}
                     </span>
                   </div>
-                  <p class="mt-2.5 font-display text-[17px] font-medium text-ink">{{ m.title }}</p>
-                  <p class="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-soft">{{ m.content }}</p>
+                  <p class="mt-2.5 whitespace-pre-wrap break-words text-[15px] leading-7 text-ink-soft">{{ m.content }}</p>
                   <p v-if="m.source" class="mt-2 text-xs leading-6 text-ink-faint">
                     来源：<a
                       v-if="sourceLink(m.source)"
@@ -565,7 +592,7 @@ async function verifyMaterial(material: WritingMaterial) {
                   </p>
                   <p v-else-if="m.origin === 'ai'" class="mt-2 text-xs leading-6 text-warn">AI 未标注来源，引用前请查证。</p>
                   <p v-if="m.note" class="mt-1.5 text-xs leading-6 text-ink-faint">备注：{{ m.note }}</p>
-                  <div class="mt-3 flex flex-wrap items-center gap-2">
+                  <div v-if="m.themes.length || m.angles.length" class="mt-3 flex flex-wrap items-center gap-2">
                     <span v-for="t in m.themes" :key="t" class="chip border border-line text-ink-faint">{{ t }}</span>
                     <span v-for="a in m.angles" :key="a" class="chip border border-chinese/20 bg-chinese/[0.04] text-chinese">{{ a }}</span>
                   </div>
@@ -573,6 +600,11 @@ async function verifyMaterial(material: WritingMaterial) {
                     <button v-if="m.verification !== 'verified'" class="btn-ghost h-8 text-chinese" :disabled="verifyLoadingId === m.id" @click="verifyMaterial(m)">
                       <Sparkles class="h-3.5 w-3.5" />{{ verifyLoadingId === m.id ? '核实中…' : 'AI 核实' }}
                     </button>
+                    <ChineseOvenLoader v-if="verifyLoadingId === m.id" compact />
+                    <RouterLink
+                      class="btn-ghost h-8"
+                      :to="{ path: '/chinese/materials', query: { ...route.query, tab: 'mine', item: String(m.id) } }"
+                    >打开详情</RouterLink>
                     <button class="btn-ghost h-8" @click="startEdit(m)">
                       <Pencil class="h-3.5 w-3.5" />编辑
                     </button>
@@ -581,13 +613,15 @@ async function verifyMaterial(material: WritingMaterial) {
                     </button>
                   </div>
                 </template>
-              </div>
+              </MaterialCompactCard>
 
-              <div v-if="listLoading && materials.length" class="py-2 text-center text-sm text-ink-faint">正在加载…</div>
+            </FilterResults>
+              <ChineseOvenLoader v-if="listLoading && materials.length" compact class="py-2" />
               <div v-if="hasMore && !listLoading" class="pt-1 text-center">
                 <button class="btn-ghost" @click="loadPage(false)">加载更多</button>
               </div>
             </div>
+            </Transition>
           </div>
         </template>
       </div>

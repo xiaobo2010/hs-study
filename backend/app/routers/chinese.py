@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from xml.sax.saxutils import escape
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,6 +39,7 @@ from app.schemas.chinese import (
     DictationItemOut,
     FrameworkReviewIn,
     MaterialGenerateIn,
+    MaterialCollectIn,
     MaterialIn,
     MaterialOut,
     MaterialPatchIn,
@@ -50,6 +51,11 @@ from app.schemas.chinese import (
 from app.schemas.jobs import JobAccepted
 from app.services.dictation_catalog import build_catalog, classify
 from app.services.library import lock_resource_write
+from app.services.material_collect import (
+    MaterialStorageExceeded,
+    collect_card,
+    uncollect_card,
+)
 from app.services.memory_sync import (
     MATERIAL_SOURCE_TYPE,
     delete_source_memory,
@@ -90,6 +96,7 @@ def _material_out(material: WritingMaterial) -> MaterialOut:
         verification=material.verification,
         note=material.note,
         linked_work_ids=material.linked_work_ids or [],
+        wenshu_card_id=material.wenshu_card_id,
         created_at=material.created_at,
     )
 
@@ -332,7 +339,8 @@ async def list_materials(
     db: AsyncSession = Depends(get_db),
 ) -> list[MaterialOut]:
     stmt = apply_user_scope(select(WritingMaterial), WritingMaterial, user).where(
-        WritingMaterial.verification != "failed"
+        WritingMaterial.verification != "failed",
+        WritingMaterial.uncollected_at.is_(None),
     )
     if kind:
         stmt = stmt.where(WritingMaterial.kind == kind)
@@ -352,6 +360,44 @@ async def list_materials(
                     break
         page_cursor = str(chunk[-1].id)
     return result
+
+
+@router.get("/materials/collected", response_model=list[MaterialOut])
+async def list_collected_materials(
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[MaterialOut]:
+    stmt = apply_user_scope(select(WritingMaterial), WritingMaterial, user).where(
+        WritingMaterial.wenshu_card_id.is_not(None),
+        WritingMaterial.verification != "failed",
+        WritingMaterial.uncollected_at.is_(None),
+    ).order_by(WritingMaterial.id)
+    materials = (await db.execute(stmt)).scalars().all()
+    return [_material_out(material) for material in materials]
+
+
+@router.post("/materials/collect", response_model=MaterialOut)
+async def collect_material_card(
+    payload: MaterialCollectIn,
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MaterialOut:
+    _validate_web_source(payload)
+    try:
+        material = await collect_card(db, user, payload)
+    except MaterialStorageExceeded as exc:
+        return _storage_error_response(exc.used, exc.limit)
+    return _material_out(material)
+
+
+@router.delete("/materials/collect/{card_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def uncollect_material_card(
+    card_id: str = Path(min_length=1, max_length=128),
+    user: CurrentUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    await uncollect_card(db, user.id, card_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _validate_web_source(payload: MaterialIn) -> None:
@@ -480,6 +526,7 @@ async def update_material(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> MaterialOut:
+    await lock_resource_write(db, WritingMaterial, user.id)
     material = await _own_material(db, user, material_id)
     fields = payload.model_dump(exclude_unset=True)
     new_content = fields.get("content")
@@ -496,7 +543,7 @@ async def update_material(
         setattr(material, key, value)
     content_changed = fields.get("content") is not None and fields["content"] != old_content
     themes_changed = fields.get("themes") is not None and list(fields["themes"]) != old_themes
-    if content_changed or themes_changed:
+    if (content_changed or themes_changed) and material.uncollected_at is None:
         await sync_material_memory(db, user, material)
     await db.commit()
     await db.refresh(material)
@@ -509,6 +556,7 @@ async def delete_material(
     user: CurrentUser = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
+    await lock_resource_write(db, WritingMaterial, user.id)
     material = await _own_material(db, user, material_id)
     await delete_source_memory(db, user.id, MATERIAL_SOURCE_TYPE, material.id)
     await db.delete(material)

@@ -9,6 +9,7 @@ import CoachImageInput from './CoachImageInput.vue'
 import CoachSettingsBar from './CoachSettingsBar.vue'
 import CoachSources from './CoachSources.vue'
 import CoachThinking from './CoachThinking.vue'
+import ChineseOvenLoader from '@/views/chinese/ChineseOvenLoader.vue'
 import { removeRef, selectedRefs } from './coachControls'
 import { coachDraft } from './drafts'
 import WebSearchButton from '@/components/search/WebSearchButton.vue'
@@ -30,8 +31,9 @@ const props = withDefaults(
     suggestable?: boolean
     wide?: boolean
     beforeSend?: ((text: string) => string | false | null) | null
+    chinese?: boolean
   }>(),
-  { variant: 'page', context: null, suggestable: false, wide: false, beforeSend: null },
+  { variant: 'page', context: null, suggestable: false, wide: false, beforeSend: null, chinese: false },
 )
 
 const emit = defineEmits<{
@@ -701,7 +703,11 @@ defineExpose({ newConversation })
 
         <div v-else-if="isEmpty" class="flex h-full overflow-y-auto overscroll-contain">
           <div class="coach-empty-content mx-auto w-full max-w-3xl px-4 py-5 md:m-auto md:py-7">
-            <p v-if="historyLoading" class="text-center text-sm text-ink-faint" role="status">正在加载会话…</p>
+            <div v-if="historyLoading && chinese" class="flex flex-col items-center gap-2 text-center text-sm text-ink-faint">
+              <ChineseOvenLoader compact />
+              <p>正在加载会话…</p>
+            </div>
+            <p v-else-if="historyLoading" class="text-center text-sm text-ink-faint" role="status">正在加载会话…</p>
             <template v-else>
             <EmptyState
               class="coach-empty-state"
@@ -739,6 +745,7 @@ defineExpose({ newConversation })
           :conversation-id="active?.id ?? null"
           :messages="messages"
           :suggestable="suggestable"
+          :chinese="chinese"
           :retry-disabled="isOldRecapSession"
           @retry="onRetry"
           @suggest="emit('suggest', $event)"
@@ -746,7 +753,15 @@ defineExpose({ newConversation })
       </div>
     </div>
 
-    <CoachThinking v-if="statusPill" :label="statusPill" />
+    <div
+      v-if="statusPill && chinese"
+      class="mx-auto flex w-full shrink-0 flex-wrap items-center justify-center gap-2 px-1 py-1.5"
+      :class="colWidth"
+    >
+      <ChineseOvenLoader compact />
+      <span class="text-2xs text-ink-soft" role="status">{{ statusPill }}</span>
+    </div>
+    <CoachThinking v-else-if="statusPill" :label="statusPill" />
 
     <div
       v-if="followUps.length"
@@ -835,6 +850,7 @@ defineExpose({ newConversation })
       <ChatInput
         ref="inputRef"
         class="coach-input"
+        :class="chinese ? 'coach-input--chinese' : ''"
         v-model="draft"
         :status="inputStatus"
         :max-length="2000"
@@ -900,6 +916,10 @@ defineExpose({ newConversation })
 
 .coach-input :deep(button[type='submit']:not(:disabled)) {
   @apply bg-brand text-on-accent hover:bg-brand/90;
+}
+
+.coach-input--chinese :deep(button[type='submit']:not(:disabled)) {
+  @apply bg-ink text-surface hover:bg-ink/90;
 }
 
 .coach-input :deep(button[type='submit']:disabled) {

@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
+      - feat/chinese-workspace-backend-sync
   pull_request:
 
 permissions:

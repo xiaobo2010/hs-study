@@ -8,7 +8,7 @@ const props = defineProps<{ plan: PlanKey }>()
 const cls = computed(() => {
   switch (props.plan) {
     case 'owner':
-      return 'bg-ink text-white'
+      return 'bg-ink text-surface'
     case 'premium':
     case 'ultra':
       return 'bg-brand/10 text-brand'

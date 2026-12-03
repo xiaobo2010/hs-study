@@ -171,6 +171,34 @@ test('requestJson maps gateway 502 to a retryable message', async () => {
   })
 })
 
+test('parseApiError preserves documented service failures and masks unrecognized gateway details', async () => {
+  for (const code of ['idempotency_store_unavailable', 'rating_storage_unavailable', 'AI_QUOTA_UNAVAILABLE']) {
+    const error = await parseApiError(jsonResponse({ error: { code, message: 'internal details', request_id: 'r2' } }, 503))
+    assert.equal(error.code, code)
+    assert.equal(error.requestId, 'r2')
+    assert.notEqual(error.message, 'internal details')
+    assert.notEqual(error.message, GATEWAY_MESSAGE)
+  }
+  const unknown = await parseApiError(jsonResponse({ error: { code: 'internal', message: 'internal details' } }, 503))
+  assert.equal(unknown.code, 'gateway_unavailable')
+  assert.equal(unknown.message, GATEWAY_MESSAGE)
+})
+
+test('parseApiError reports rating eligibility without treating it as an expired session', async () => {
+  const error = await parseApiError(jsonResponse({ error: { code: 'rating_successful_usage_required' } }, 403))
+  assert.equal(error.code, 'rating_successful_usage_required')
+  assert.equal(error.message, '成功使用这个渠道模型后才能评价。')
+  assert.equal(isSessionExpired(error), false)
+})
+
+test('parseApiError distinguishes a request in progress and job admission failures', async () => {
+  for (const [code, status] of [['idempotency_in_progress', 409], ['job_queue_full', 429], ['job_submit_rate_limited', 429]] as const) {
+    const error = await parseApiError(jsonResponse({ error: { code, message: '请稍后重试' } }, status))
+    assert.equal(error.code, code)
+    assert.equal(error.message, '请稍后重试')
+  }
+})
+
 test('parseApiError keeps backend JSON error details for non-auth failures', async () => {
   const response = jsonResponse({ error: { code: 'validation_error', message: 'bad input' } }, 422)
   const error = await parseApiError(response)

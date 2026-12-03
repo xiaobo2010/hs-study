@@ -8,14 +8,16 @@ import { useAuthStore } from '@/stores/auth'
 import { coachErrorText, coachToolErrorText } from './errors'
 import { formatClock, shortRequestId } from './context'
 import CoachArtifactView from './CoachArtifact.vue'
+import ChineseOvenLoader from '@/views/chinese/ChineseOvenLoader.vue'
 import { anchorScrollTop, resolveScrollIntent } from './scroll-follow'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   conversationId: string | null
   messages: CoachMessage[]
   suggestable?: boolean
   retryDisabled?: boolean
-}>()
+  chinese?: boolean
+}>(), { suggestable: false, retryDisabled: false, chinese: false })
 
 const emit = defineEmits<{
   retry: [messageId: string]
@@ -42,6 +44,11 @@ const TOOL_LABELS: Record<string, string> = {
   propose_math_questions: '整理题目候选', search_memories: '检索个人记忆',
   read_memory: '读取个人记忆', save_memory: '保存个人记忆',
   plot_function: '绘制函数图像', render_mermaid: '绘制结构图',
+  get_learning_profile: '查看学习档案', list_mistakes: '查看错题记录',
+  read_mistake: '读取错题详情', calculate_math: '数学计算',
+  ocr_attached_asset: '识别附加图片', search_math_bank: '检索数学题库',
+  read_math_bank_question: '读取数学题', search_my_library: '检索资料库',
+  read_reference_context: '读取资料上下文',
 }
 let copiedTimer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
@@ -249,7 +256,8 @@ watch(
         <template v-for="m in visible" :key="m.id">
           <div
             v-if="m.role === 'assistant' && m.progressPhase === 'analysis'"
-            class="rounded-xl border border-brand/20 bg-brand/[0.035] px-3.5 py-3 text-xs leading-5 text-ink-soft"
+            class="rounded-xl border px-3.5 py-3 text-xs leading-5 text-ink-soft"
+            :class="chinese ? 'border-chinese/20 bg-chinese/[0.035]' : 'border-brand/20 bg-brand/[0.035]'"
             role="status"
             aria-live="polite"
           >AI 正在分析问题并判断是否需要检索资料、个人记忆或调用学习工具。可能需要一点时间，调用细节会显示在这里。</div>
@@ -268,13 +276,18 @@ watch(
             >
               <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <b class="text-xs font-medium text-ink">{{ toolLabel(event) }}</b>
-                <span class="text-2xs" :class="event.status === 'error' ? 'text-danger' : event.status === 'running' ? 'text-brand' : 'text-success'">{{ toolOutcome(event) }}</span>
+                <span class="text-2xs" :class="event.status === 'error' ? 'text-danger' : event.status === 'running' ? (chinese ? 'text-chinese' : 'text-brand') : 'text-success'">{{ toolOutcome(event) }}</span>
               </div>
               <p class="mt-1 text-2xs leading-5 text-ink-soft">第 {{ event.round }} 轮 · {{ event.description }}</p>
               <p class="mt-1 break-words text-2xs leading-5 text-ink-faint">{{ event.summary }}</p>
+              <ChineseOvenLoader v-if="chinese && event.status === 'running'" compact class="mt-2" />
             </article>
           </section>
-          <TypingIndicator v-if="m.status === 'pending'" label="教练正在思考" />
+          <div v-if="m.status === 'pending' && chinese" class="flex flex-wrap items-center gap-2 py-1">
+            <ChineseOvenLoader compact />
+            <span class="text-2xs leading-5 text-ink-faint">教练正在思考</span>
+          </div>
+          <TypingIndicator v-else-if="m.status === 'pending'" label="教练正在思考" />
           <ChatMessage
             v-else
             :role="m.role"
@@ -358,7 +371,7 @@ watch(
                 :disabled="savingIds.has(m.id) || savedIds.has(m.id)"
                 @click="savePractice(m)"
               ><BookmarkPlus class="h-3.5 w-3.5" />{{ savingIds.has(m.id) ? '保存中…' : savedIds.has(m.id) ? '已存到我的练习' : '存到我的练习' }}</button>
-              <RouterLink v-if="savedIds.has(m.id)" to="/library?tab=practice" class="btn-ghost h-10 px-3 text-xs">查看我的练习</RouterLink>
+              <RouterLink v-if="savedIds.has(m.id)" :to="chinese ? '/chinese/practices' : '/library?tab=practice'" class="btn-ghost h-10 px-3 text-xs">查看我的练习</RouterLink>
               <span v-if="saveErrors[m.id]" class="w-full text-xs text-danger" role="alert">{{ saveErrors[m.id] }}</span>
             </template>
           </ChatMessage>

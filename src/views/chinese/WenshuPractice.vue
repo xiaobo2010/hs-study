@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router'
-import { BookOpenText, ChevronLeft, ChevronRight, FileText, ListTree, PenLine } from '@lucide/vue'
+import { BookOpenText, ChevronLeft, ChevronRight, Eye, FileText, ListTree, PenLine } from '@lucide/vue'
 import { fetchWritingPractice } from '@/api/writingPractice'
 import { useAuthStore } from '@/stores/auth'
 import type { EssayReviewData } from '@/mock/types'
@@ -30,12 +30,15 @@ import {
   type FlowStep,
 } from './compositionFlow'
 import type { WenshuFlowDoc, WenshuFlowPara, WenshuFlowReviewSession, WenshuHandoff, WenshuQuestion } from './wenshuTypes'
-import OutlineWorkspace from './OutlineWorkspace.vue'
 import FlowTopicBanner from './FlowTopicBanner.vue'
+import FlowOutlinePanel from './FlowOutlinePanel.vue'
 import FlowWritePanel from './FlowWritePanel.vue'
+import FlowFullTextPanel from './FlowFullTextPanel.vue'
 import FlowReviewPanel from './FlowReviewPanel.vue'
 import CompositionExitHeader from './CompositionExitHeader.vue'
+import ChineseOvenLoader from './ChineseOvenLoader.vue'
 import type { FeedbackState, MindmapDoc } from './outlineMindmap'
+import { autofillFlowFromOutline } from './flowOutline'
 
 const route = useRoute()
 const router = useRouter()
@@ -47,7 +50,8 @@ const STEP_META: Record<FlowStep, { n: number; label: string; icon: typeof FileT
   topic: { n: 1, label: '审题', icon: FileText },
   outline: { n: 2, label: '提纲', icon: ListTree },
   write: { n: 3, label: '写作', icon: PenLine },
-  review: { n: 4, label: '点评归档', icon: BookOpenText },
+  fulltext: { n: 4, label: '全文预览', icon: Eye },
+  review: { n: 5, label: '点评归档', icon: BookOpenText },
 }
 
 const reviewed = ref(false)
@@ -63,7 +67,6 @@ let alive = true
 let epoch = 0
 let intakeRunning = false
 let leaveConfirmed = false
-let previousOverflow = ''
 
 function sessionFor(key: string): WenshuFlowReviewSession<EssayReviewData> {
   if (!reviewSessions[key]) reviewSessions[key] = emptyFlowReviewSession<EssayReviewData>()
@@ -115,19 +118,17 @@ async function exitFlow(): Promise<void> {
     if (!ok) return
     leaveConfirmed = true
   }
-  goW(router, 'home')
+  void router.push('/chinese')
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape') return
+  if (event.key !== 'Escape' || event.defaultPrevented) return
   const target = event.target as HTMLElement | null
-  if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return
+  if (target?.closest('[role="dialog"], input, textarea, select, [contenteditable="true"]')) return
   void exitFlow()
 }
 
 onMounted(() => {
-  previousOverflow = document.body.style.overflow
-  document.body.style.overflow = 'hidden'
   window.addEventListener('keydown', onKeydown)
   document.querySelector('[data-testid="composition-flow"]')?.scrollTo?.(0, 0)
 })
@@ -136,7 +137,6 @@ onBeforeUnmount(() => {
   epoch += 1
 })
 onUnmounted(() => {
-  document.body.style.overflow = previousOverflow
   window.removeEventListener('keydown', onKeydown)
 })
 
@@ -240,6 +240,24 @@ const ready = computed(() => flowStepReady(flowDoc.value))
 const stepIndex = computed(() => FLOW_STEPS.indexOf(step.value))
 const prevStep = computed<FlowStep | null>(() => (stepIndex.value > 0 ? FLOW_STEPS[stepIndex.value - 1]! : null))
 const nextStep = computed<FlowStep | null>(() => (stepIndex.value < FLOW_STEPS.length - 1 ? FLOW_STEPS[stepIndex.value + 1]! : null))
+const linkedCard = computed(() => {
+  const id = me.practice.cardId
+  return id ? (lib.data?.cards ?? []).find((card) => card.id === id) ?? null : null
+})
+const restoreFallbackHref = computed(() => {
+  const raw = route.query.practice
+  const id = typeof raw === 'string' ? raw.trim() : ''
+  return id ? `/chinese/practices?edit=${encodeURIComponent(id)}` : '/chinese/practices'
+})
+
+watch([step, flowKey, restored], () => {
+  if (!restored.value || step.value !== 'write') return
+  const result = autofillFlowFromOutline(flowDoc.value)
+  if (!result.filled) return
+  patchFlow(() => result.doc)
+  const skipped = result.skipped.length ? `；${result.skipped.length} 条因主体段已满没带入，未覆盖原文` : ''
+  showToast(`已按提纲补全 ${result.filled} 处空白，原有正文未动${skipped}`)
+})
 
 const relatedEssays = computed(() => {
   const pool = [...(me.myEssays ?? []), ...(lib.data?.essays ?? [])]
@@ -301,6 +319,14 @@ function matchQuestionByMaterial(text: string): WenshuQuestion | null {
 
 function scopeLabel(matched: WenshuQuestion | null): string {
   return matched ? `${matched.year} ${matched.region}` : '自拟题目'
+}
+
+function applyCardQuery(): void {
+  const raw = route.query.card
+  if (typeof raw !== 'string' || !raw.trim()) return
+  const card = (lib.data?.cards ?? []).find((item) => item.id === raw.trim())
+  if (!card || me.practice.cardId === card.id) return
+  mutate((m) => { m.practice.cardId = card.id })
 }
 
 function applyHandoff(handoff: WenshuHandoff): void {
@@ -427,6 +453,7 @@ async function runIntake(): Promise<void> {
     const practiceId = route.query.practice
     if (typeof practiceId === 'string' && practiceId.trim()) await restorePractice(practiceId.trim())
     if (intakeStale(ticket)) return
+    applyCardQuery()
     restored.value = true
   } catch {
     if (alive) intakeError.value = '流程初始化出错，历史恢复先暂停。点「重试」再试一次。'
@@ -441,7 +468,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-[45] overflow-y-auto bg-paper" data-testid="composition-flow" aria-label="作文全流程工作台">
+  <div class="min-w-0" data-testid="composition-flow" aria-label="作文全流程工作台">
     <CompositionExitHeader title="作文修改 · 全流程" :busy="exiting" :exit="exitFlow">
       <span v-if="currentQ" class="chip border border-chinese/25 text-chinese">{{ currentQ.year }} · {{ currentQ.region }}</span>
       <span v-else class="chip border border-line text-ink-soft">自拟题目</span>
@@ -467,7 +494,7 @@ onMounted(() => {
       </template>
     </CompositionExitHeader>
 
-    <main class="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
+    <div class="mx-auto max-w-6xl space-y-4 py-4 sm:py-6">
       <p v-if="meStatus.conflict" class="rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="alert">
         本地编辑未丢；先选保留哪边：
         <span class="mt-2 flex flex-wrap gap-2">
@@ -488,7 +515,7 @@ onMounted(() => {
 
       <p v-if="restoreBlocked" class="rounded-xl border-l-2 border-warn bg-warn/[0.04] p-3.5 text-sm leading-6 text-ink-soft" role="alert">
         {{ restoreBlocked }}
-        <RouterLink to="/library?tab=practice" class="ml-1 underline">去个人编辑器</RouterLink>
+        <RouterLink :to="restoreFallbackHref" class="ml-1 underline">去已保存练习</RouterLink>
         <button type="button" class="ml-2 rounded-sm underline" @click="restoreBlocked = ''">知道了</button>
       </p>
 
@@ -496,6 +523,8 @@ onMounted(() => {
         题库加载失败：{{ lib.error }}
         <button type="button" class="ml-1 rounded-sm underline" @click="ensure">重试</button>
       </p>
+
+      <ChineseOvenLoader v-if="!restored && !intakeError" />
 
       <section v-show="step === 'topic'" class="min-w-0" aria-label="一、审题">
         <div class="grid items-start gap-4 xl:grid-cols-[15rem_minmax(0,1fr)]">
@@ -532,8 +561,9 @@ onMounted(() => {
                 <span class="mt-0.5 break-words text-xs leading-5 text-ink-faint">{{ (q.keywords || []).slice(0, 3).join(' · ') }}</span>
                 <span v-if="questionDone(q)" class="mt-1 self-start rounded-sm bg-success/10 px-1.5 py-0.5 text-xs text-success">已写</span>
               </button>
-              <p v-if="!qlist.length" class="rounded-xl border border-dashed border-line px-3 py-5 text-center text-xs leading-5 text-ink-faint">
-                {{ lib.loading ? '题库加载中…' : '题库还没有题目，可以自拟题目直接写。' }}
+              <ChineseOvenLoader v-if="!qlist.length && lib.loading" compact />
+              <p v-else-if="!qlist.length" class="rounded-xl border border-dashed border-line px-3 py-5 text-center text-xs leading-5 text-ink-faint">
+                题库还没有题目，可以自拟题目直接写。
               </p>
             </div>
             <button type="button" class="btn-ghost mt-2 h-9 w-full" @click="useCustomTopic">自拟题目</button>
@@ -545,6 +575,7 @@ onMounted(() => {
               <h2 class="font-display text-xl font-medium text-ink">一、审题</h2>
               <span v-if="currentQ" class="chip border border-chinese/25 text-chinese">{{ currentQ.mother || '题目' }}</span>
               <span v-if="currentQ" class="chip border border-line text-ink-soft">{{ currentQ.type }}</span>
+              <span v-if="linkedCard" class="chip border border-chinese/25 text-chinese">素材卡 · {{ linkedCard.title }}</span>
               <span v-if="currentQ" class="ml-auto text-xs text-ink-faint">{{ (currentQ.keywords || []).join(' / ') }}</span>
             </div>
             <p class="text-xs leading-6 text-ink-faint">题面可改；立意写一句判断</p>
@@ -590,9 +621,6 @@ onMounted(() => {
       </section>
 
       <section v-show="step === 'outline'" class="min-w-0 space-y-4" aria-label="二、列提纲">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="font-display text-xl font-medium text-ink">二、列提纲</h2>
-        </div>
         <FlowTopicBanner
           :key="`${flowKey}-${step}`"
           :topic-text="topicText"
@@ -600,13 +628,15 @@ onMounted(() => {
           :meta="currentQ ? `${currentQ.year} · ${currentQ.region}` : '自拟题目'"
           step-label="提纲"
         />
-        <OutlineWorkspace
-          embedded
-          :context-key="flowKey"
-          v-model:topic-text="topicText"
+        <FlowOutlinePanel
+          :key="flowKey"
           v-model:doc="outlineDoc"
           v-model:draft="outlineDraft"
           v-model:feedback="outlineFeedback"
+          :topic-text="topicText"
+          :claim="claim"
+          :question-id="flowKey"
+          :disabled="!restored"
         />
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" class="btn-ghost h-10" @click="setStep('topic')"><ChevronLeft class="h-4 w-4" aria-hidden="true" />上一步：审题</button>
@@ -625,7 +655,7 @@ onMounted(() => {
         />
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" class="btn-ghost h-10" @click="setStep('outline')"><ChevronLeft class="h-4 w-4" aria-hidden="true" />上一步：提纲</button>
-          <button type="button" class="btn-ink ml-auto h-10" @click="setStep('review')">下一步：点评归档 <ChevronRight class="h-4 w-4" aria-hidden="true" /></button>
+          <button type="button" class="btn-ink ml-auto h-10" @click="setStep('fulltext')">下一步：全文预览 <ChevronRight class="h-4 w-4" aria-hidden="true" /></button>
         </div>
         <FlowWritePanel
           :key="`${auth.user?.id ?? 'anon'}::${flowKey}::${resetEpoch}`"
@@ -639,12 +669,27 @@ onMounted(() => {
         />
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" class="btn-ghost h-10" @click="setStep('outline')"><ChevronLeft class="h-4 w-4" aria-hidden="true" />上一步：提纲</button>
+          <button type="button" class="btn-ink ml-auto h-10" @click="setStep('fulltext')">下一步：全文预览 <ChevronRight class="h-4 w-4" aria-hidden="true" /></button>
+        </div>
+      </section>
+
+      <section v-show="step === 'fulltext'" class="min-w-0 space-y-4" aria-label="四、全文预览">
+        <FlowTopicBanner
+          :key="`${flowKey}-${step}`"
+          :topic-text="topicText"
+          :claim="claim"
+          :meta="currentQ ? `${currentQ.year} · ${currentQ.region}` : '自拟题目'"
+          step-label="全文预览"
+        />
+        <FlowFullTextPanel :doc="flowDoc" @edit="setStep('write')" />
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" class="btn-ghost h-10" @click="setStep('write')"><ChevronLeft class="h-4 w-4" aria-hidden="true" />上一步：写作</button>
           <button type="button" class="btn-ink ml-auto h-10" @click="setStep('review')">下一步：点评归档 <ChevronRight class="h-4 w-4" aria-hidden="true" /></button>
         </div>
       </section>
 
-      <section v-show="step === 'review'" class="min-w-0 space-y-4" aria-label="四、AI 点评与润色、保存归档">
-        <h2 class="sr-only">四、AI 点评与润色、保存归档</h2>
+      <section v-show="step === 'review'" class="min-w-0 space-y-4" aria-label="五、AI 点评与润色、保存归档">
+        <h2 class="sr-only">五、AI 点评与润色、保存归档</h2>
         <FlowTopicBanner
           :key="`${flowKey}-${step}`"
           :topic-text="topicText"
@@ -660,10 +705,10 @@ onMounted(() => {
           @archived="(ok) => { if (ok) archived = true }"
         />
         <div class="flex flex-wrap items-center gap-2">
-          <button type="button" class="btn-ghost h-10" @click="setStep('write')"><ChevronLeft class="h-4 w-4" aria-hidden="true" />上一步：写作</button>
+          <button type="button" class="btn-ghost h-10" @click="setStep('fulltext')"><ChevronLeft class="h-4 w-4" aria-hidden="true" />上一步：全文预览</button>
           <button type="button" class="btn-ghost ml-auto h-10" @click="goW(router, 'essays')"><BookOpenText class="h-4 w-4" aria-hidden="true" />去范文库</button>
         </div>
       </section>
-    </main>
+    </div>
   </div>
 </template>

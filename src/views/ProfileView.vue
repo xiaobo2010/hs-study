@@ -277,6 +277,7 @@ const statCards = computed(() => {
       <ChevronRight class="h-4 w-4 shrink-0 text-ink-faint" aria-hidden="true" />
     </RouterLink>
 
+    <Transition name="study-load" mode="out-in">
     <div v-if="loading" class="card p-8 text-center text-sm text-ink-faint">正在加载档案…</div>
 
     <div v-else class="space-y-4">
@@ -437,5 +438,6 @@ const statCards = computed(() => {
         </div>
       </div>
     </div>
+    </Transition>
   </div>
 </template>

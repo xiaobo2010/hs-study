@@ -1,0 +1,89 @@
+[data-page-surface],
+main,
+.study-route-loading {
+  view-transition-name: study-page;
+}
+
+body:has([data-page-surface]) .study-route-content main,
+.study-route-content[data-loading='true'] main,
+body:has(.study-route-loading) [data-page-surface] {
+  view-transition-name: none;
+}
+
+.study-route-content[data-loading='true'] main,
+body:has(.study-route-loading) [data-page-surface] {
+  visibility: hidden;
+}
+
+.study-route-loading {
+  position: fixed;
+  z-index: 45;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--c-paper);
+}
+
+/* Only the content moves. The root snapshot supplies the surrounding shell. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-group(root) {
+  animation: none;
+}
+
+::view-transition-group(study-page) {
+  animation: none;
+  overflow: clip;
+}
+
+::view-transition-old(study-page),
+::view-transition-new(study-page) {
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(study-page) {
+  animation: study-page-out 300ms var(--ease-soft) both;
+}
+
+::view-transition-new(study-page) {
+  animation: study-page-in 300ms var(--ease-soft) both;
+}
+
+@keyframes study-page-out {
+  to { transform: translateX(-100%); }
+}
+
+@keyframes study-page-in {
+  from { transform: translateX(100%); }
+}
+
+.study-load-enter-active,
+.study-load-leave-active {
+  transition: opacity 150ms ease, translate 220ms var(--ease-soft);
+}
+
+.study-load-enter-from {
+  opacity: 0;
+  translate: 1.75rem 0;
+}
+
+.study-load-leave-to {
+  opacity: 0;
+  translate: -1.75rem 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(study-page),
+  ::view-transition-new(study-page) {
+    animation: none;
+  }
+
+  .study-load-enter-active,
+  .study-load-leave-active {
+    transition: none;
+  }
+}

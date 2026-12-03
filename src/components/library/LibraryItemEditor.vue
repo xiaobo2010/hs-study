@@ -10,6 +10,7 @@ import { flushWenshuMe, meState, mutateMe, useWenshuMe } from '@/views/chinese/w
 import type { WenshuMyPassage } from '@/views/chinese/wenshuTypes'
 import { useCoachStore, type CoachContext } from '@/stores/coach'
 import CoachPanel from '@/components/coach/CoachPanel.vue'
+import ChineseOvenLoader from '@/views/chinese/ChineseOvenLoader.vue'
 import { coachDraft } from '@/components/coach/drafts'
 import MarkdownEditor from '@/components/MarkdownEditor.vue'
 import MarkdownPreview from '@/components/MarkdownPreview.vue'
@@ -20,7 +21,7 @@ import { clearDraft, loadDraft, storeDraft } from './editorDrafts'
 import { attachScopeLabel, buildFullAttach, buildSelectionAttach, composeAttachMessage } from './attachBlock'
 import { decidePassageSave, normalizePassageSource } from './passageSave'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   resource: {
     id: string
     kind: string
@@ -28,7 +29,10 @@ const props = defineProps<{
     purpose?: string | null
     href?: string
   }
-}>()
+  variant?: 'global' | 'chinese'
+}>(), { variant: 'global' })
+
+const isChineseVariant = computed(() => props.variant === 'chinese')
 
 const emit = defineEmits<{
   close: []
@@ -710,7 +714,11 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div v-if="loading" class="fixed inset-0 z-[60] flex flex-col bg-paper" role="region" aria-label="全屏编辑">
       <div class="flex flex-1 items-center justify-center px-6">
-        <div class="w-full max-w-xl"><Skeleton :lines="5" /><p class="mt-3 text-center text-2xs text-ink-faint">正在读取这条内容…</p></div>
+        <div v-if="isChineseVariant" class="flex flex-col items-center gap-2">
+          <ChineseOvenLoader />
+          <p class="text-center text-2xs text-ink-faint">正在读取这条内容…</p>
+        </div>
+        <div v-else class="w-full max-w-xl"><Skeleton :lines="5" /><p class="mt-3 text-center text-2xs text-ink-faint">正在读取这条内容…</p></div>
       </div>
     </div>
   </Teleport>
@@ -854,6 +862,7 @@ onBeforeUnmount(() => {
               v-if="coachContext"
               :key="`coach-${resource.id}`"
               variant="embed"
+              :chinese="isChineseVariant"
               :context="coachContext"
               suggestable
               :before-send="beforeSend"

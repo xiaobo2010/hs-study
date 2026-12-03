@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { MessageCircle, PenLine, Plus } from '@lucide/vue'
@@ -16,13 +17,12 @@ import WenshuState from './WenshuState.vue'
 
 const route = useRoute()
 const router = useRouter()
-const { state: lib, ensure, reload } = useWenshuLibrary()
+const { state: lib, reload } = useWenshuLibrary()
 const { state: meState, me, ensure: ensureMe, mutate } = useWenshuMe()
 const practice = usePracticeSaver()
 let disposed = false
 
 onMounted(() => {
-  void ensure()
   void ensureMe()
 })
 
@@ -333,7 +333,7 @@ async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
         </div>
       </template>
 
-      <div class="space-y-3">
+      <FilterResults class="space-y-3">
         <article v-for="(p, i) in list" :id="`passage-${p.id}`" :key="p.id" class="card min-w-0 p-4 sm:p-5">
           <button type="button" class="flex w-full items-baseline gap-2.5 text-left" :aria-expanded="openIds.has(p.id)" @click="toggle(p.id)">
             <span class="chip shrink-0 border border-danger/25 bg-danger/[0.05] text-danger">{{ tab === 'mine' ? '我' : i + 1 }}</span>
@@ -437,7 +437,7 @@ async function saveImitate(p: WenshuPassage | WenshuMyPassage): Promise<void> {
             </template>
           </div>
         </article>
-      </div>
+      </FilterResults>
     </template>
 
     <div v-if="form" class="fixed inset-0 z-40 flex items-end justify-center bg-ink/40 p-3 sm:items-center" @click.self="closeForm">

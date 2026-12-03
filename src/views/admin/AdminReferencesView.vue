@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { Download, ExternalLink, FileText, Plus, Upload, X } from '@lucide/vue'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusChip } from 'xiaobo-ui'
@@ -364,10 +365,11 @@ onBeforeUnmount(() => {
       </form>
 
       <p v-if="fileError && !previewItem" class="px-4 pt-4 text-sm text-danger md:px-5" role="alert">{{ fileError }}</p>
+      <Transition name="study-load" mode="out-in">
       <div v-if="loading" class="px-4 py-6 md:px-5"><Skeleton :lines="5" role="status" aria-label="正在加载共享资料" /></div>
       <ErrorState v-else-if="error" title="无法加载共享资料" :desc="message(error, '资料列表加载失败，请重试。')" @retry="reload" />
       <EmptyState v-else-if="!rows.length" title="没有找到资料" :desc="hasFilters ? '请调整或清除筛选条件后重试。' : '可新建文本资料，再附上 PDF 原文。'" />
-      <ul v-else class="divide-y divide-line" aria-label="共享资料列表">
+      <FilterResults tag="ul" v-else class="divide-y divide-line" aria-label="共享资料列表">
         <li v-for="item in rows" :key="item.id" class="px-4 py-5 md:px-5">
           <div class="flex min-w-0 flex-col gap-4 sm:flex-row sm:justify-between">
             <div class="min-w-0 flex-1">
@@ -391,7 +393,8 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </li>
-      </ul>
+      </FilterResults>
+      </Transition>
       <AdminResourcePager :page="page" :count="rows.length" :has-next="nextCursor !== null" :loading="loading" :failed="Boolean(error)" @previous="previous" @next="next" />
     </section>
 

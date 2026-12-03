@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FilterResults from '@/components/FilterResults.vue'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { BookOpen, Download, Layers3, LibraryBig, Upload } from '@lucide/vue'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusChip } from 'xiaobo-ui'
@@ -215,10 +216,11 @@ onMounted(applyFilters)
           <p v-else-if="exportDone" role="status" class="text-sm text-success">{{ exportDone }}</p>
         </form>
 
+        <Transition name="study-load" mode="out-in">
         <div v-if="loading" class="px-4 py-6 md:px-5"><Skeleton :lines="5" role="status" aria-label="正在加载资源" /></div>
         <ErrorState v-else-if="error" title="无法加载资源" :desc="errorMessage" @retry="reload" />
         <EmptyState v-else-if="!rows.length" title="没有找到资源" :desc="hasFilters ? '请调整或清除筛选条件后重试。' : '该页暂无条目。'" />
-        <template v-else>
+        <div v-else>
           <p class="border-b border-line px-4 py-2 text-xs text-ink-faint md:px-5 lg:hidden">左右滑动查看其余列</p>
           <div tabindex="0" :aria-label="`${activeTab.label}列表，可横向滚动`" class="min-w-0 overflow-x-auto">
             <table class="w-full min-w-[36rem] border-collapse text-left text-sm" :aria-label="`${activeTab.label}列表`">
@@ -231,7 +233,7 @@ onMounted(applyFilters)
                   <th scope="col" class="hidden whitespace-nowrap px-4 py-3 text-right font-medium md:px-5 lg:table-cell">操作</th>
                 </tr>
               </thead>
-              <tbody>
+              <FilterResults tag="tbody">
                 <tr v-for="row in rows" :key="row.id" class="border-b border-line last:border-b-0 hover:bg-ink/[0.02]">
                   <th scope="row" class="max-w-[18rem] px-4 py-3 align-middle font-medium md:px-5">
                     <button type="button" class="rounded-xs text-left text-brand underline decoration-brand/40 underline-offset-2 lg:hidden" :aria-label="`查看资源 ${row.id} 详情`" @click="detailId = row.id">
@@ -251,10 +253,11 @@ onMounted(applyFilters)
                     <button type="button" class="btn-ghost" :aria-label="`查看资源 ${row.id} 详情`" @click="detailId = row.id">查看详情</button>
                   </td>
                 </tr>
-              </tbody>
+              </FilterResults>
             </table>
           </div>
-        </template>
+        </div>
+        </Transition>
         <AdminResourcePager :page="page" :count="rows.length" :has-next="nextCursor !== null" :loading="loading" :failed="Boolean(error)" @previous="previous" @next="next" />
       </div>
     </section>

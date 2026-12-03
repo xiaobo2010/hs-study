@@ -17,7 +17,6 @@ import AccountMenu from '@/components/AccountMenu.vue'
 import CoachWorkspace from '@/layouts/CoachWorkspace.vue'
 import CompositionRail from '@/layouts/CompositionRail.vue'
 import { compositionActiveKey } from '@/layouts/compositionRail'
-import { pageTransitionName } from '@/layouts/pageTransition'
 import DemoBanner from '@/components/DemoBanner.vue'
 import CoachLauncher from '@/components/coach/CoachLauncher.vue'
 import CoachDrawer from '@/components/coach/CoachDrawer.vue'
@@ -31,6 +30,7 @@ const ui = useUiStore()
 const userStore = useUserStore()
 const plan = ref<PlanKey | null>(null)
 const isCoachPage = computed(() => route.name === 'coach')
+const isChineseWorkspace = computed(() => route.meta.chineseWorkspace === true)
 const mobileNavExpanded = ref(false)
 const isMobileWorkspace = computed(() =>
   route.path === '/chinese/composition'
@@ -105,12 +105,18 @@ function openCoach() {
 
 <template>
   <div>
-    <Transition :name="pageTransitionName" mode="out-in">
       <CoachWorkspace v-if="isCoachPage">
         <RouterView v-slot="{ Component }">
           <component :is="Component" :badge="badge?.text" :badge-class="badge?.class" />
         </RouterView>
       </CoachWorkspace>
+      <RouterView v-else-if="isChineseWorkspace" v-slot="{ Component }">
+        <component :is="Component">
+          <template #header-end>
+            <AccountMenu :subtitle="`连续学习 ${study.streak} 天`" :badge="badge?.text" :badge-class="badge?.class" />
+          </template>
+        </component>
+      </RouterView>
       <div v-else class="shell-layout min-h-screen bg-paper" :data-sidebar-collapsed="ui.sidebarCollapsed">
         <Transition name="fade">
           <CompositionRail
@@ -144,11 +150,7 @@ function openCoach() {
           </header>
           <main class="mx-auto max-w-[96rem] px-5 pb-24 pt-6 md:px-12 md:pb-16 md:pt-7 lg:px-14">
             <DemoBanner />
-            <RouterView v-slot="{ Component }">
-              <Transition :name="pageTransitionName" mode="out-in">
-                <component :is="Component" />
-              </Transition>
-            </RouterView>
+            <RouterView />
           </main>
         </div>
         <MobileNav
@@ -161,7 +163,6 @@ function openCoach() {
           <CoachLauncher :expanded="coach.drawerOpen" @open="openCoach" />
         </div>
       </div>
-    </Transition>
-    <CoachDrawer />
+    <CoachDrawer :chinese="isChineseWorkspace" />
   </div>
 </template>
