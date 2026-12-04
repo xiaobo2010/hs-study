@@ -135,7 +135,7 @@ async def lifespan(app: FastAPI):
             await drain_settles(timeout=SETTLE_SHUTDOWN_GRACE_S)
 
 
-app = FastAPI(title="拾级 (The Stairs)", version="0.2.1", lifespan=lifespan)
+app = FastAPI(title="拾级 (The Stairs)", version="0.2.2", lifespan=lifespan)
 app.add_middleware(IdempotencyMiddleware)
 
 for router in (auth.router, profile.router, account.router, library.router, courseware.router, today.router, chinese.router, math.router, math_bank.router, math_intake.router, math_intake_support.router, math_lab.router, english.router, jobs.router, assets.router, ai.router, sponsor.router, admin.router, admin_ai.router, admin_library.router, admin_resources.router, admin_references.router, memory.router, coach.router, voice.router, references.router, wenshu.router, web_search.router):
