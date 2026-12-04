@@ -4,6 +4,7 @@
 
 - 修复中文 SSO 用户身份乱码：Authentik 头值是原始 UTF-8 字节，而 ASGI 服务器按 latin-1 解码，导致中文用户名/姓名/组名显示为乱码；后端在读取 `X-Authentik-*` 头时做无损还原，无法还原的值保持原样。
 - 已入库的乱码身份无需数据迁移：身份 upsert 每次请求比对更新，用户下次访问即自动纠正为正确中文。
+- 修复前端激活探测误判：443 的 default_server 由 `zvp-security-hardening.conf` 用 `ssl_reject_handshake` 占住，探测请求 SNI 为回环 IP 时握手被拒（000），现改为默认探测 `https://<FE_HOST>/` 并 `--resolve` 指回 127.0.0.1，保留真实 SNI 且不依赖公网 DNS。
 
 ## 0.2.1 — 2026-11-30（待发布）
 
