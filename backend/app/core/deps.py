@@ -56,16 +56,34 @@ def plan_from_groups(groups: list[str], role: str) -> str:
     return best
 
 
+def decode_header_value(value: str | None) -> str | None:
+    """还原被按 latin-1 解码的 UTF-8 头值。
+
+    ASGI 服务器把头值字节按 latin-1 解成 str，Authentik 传来的中文（UTF-8 字节）
+    因此变成乱码。能无损还原成合法 UTF-8 时就还原，否则原样返回。
+    """
+    if value is None:
+        return None
+    try:
+        raw = value.encode("latin-1")
+    except UnicodeEncodeError:
+        return value
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return value
+
+
 def header_identity(request: Request) -> tuple[str, str | None, str | None, str | None, list[str]]:
     uid = request.headers.get("X-Authentik-Uid")
     if not uid:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="missing_identity")
     return (
         uid,
-        request.headers.get("X-Authentik-Username"),
-        request.headers.get("X-Authentik-Email"),
-        request.headers.get("X-Authentik-Name"),
-        parse_groups(request.headers.get("X-Authentik-Groups")),
+        decode_header_value(request.headers.get("X-Authentik-Username")),
+        decode_header_value(request.headers.get("X-Authentik-Email")),
+        decode_header_value(request.headers.get("X-Authentik-Name")),
+        parse_groups(decode_header_value(request.headers.get("X-Authentik-Groups"))),
     )
 
 
