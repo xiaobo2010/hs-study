@@ -9,7 +9,8 @@ CONF="${HS_NGINX_CONF:-/etc/nginx/sites-enabled/study.conf}"
 NGINX="${HS_NGINX:-nginx}"
 FE_ROOT="${HS_FE_ROOT:-/www/study}"
 FE_HOST="${HS_FE_HOST:-study.xiaobocloud.fun}"
-FE_HEALTH_URL="${HS_FE_HEALTH_URL:-https://127.0.0.1/}"
+FE_HEALTH_PORT="${HS_FE_HEALTH_PORT:-443}"
+FE_HEALTH_URL="${HS_FE_HEALTH_URL:-https://$FE_HOST/}"
 RETRIES="${HS_RETRIES:-10}"
 RETRY_SLEEP="${HS_RETRY_SLEEP:-1}"
 MANIFEST="${HS_FRONTEND_MANIFEST:-}"
@@ -26,7 +27,7 @@ die() { printf '[fe-activate] ERROR: %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'USAGE'
 usage: activate-frontend.sh [--apply] [--manifest <file>] <version> <ts> <new-dist> <previous-dist>
-env:   HS_STATE_ROOT HS_NGINX_CONF HS_NGINX HS_FE_ROOT HS_FE_HOST HS_FE_HEALTH_URL
+env:   HS_STATE_ROOT HS_NGINX_CONF HS_NGINX HS_FE_ROOT HS_FE_HOST HS_FE_HEALTH_URL HS_FE_HEALTH_PORT
        HS_FRONTEND_MANIFEST HS_RETRIES HS_RETRY_SLEEP
 notes: default is dry-run; only the single server-level root line changes, SSO and the
        pki-validation root stay untouched; any failure after the new config is written
@@ -143,7 +144,10 @@ for c in systemctl curl; do need "$c"; done
 conf_mode="$(stat -c '%a' "$CONF")"
 
 fe_probe() {
-  curl -k -sS -m 5 -o /dev/null -w '%{http_code}' -H "Host: $FE_HOST" "$FE_HEALTH_URL" 2>/dev/null || true
+  # 直连回环探测，但保留真实 SNI：其他 vhost 用 ssl_reject_handshake 占着
+  # 443 的 default_server，SNI 为 IP 时会直接握手失败（000）。
+  curl -k -sS -m 5 -o /dev/null -w '%{http_code}' -H "Host: $FE_HOST" \
+    --resolve "$FE_HOST:$FE_HEALTH_PORT:127.0.0.1" "$FE_HEALTH_URL" 2>/dev/null || true
 }
 
 fe_status_ok() {
