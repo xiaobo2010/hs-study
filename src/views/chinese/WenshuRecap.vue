@@ -31,7 +31,7 @@ import {
   stableReviewKey,
 } from './wenshuAi'
 import { goW } from './wenshuNav'
-import { copyText, showToast, takeHandoff, useWenshuMe } from './wenshuStore'
+import { copyText, setHandoff, showToast, takeHandoff, useWenshuMe } from './wenshuStore'
 import { appendRecognizedText, writingErrorText } from './writingDraft'
 import { adoptRecapText, mergeRecapText, RECAP_TEXT_MAX, setRecapText } from './recapDraft'
 import {
@@ -195,6 +195,7 @@ function openReviewForSource(hasHandoff: boolean): void {
 
 function cancelSource(): void {
   from.value = ''
+  topicText.value = ''
   if (route.query.from === undefined) return
   const { from: _drop, ...rest } = route.query
   void router.replace({ path: route.path, query: rest })
@@ -568,28 +569,38 @@ function appendOcr(recognized: string): void {
   showToast('识别文字已追加到文末，发送前可改')
 }
 
-// 带入新的复盘来源时保留正在写的草稿：已有内容就合并，合不下就明确拒绝并原样留下两份。
-function applyHandoff(handoff: NonNullable<ReturnType<typeof takeHandoff>>): void {
+// 带入新的复盘来源时保留正在写的草稿：先校验（合并/采纳 ok 才继续），
+// 再按 正文 → 来源 from → 题面 topicText → 会话标识 的顺序原子提交；
+// 校验失败时原样退回 handoff（setHandoff），不切 from/topic/会话并提示。
+function applyHandoff(handoff: NonNullable<ReturnType<typeof takeHandoff>>, sourceFrom: string): boolean {
   const incoming = handoff.text ?? ''
   const existing = text.value.trim()
+  let nextText: string
   if (existing && existing !== incoming.trim()) {
     const merged = mergeRecapText(text.value, incoming)
     if (!merged.ok) {
+      setHandoff(handoff)
       showToast(merged.reason)
-      return
+      return false
     }
-    text.value = merged.text
-    showToast('新的待复盘内容已接在草稿后面，原草稿保留')
+    nextText = merged.text
   } else {
     const adopted = adoptRecapText(incoming)
     if (!adopted.ok) {
+      setHandoff(handoff)
       showToast(adopted.reason)
-      return
+      return false
     }
-    if (text.value !== adopted.text) text.value = adopted.text
-    showToast('已带入待复盘内容，草稿保留')
+    nextText = adopted.text
   }
-  if (handoff.topicText) topicText.value = handoff.topicText
+  const mergedToast = existing && existing !== incoming.trim()
+  // 原子提交：正文 → 来源 from → 题面 topicText → 会话标识
+  if (text.value !== nextText) text.value = nextText
+  from.value = sourceFrom
+  topicText.value = handoff.topicText ?? ''
+  resetSession()
+  showToast(mergedToast ? '新的待复盘内容已接在草稿后面，原草稿保留' : '已带入待复盘内容，草稿保留')
+  return true
 }
 
 onMounted(() => {
@@ -599,12 +610,26 @@ onMounted(() => {
 
 async function boot(): Promise<void> {
   const handoff = takeHandoff('recap') ?? takeHandoff('rewrite') ?? takeHandoff('parse')
-  if (handoff) applyHandoff(handoff)
-  const f = route.query.from
-  if (typeof f === 'string') from.value = f
+  const rawFrom = route.query.from
+  const sourceFrom = typeof rawFrom === 'string' ? rawFrom : ''
+  let handoffOk = false
+  if (handoff) {
+    handoffOk = applyHandoff(handoff, sourceFrom)
+    if (!handoffOk) {
+      // 超限等拒绝时不切 from/topic/会话：把 URL 的 from 恢复成实际的 from，保持一致
+      if (!from.value) {
+        const { from: _dropFail, ...restFail } = route.query
+        if ((route.query.from ?? '') !== '') void router.replace({ path: route.path, query: restFail })
+      } else if (route.query.from !== from.value) {
+        void router.replace({ path: route.path, query: { ...route.query, from: from.value } })
+      }
+    }
+  } else if (typeof rawFrom === 'string') {
+    from.value = rawFrom
+  }
   // 从语段、真题、语言升格等按钮带入内容时，直接落到整篇复盘任务；
   // 平铺进入 ?w=recap 时仍先看到任务首页。
-  openReviewForSource(Boolean(handoff))
+  openReviewForSource(handoffOk)
   let loaded = false
   try {
     await Promise.all([ensure(), ensureMe()])
@@ -626,7 +651,7 @@ async function boot(): Promise<void> {
       showToast(seed.reason)
     }
   }
-  resetSession()
+  if (!handoffOk) resetSession()
   void nextTick(() => {
     document.querySelector<HTMLElement>('[data-testid="wenshu-recap"] textarea')?.focus?.()
   })
@@ -641,10 +666,23 @@ onBeforeUnmount(() => {
 watch(() => route.query.from, (raw) => {
   const next = typeof raw === 'string' ? raw : ''
   if (next === from.value) return
-  from.value = next
-  // 同一页面切换来源时，如果外面又放了新的 handoff，也接住它；正文由 applyHandoff 决定合并或保留。
+  // 同一页面切换来源时，如果外面又放了新的 handoff，也接住它；先校验再原子提交，失败不切 from/topic/会话。
   const handoff = takeHandoff('recap') ?? takeHandoff('rewrite') ?? takeHandoff('parse')
-  if (handoff) applyHandoff(handoff)
+  if (handoff) {
+    const ok = applyHandoff(handoff, next)
+    if (!ok) {
+      if (!from.value) {
+        const { from: _dropFail, ...restFail } = route.query
+        if ((route.query.from ?? '') !== '') void router.replace({ path: route.path, query: restFail })
+      } else if (route.query.from !== from.value) {
+        void router.replace({ path: route.path, query: { ...route.query, from: from.value } })
+      }
+      return
+    }
+  } else {
+    from.value = next
+    if (!next) topicText.value = ''
+  }
   if (next) openReviewForSource(Boolean(handoff))
 })
 watch(from, () => {

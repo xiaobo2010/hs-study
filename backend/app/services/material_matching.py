@@ -182,6 +182,7 @@ async def _personal_literals(
             .where(
                 WritingMaterial.user_id == user_id,
                 WritingMaterial.verification != "failed",
+                WritingMaterial.uncollected_at.is_(None),
             )
             .order_by(WritingMaterial.id)
         )
@@ -432,6 +433,7 @@ async def _personal_semantic_rows(
                 WritingMaterial.id.in_(source_ids),
                 WritingMaterial.user_id == user_id,
                 WritingMaterial.verification != "failed",
+                WritingMaterial.uncollected_at.is_(None),
             )
         )
     ).all() if source_ids else []

@@ -5,7 +5,7 @@ import asyncio
 from sqlalchemy import func, select
 
 from app.db.engine import SessionLocal
-from app.models import MemoryItem, WritingMaterial
+from app.models import ContentItem, MemoryItem, WritingMaterial
 from tests.conftest import auth_headers
 
 API = "/api/v1/chinese/materials"
@@ -51,7 +51,39 @@ def _payload(card_id: str = "m01", **overrides) -> dict:
     return base
 
 
+def _seed_cards(*card_ids: str) -> None:
+    """在有效公开目录中 seeding 与 _payload() 对应的卡快照（无 quote，正文即 text）。"""
+
+    async def run():
+        async with SessionLocal() as db:
+            for card_id in card_ids:
+                db.add(
+                    ContentItem(
+                        subject="chinese",
+                        kind="material",
+                        stem={
+                            "collection": "materials",
+                            "payload": {
+                                "id": card_id,
+                                "type": "person",
+                                "title": "苏轼：旷达与自持",
+                                "text": "苏轼在黄州写下《赤壁赋》，以旷达化解困顿。",
+                                "themes": ["旷达", "逆境"],
+                                "source": "《苏东坡传》",
+                            },
+                        },
+                        source_type="bank",
+                        verification_status="pending",
+                        source_key=f"wenshu:materials:{card_id}",
+                    )
+                )
+            await db.commit()
+
+    _run(run())
+
+
 def test_collect_is_idempotent_and_survives_reload(client):
+    _seed_cards("m01")
     first = client.post(f"{API}/collect", headers=STUDENT, json=_payload())
     assert first.status_code == 200, first.text
     body = first.json()
@@ -70,7 +102,36 @@ def test_collect_is_idempotent_and_survives_reload(client):
     assert [item["wenshuCardId"] for item in normal] == ["m01"]
 
 
-def test_collect_reuses_legacy_copy_without_overwriting_edits(client):
+def test_collect_reuses_exact_legacy_copy_without_duplicating(client):
+    _seed_cards("m01")
+    legacy = client.post(
+        API,
+        headers=STUDENT,
+        json={
+            "kind": "person",
+            "title": "苏轼：旷达与自持",
+            "content": "苏轼在黄州写下《赤壁赋》，以旷达化解困顿。",
+            "themes": ["旷达"],
+            "source": "《苏东坡传》",
+        },
+    ).json()
+
+    collected = client.post(f"{API}/collect", headers=STUDENT, json=_payload())
+    assert collected.status_code == 200, collected.text
+    assert collected.json()["id"] == legacy["id"]
+    assert collected.json()["content"] == "苏轼在黄州写下《赤壁赋》，以旷达化解困顿。"
+    assert collected.json()["wenshuCardId"] == "m01"
+    assert _count(WritingMaterial) == 1
+    assert client.delete(f"{API}/collect/m01", headers=STUDENT).status_code == 204
+    assert client.get(API, headers=STUDENT).json() == []
+    assert client.get(f"{API}/collected", headers=STUDENT).json() == []
+    restored = client.post(f"{API}/collect", headers=STUDENT, json=_payload()).json()
+    assert restored["id"] == legacy["id"]
+    assert restored["content"] == legacy["content"]
+
+
+def test_collect_does_not_claim_edited_legacy_copy(client):
+    _seed_cards("m01")
     legacy = client.post(
         API,
         headers=STUDENT,
@@ -85,19 +146,14 @@ def test_collect_reuses_legacy_copy_without_overwriting_edits(client):
 
     collected = client.post(f"{API}/collect", headers=STUDENT, json=_payload())
     assert collected.status_code == 200, collected.text
-    assert collected.json()["id"] == legacy["id"]
-    assert collected.json()["content"] == "用户改过的正文，不能被收藏流程覆盖。"
-    assert collected.json()["wenshuCardId"] == "m01"
-    assert _count(WritingMaterial) == 1
-    assert client.delete(f"{API}/collect/m01", headers=STUDENT).status_code == 204
-    assert client.get(API, headers=STUDENT).json() == []
-    assert client.get(f"{API}/collected", headers=STUDENT).json() == []
-    restored = client.post(f"{API}/collect", headers=STUDENT, json=_payload()).json()
-    assert restored["id"] == legacy["id"]
-    assert restored["content"] == legacy["content"]
+    assert collected.json()["id"] != legacy["id"]
+    assert collected.json()["content"] == "苏轼在黄州写下《赤壁赋》，以旷达化解困顿。"
+    assert _count(WritingMaterial) == 2
+    assert _row(legacy["id"]).wenshu_card_id is None
 
 
 def test_uncollect_is_idempotent_and_does_not_touch_other_users(client):
+    _seed_cards("m01")
     owned = client.post(f"{API}/collect", headers=STUDENT, json=_payload()).json()
 
     stranger = client.post(f"{API}/collect", headers=OTHER, json=_payload())
@@ -129,6 +185,7 @@ def test_collect_requires_card_id(client):
 
 
 def test_collected_list_is_user_scoped_and_skips_failed_rows(client):
+    _seed_cards("m01", "m02")
     owned = client.post(f"{API}/collect", headers=STUDENT, json=_payload()).json()
     client.post(f"{API}/collect", headers=OTHER, json=_payload("m02"))
 

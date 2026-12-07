@@ -66,7 +66,7 @@ const reviewSessions = reactive<Record<string, WenshuFlowReviewSession<EssayRevi
 let alive = true
 let epoch = 0
 let intakeRunning = false
-let leaveConfirmed = false
+const leaveConfirmed: { confirmed: boolean } = { confirmed: false }
 
 function sessionFor(key: string): WenshuFlowReviewSession<EssayReviewData> {
   if (!reviewSessions[key]) reviewSessions[key] = emptyFlowReviewSession<EssayReviewData>()
@@ -89,15 +89,18 @@ function intakeStale(ticket: number): boolean {
 }
 
 function guardLeave(): boolean {
-  if (leaveConfirmed) {
-    leaveConfirmed = false
+  if (meStatus.saving) return false
+  if (leaveConfirmed.confirmed) {
+    leaveConfirmed.confirmed = false
     return true
   }
-  if (meStatus.saving) return false
-  return !meStatus.dirty || window.confirm('流程草稿还没同步到云端，确定离开吗？')
+  if (!meStatus.dirty) return true
+  const ok = window.confirm('流程草稿还没同步到云端，确定离开吗？')
+  if (ok) leaveConfirmed.confirmed = true
+  return ok
 }
 
-useWritingLeaveGuard(() => meStatus.dirty, '流程草稿还没同步到云端，确定离开吗？', () => meStatus.saving)
+useWritingLeaveGuard(() => meStatus.dirty, '流程草稿还没同步到云端，确定离开吗？', () => meStatus.saving, leaveConfirmed)
 onBeforeRouteUpdate((to, from) => {
   const leaving = from.query.w === 'practice' && to.query.w !== 'practice'
   return leaving ? guardLeave() : true
@@ -116,9 +119,11 @@ async function exitFlow(): Promise<void> {
   if (!flushed && (meStatus.dirty || meStatus.error || meStatus.conflict)) {
     const ok = window.confirm('同步没成功，流程草稿还没存到云端。确定离开？点「取消」留在本页继续改。')
     if (!ok) return
-    leaveConfirmed = true
+    leaveConfirmed.confirmed = true
   }
-  void router.push('/chinese')
+  void router.push('/chinese').catch(() => {
+    leaveConfirmed.confirmed = false
+  })
 }
 
 function onKeydown(event: KeyboardEvent): void {

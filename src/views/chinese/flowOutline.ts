@@ -1,14 +1,22 @@
 import {
+  checkOutlineItemBody,
+  checkOutlineStoredText,
   createDoc,
   extractThesis,
   flattenText,
   matchFeedback,
   MINDMAP_MAX_NODES,
   moveNode,
+  OUTLINE_ITEM_TEXT_MAX,
+  OUTLINE_STORED_TEXT_MAX,
+  splitOutlineMarker,
+  withOutlineMarker,
   type FeedbackState,
   type MindmapDoc,
   type MindNode,
 } from './outlineMindmap'
+
+export { OUTLINE_ITEM_TEXT_MAX, OUTLINE_STORED_TEXT_MAX }
 import {
   emptyFlowPara,
   FLOW_PARA_MAX,
@@ -21,13 +29,10 @@ export const OUTLINE_ITEM_TYPES = ['分论点', '方法论', '总结', '中心�
 export type OutlineItemType = (typeof OUTLINE_ITEM_TYPES)[number]
 
 /**
- * 新条目沿用 MindmapDoc 存储，避免改动用户已有草稿格式。
- * 单条正文上限对齐 isMindmapDoc 的 2000 字校验，超限直接拒绝，不做静默截断。
+ * 用户正文上限与存储含标记上限统一口径：正文 2000 字，存储含标记 2006 字。
+ * 编辑/改类型/导入三处共用 outlineMindmap 的同一套 check/parse/withMarker/clamp。
  */
-export const OUTLINE_ITEM_TEXT_MAX = 2000
 export const OUTLINE_ITEM_MARKER = '【'
-
-const ITEM_MARKER = /^【(分论点|方法论|总结|中心论点)】[ \t\u3000]*/
 const CENTER_TEXT = /^(?:中心论点|总论点|中心立意|立意)[：:]\s*/
 
 export interface FlowOutlineItem {
@@ -68,11 +73,11 @@ function inferType(text: string, root: boolean): OutlineItemType {
 
 function parseNodeText(raw: string, root: boolean): { text: string; type: OutlineItemType; marked: boolean } {
   if (!root) {
-    const hit = ITEM_MARKER.exec(raw)
-    if (hit) {
+    const hit = splitOutlineMarker(raw)
+    if (hit.marked && hit.type) {
       return {
-        text: raw.slice(hit[0].length),
-        type: hit[1] as OutlineItemType,
+        text: hit.body,
+        type: hit.type as OutlineItemType,
         marked: true,
       }
     }
@@ -137,12 +142,15 @@ function countNodes(node: MindNode): number {
 }
 
 function withMarker(type: OutlineItemType, text: string): string {
-  return `${OUTLINE_ITEM_MARKER}${type}】${text}`
+  return withOutlineMarker(type, text)
 }
 
 function checkText(text: string): string | null {
-  if (text.length <= OUTLINE_ITEM_TEXT_MAX) return null
-  return `单条提纲最多 ${OUTLINE_ITEM_TEXT_MAX} 字，当前 ${text.length} 字。请删减后再保存；草稿没有被截断。`
+  return checkOutlineItemBody(text)
+}
+
+function checkStored(stored: string): string | null {
+  return checkOutlineStoredText(stored)
 }
 
 /** 有序条目：中心论点在前，其后是 root 下的顶层条目。 */
@@ -214,7 +222,7 @@ export function docFromOutlineDraft(draft: string, title = ''): FlowOutlineMutat
       error: `草稿有 ${lines.length} 条，超过提纲 ${MINDMAP_MAX_NODES} 条上限；未替换，原文未动。`,
     }
   }
-  const tooLong = lines.find((line) => line.length > OUTLINE_ITEM_TEXT_MAX)
+  const tooLong = lines.find((line) => checkText(line))
   if (tooLong) {
     return {
       doc: createDoc({ title }),
@@ -241,24 +249,29 @@ function typeForStage(stage: string): OutlineItemType {
   return '分论点'
 }
 
-/** AI 大纲 / 旧大纲段落转成有序条目：中心论点仍在 root，其余保留每段原文。 */
+/** AI 大纲 / 旧大纲段落转成有序条目：中心论点仍在 root，其余保留每段原文。单条超限只丢该条，不清空整树。 */
 export function docFromOutlineSections(title: string, sections: readonly OutlineSectionLike[]): MindmapDoc {
   const doc = createDoc({ title })
   const centerIndex = sections.findIndex((section) => /引论|开头|立论|破题|中心/.test(section.stage))
   if (centerIndex >= 0) {
     const center = sections[centerIndex]!
     const thesis = extractThesis({ title, sections: sections as { stage: string; content: string }[] })
-    doc.root.text = thesis || center.content.trim()
+    const centerText = (thesis || center.content.trim()).slice(0, OUTLINE_ITEM_TEXT_MAX)
+    doc.root.text = centerText
   }
   let nextId = 1
   sections.forEach((section, index) => {
     if (index === centerIndex) return
+    if (1 + doc.root.children.length >= MINDMAP_MAX_NODES) return
     const content = section.content.trim()
     const text = content || section.stage.trim()
     if (!text) return
     const type = typeForStage(section.stage)
     if (type === '中心论点') return
-    doc.root.children.push({ id: `n${nextId}`, text: withMarker(type, text), children: [] })
+    if (checkText(text)) return
+    const stored = withMarker(type, text)
+    if (checkStored(stored)) return
+    doc.root.children.push({ id: `n${nextId}`, text: stored, children: [] })
     nextId += 1
   })
   return doc
@@ -284,17 +297,18 @@ export function updateOutlineItemText(doc: MindmapDoc, id: string, text: string)
   const node = findNode(doc, id)
   if (!node) return { doc, changed: false, error: '这条提纲已经不存在，刷新后再改。' }
   if (node.text === text) return { doc, changed: false }
+  const isRoot = doc.root.id === id
+  // 口径统一：先按用户正文上限校验，再按存储含标记上限校验；任一超限都保留原稿并报错。
   const issue = checkText(text)
   if (issue) return { doc, changed: false, error: issue }
+  const parsed = isRoot ? null : parseNodeText(node.text, false)
+  const stored = isRoot ? text : parsed!.marked ? withMarker(parsed!.type, text) : text
+  const storedIssue = checkStored(stored)
+  if (storedIssue) return { doc, changed: false, error: storedIssue }
   const next = cloneDoc(doc)
   const target = findNode(next, id)
   if (!target) return { doc, changed: false, error: '这条提纲已经不存在，刷新后再改。' }
-  if (next.root.id === id) {
-    target.text = text
-  } else {
-    const parsed = parseNodeText(node.text, false)
-    target.text = parsed.marked ? withMarker(parsed.type, text) : text
-  }
+  target.text = stored
   return { doc: next, changed: true }
 }
 
@@ -309,10 +323,15 @@ export function updateOutlineItemType(doc: MindmapDoc, id: string, type: Outline
   if (!node) return { doc, changed: false, error: '这条提纲已经不存在，刷新后再改。' }
   const parsed = parseNodeText(node.text, false)
   if (parsed.type === type && parsed.marked) return { doc, changed: false }
+  const bodyIssue = checkText(parsed.text)
+  if (bodyIssue) return { doc, changed: false, error: bodyIssue }
+  const stored = withMarker(type, parsed.text)
+  const storedIssue = checkStored(stored)
+  if (storedIssue) return { doc, changed: false, error: storedIssue }
   const next = cloneDoc(doc)
   const target = findNode(next, id)
   if (!target) return { doc, changed: false, error: '这条提纲已经不存在，刷新后再改。' }
-  target.text = withMarker(type, parsed.text)
+  target.text = stored
   return { doc: next, changed: true }
 }
 

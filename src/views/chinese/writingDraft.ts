@@ -3,10 +3,26 @@ import { onBeforeRouteLeave } from 'vue-router'
 import { ApiError } from '@/api/client'
 export { appendOcrText as appendRecognizedText } from '@/lib/ocr-text'
 
-export function useWritingLeaveGuard(isDirty: () => boolean, message: string, isSaving = () => false) {
+export interface WritingLeaveShared {
+  confirmed: boolean
+}
+
+export function useWritingLeaveGuard(
+  isDirty: () => boolean,
+  message: string,
+  isSaving = () => false,
+  shared?: WritingLeaveShared,
+) {
   onBeforeRouteLeave(() => {
     if (isSaving()) return false
-    return !isDirty() || window.confirm(message)
+    if (shared?.confirmed) {
+      shared.confirmed = false
+      return true
+    }
+    if (!isDirty()) return true
+    const ok = window.confirm(message)
+    if (ok && shared) shared.confirmed = true
+    return ok
   })
 
   function beforeUnload(event: BeforeUnloadEvent) {
