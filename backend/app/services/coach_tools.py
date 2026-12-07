@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.ai.config import ai_settings
 from app.models import MemoryItem
 from app.services.memory_retrieval import search_memory_context
 from app.services.memory_sync import content_hash_for, load_source_memory, upsert_source_memory
@@ -847,7 +848,7 @@ async def select_tool_stream(response: StreamingResponse):
     try:
         async for chunk in iterator:
             buffered.extend(chunk if isinstance(chunk, bytes) else chunk.encode())
-            if len(prefix) + len(buffered) > 131072:
+            if len(prefix) + len(buffered) > ai_settings().max_response_bytes:
                 error = {"code": "COACH_TOOL_RESPONSE_LIMIT", "message": "tool response too large"}
                 break
             while b"\n\n" in buffered or b"\r\n\r\n" in buffered:

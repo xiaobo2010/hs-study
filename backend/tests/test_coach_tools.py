@@ -308,6 +308,36 @@ def test_fragmented_tool_delta_arguments_are_aggregated_once(client, monkeypatch
     assert [f["choices"][0]["delta"]["content"] for f in frames if isinstance(f, dict) and f.get("choices")] == ["done"]
 
 
+def test_long_reasoning_before_content_is_not_reported_as_tool_overflow(client, monkeypatch):
+    def stream(payload, meta, invocation=None):
+        meta["content_type"] = "text/event-stream"
+        async def gen():
+            for _ in range(300):
+                frame = json.dumps(
+                    {"choices": [{"delta": {"reasoning_content": "思考" * 100}}]},
+                    ensure_ascii=False,
+                )
+                yield f"data: {frame}\n\n".encode()
+            yield b'data: {"choices":[{"delta":{"content":"\xe7\xad\x94\xe6\xa1\x88"}}]}\n\n'
+            yield b'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":50,"total_tokens":150}}\n\n'
+            yield b"data: [DONE]\n\n"
+        return gen()
+    monkeypatch.setattr(providers, "chat_completion_stream", stream)
+    session = create_session(client)
+    frames = parse_data_frames(stream_chat(client, session["id"], {"content": "写作复盘", "useMemory": False}))
+    contents = [
+        frame["choices"][0]["delta"]["content"]
+        for frame in frames
+        if isinstance(frame, dict) and frame.get("choices")
+        and isinstance(frame["choices"][0].get("delta", {}).get("content"), str)
+    ]
+    assert "答案" in contents
+    assert not any(
+        isinstance(frame, dict) and frame.get("errorCode") == "COACH_TOOL_RESPONSE_LIMIT"
+        for frame in frames
+    )
+
+
 def test_explicit_tools_unsupported_falls_back_but_real_error_does_not(client, monkeypatch):
     streams = []
     def stream(payload, meta, invocation=None):
