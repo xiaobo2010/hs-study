@@ -420,7 +420,10 @@ async def library_detail(db: AsyncSession, user: CurrentUser, kind: str, row_id:
     if kind == "writing_material":
         material = await db.scalar(
             select(WritingMaterial).where(
-                WritingMaterial.id == row_id, WritingMaterial.user_id == user.id
+                WritingMaterial.id == row_id,
+                WritingMaterial.user_id == user.id,
+                WritingMaterial.verification != "failed",
+                WritingMaterial.uncollected_at.is_(None),
             )
         )
         if material is None:
@@ -895,11 +898,13 @@ async def patch_library_item(
         return await library_detail(db, user, kind, row_id)
 
     if kind == "writing_material":
+        await lock_resource_write(db, WritingMaterial, user.id)
         material = await db.scalar(
             select(WritingMaterial).where(
                 WritingMaterial.id == row_id,
                 WritingMaterial.user_id == user.id,
                 WritingMaterial.verification != "failed",
+                WritingMaterial.uncollected_at.is_(None),
             )
         )
         if material is None:
@@ -925,6 +930,7 @@ async def patch_library_item(
                 WritingMaterial.id == material.id,
                 WritingMaterial.user_id == user.id,
                 WritingMaterial.verification != "failed",
+                WritingMaterial.uncollected_at.is_(None),
                 WritingMaterial.content == old_content,
             )
             .values(**values)
@@ -935,7 +941,11 @@ async def patch_library_item(
         await db.refresh(material)
         content_changed = "content" in provided and provided["content"] != old_content
         themes_changed = "themes" in provided and list(provided["themes"] or []) != old_themes
-        if content_changed or themes_changed:
+        if (
+            (content_changed or themes_changed)
+            and material.uncollected_at is None
+            and material.verification != "failed"
+        ):
             await sync_material_memory(db, user, material)
         await db.commit()
         await db.refresh(material)

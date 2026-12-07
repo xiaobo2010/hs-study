@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import FilterResults from '@/components/FilterResults.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { Pencil, Plus, Sparkles, Trash2, Wand2, X } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { useMock } from '@/lib/mode'
@@ -73,7 +73,25 @@ const editError = ref('')
 const editSnapshot = ref('')
 
 const editDirty = computed(() => editingId.value !== null && JSON.stringify(editForm.value) !== editSnapshot.value)
-useWritingLeaveGuard(() => editDirty.value, '有尚未保存的素材修改，确定离开吗？', () => editSaving.value)
+const detailRef = ref<{ dirty: boolean; busy: boolean } | null>(null)
+const detailDirty = computed(() => !!detailRef.value?.dirty)
+const detailBusy = computed(() => !!detailRef.value?.busy)
+const anyDirty = computed(() => editDirty.value || detailDirty.value)
+const anySaving = computed(() => editSaving.value || detailBusy.value)
+const LEAVE_MESSAGE = '有尚未保存的素材修改，确定离开吗？'
+useWritingLeaveGuard(() => anyDirty.value, LEAVE_MESSAGE, () => anySaving.value)
+
+// 同路由 query 切换（detailId / shelf）不会触发路由离开守卫，在此统一拦截：
+// 保存中直接阻断，未保存修改需二次确认；确认后丢弃内联编辑，详情编辑随新 detailId 重挂自然丢弃。
+onBeforeRouteUpdate(() => {
+  if (anySaving.value) return false
+  if (anyDirty.value && !window.confirm(LEAVE_MESSAGE)) return false
+  if (anyDirty.value) {
+    editingId.value = null
+    editError.value = ''
+  }
+  return true
+})
 
 const genTheme = ref('')
 const genAngle = ref('')
@@ -213,8 +231,8 @@ watch(shelf, (next) => {
 })
 
 function startEdit(material: WritingMaterial) {
-  if (editSaving.value) return
-  if (editDirty.value && !window.confirm('有尚未保存的素材修改，确定放弃吗？')) return
+  if (editSaving.value || detailBusy.value) return
+  if (anyDirty.value && !window.confirm('有尚未保存的素材修改，确定放弃吗？')) return
   expandedId.value = material.id
   editingId.value = material.id
   editForm.value = {
@@ -397,7 +415,7 @@ async function verifyMaterial(material: WritingMaterial) {
           <span class="ml-auto self-center text-xs text-ink-faint">公开素材直接用；个人素材可录入、生成和管理</span>
         </div>
 
-        <ChineseMaterialDetail v-if="shelf === 'mine' && detailId" :key="detailId" :material-id="detailId" />
+        <ChineseMaterialDetail ref="detailRef" v-if="shelf === 'mine' && detailId" :key="detailId" :material-id="detailId" />
 
         <WenshuCardsBook v-else-if="shelf === 'public'" embedded @collected-change="loadPage(true)" />
 

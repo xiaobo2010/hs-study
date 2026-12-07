@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Save, Trash2 } from '@lucide/vue'
 import { ApiError } from '@/api/client'
 import { deleteLibraryItem, updateLibraryItem, type LibraryDetail } from '@/api/library'
@@ -51,6 +51,14 @@ function applyDetail(detail: LibraryDetail) {
 
 applyDetail(props.item)
 
+watch(() => props.item, (next, prev) => {
+  if (next?.id === prev?.id) return
+  applyDetail(next)
+  error.value = ''
+  savedAt.value = ''
+  deleteArmed.value = false
+})
+
 const dirty = computed(() => {
   const rec = record.value
   if (!rec) return false
@@ -66,6 +74,8 @@ const busy = ref(false)
 const error = ref('')
 const savedAt = ref('')
 const deleteArmed = ref(false)
+
+defineExpose({ dirty, busy })
 
 async function save() {
   const rec = record.value

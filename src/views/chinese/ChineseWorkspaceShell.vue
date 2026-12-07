@@ -5,6 +5,7 @@ import { ArrowLeft, Menu } from '@lucide/vue'
 import ChineseWorkspaceNav from './ChineseWorkspaceNav.vue'
 import { findCurrentNavItem } from './chineseWorkspaceNav'
 import { isRecapTaskQuery, recapBackTarget, RECAP_BACK_LABEL } from './recapTasks'
+import { wenshuToast } from './wenshuStore'
 import './chinese-workspace.css'
 
 const router = useRouter()
@@ -162,6 +163,14 @@ function closeNav() {
     <main class="chinese-shell-content">
       <RouterView />
     </main>
+
+    <Transition name="fade">
+      <div
+        v-if="wenshuToast.on"
+        class="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-surface shadow-pop"
+        role="status"
+      >{{ wenshuToast.message }}</div>
+    </Transition>
 
     <ChineseWorkspaceNav :open="navOpen" @close="closeNav" />
   </div>

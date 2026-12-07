@@ -66,6 +66,95 @@ export const NODE_TEXT_MAX = 400
 export const LABEL_WRAP_WIDTH = 14
 export const LABEL_MAX_LINES = 4
 
+/**
+ * 提纲正文与存储口径（P1 统一口径）：
+ * - 用户可编辑正文上限 2000 字（三处共用）；
+ * - 非根节点存储含类型标记【分论点/方法论/总结/中心论点】，最长标记 6 字，
+ *   因此存储上限为 2006；根节点不拼标记，上限仍为 2000。
+ * - MINDMAP_MAX_NODES / MINDMAP_MAX_DEPTH 语义保持不变。
+ */
+export const OUTLINE_ITEM_TEXT_MAX = 2000
+export const OUTLINE_ITEM_MARKER_OVERHEAD_MAX = 6
+export const OUTLINE_STORED_TEXT_MAX = OUTLINE_ITEM_TEXT_MAX + OUTLINE_ITEM_MARKER_OVERHEAD_MAX
+export const OUTLINE_ITEM_MARKER_RE = /^【(分论点|方法论|总结|中心论点)】[ \t\u3000]*/
+export type OutlineMarkerType = '分论点' | '方法论' | '总结' | '中心论点'
+
+export function splitOutlineMarker(raw: string): { body: string; type: OutlineMarkerType | null; marked: boolean } {
+  const hit = OUTLINE_ITEM_MARKER_RE.exec(raw)
+  if (hit) return { body: raw.slice(hit[0].length), type: hit[1] as OutlineMarkerType, marked: true }
+  return { body: raw, type: null, marked: false }
+}
+
+export function withOutlineMarker(type: string, body: string): string {
+  return `【${type}】${body}`
+}
+
+export function checkOutlineItemBody(body: string): string | null {
+  if (body.length <= OUTLINE_ITEM_TEXT_MAX) return null
+  return `单条提纲最多 ${OUTLINE_ITEM_TEXT_MAX} 字，当前 ${body.length} 字。请删减后再保存；草稿没有被截断。`
+}
+
+export function checkOutlineStoredText(stored: string): string | null {
+  if (stored.length <= OUTLINE_STORED_TEXT_MAX) return null
+  return `单条提纲含标记最多 ${OUTLINE_STORED_TEXT_MAX} 字，当前 ${stored.length} 字。请删减后再保存；草稿没有被截断。`
+}
+
+/** 根节点按正文上限，其余节点按含标记上限做标记感知截断（仅归一化修复用，编辑路径一律拒绝）。 */
+export function clampOutlineStoredText(stored: string, root: boolean): string {
+  const limit = root ? OUTLINE_ITEM_TEXT_MAX : OUTLINE_STORED_TEXT_MAX
+  if (stored.length <= limit) return stored
+  if (!root) {
+    const hit = OUTLINE_ITEM_MARKER_RE.exec(stored)
+    if (hit) {
+      const body = stored.slice(hit[0].length).slice(0, OUTLINE_ITEM_TEXT_MAX)
+      return withOutlineMarker(hit[1], body)
+    }
+  }
+  return stored.slice(0, limit)
+}
+
+/**
+ * 归一化修复：单条非法（编号不安全/重复、超深、超长）只丢该子树，
+ * 其余有效节点全部保留；根节点超长做截断以保住整树。
+ * 全部无可用节点或根非法时返回 null，由调用方决定回退（不静默吞整树由调用方显式处理）。
+ */
+export function repairMindmapDoc(value: unknown): MindmapDoc | null {
+  if (!value || typeof value !== 'object') return null
+  const src = value as { title?: unknown; root?: unknown }
+  const title = typeof src.title === 'string' ? src.title.slice(0, 400) : ''
+  const rootSrc = src.root
+  if (!rootSrc || typeof rootSrc !== 'object') return null
+  const rootCandidate = rootSrc as { id?: unknown; text?: unknown; children?: unknown }
+  if (typeof rootCandidate.id !== 'string' || !isSafeNodeId(rootCandidate.id)) return null
+  if (typeof rootCandidate.text !== 'string') return null
+  const seen = new Set<string>()
+  let count = 0
+  const walk = (node: unknown, depth: number, isRoot: boolean): MindNode | null => {
+    if (!node || typeof node !== 'object') return null
+    const candidate = node as { id?: unknown; text?: unknown; children?: unknown }
+    if (typeof candidate.id !== 'string' || !isSafeNodeId(candidate.id) || seen.has(candidate.id)) return null
+    if (typeof candidate.text !== 'string' || !Array.isArray(candidate.children) || depth > MINDMAP_MAX_DEPTH) return null
+    const limit = isRoot ? OUTLINE_ITEM_TEXT_MAX : OUTLINE_STORED_TEXT_MAX
+    if (candidate.text.length > limit) {
+      if (!isRoot) return null
+    }
+    if (count >= MINDMAP_MAX_NODES) return null
+    seen.add(candidate.id)
+    count += 1
+    const text = isRoot ? clampOutlineStoredText(candidate.text, true) : candidate.text
+    const out: MindNode = { id: candidate.id, text, children: [] }
+    for (const child of candidate.children) {
+      if (count >= MINDMAP_MAX_NODES) break
+      const fixed = walk(child, depth + 1, false)
+      if (fixed) out.children.push(fixed)
+    }
+    return out
+  }
+  const root = walk(rootSrc, 0, true)
+  if (!root) return null
+  return { title, root }
+}
+
 export const TONE_CHIP_CLASS: Record<AnnotationTone, string> = {
   good: 'bg-success/10 text-success',
   ok: 'bg-ink/[0.06] text-ink-soft',
@@ -511,7 +600,8 @@ export function isMindmapDoc(value: unknown): value is MindmapDoc {
       ok = false
       return
     }
-    if (typeof candidate.text !== 'string' || candidate.text.length > 2000) {
+    const storedLimit = depth === 0 ? OUTLINE_ITEM_TEXT_MAX : OUTLINE_STORED_TEXT_MAX
+    if (typeof candidate.text !== 'string' || candidate.text.length > storedLimit) {
       ok = false
       return
     }

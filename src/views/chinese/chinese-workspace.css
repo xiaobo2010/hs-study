@@ -4,9 +4,6 @@
   /* Core workspace wrapper */
   .chinese-workspace {
     --bamboo: 46 125 50;
-    --brush-ink: 25 25 24;
-    --rice-paper: 252 251 247;
-    --seal-red: 185 28 28;
 
     position: relative;
     min-height: 100vh;
@@ -14,22 +11,17 @@
 
   [data-theme='dark'] .chinese-workspace {
     --bamboo: 134 239 172;
-    --rice-paper: 23 23 23;
   }
 
   /* Extend scope to teleported elements */
   .chinese-nav-panel,
   .chinese-particle {
     --bamboo: 46 125 50;
-    --brush-ink: 25 25 24;
-    --rice-paper: 252 251 247;
-    --seal-red: 185 28 28;
   }
 
   [data-theme='dark'] .chinese-nav-panel,
   [data-theme='dark'] .chinese-particle {
     --bamboo: 134 239 172;
-    --rice-paper: 23 23 23;
   }
 
   /* Chinese workspace button refinements — theme-safe, no colour overrides */

@@ -1,4 +1,4 @@
-import { createDoc, docFromPlainText, isFeedbackState, isMindmapDoc, MINDMAP_MAX_NODES, NODE_TEXT_MAX, type FeedbackState, type MindmapDoc } from './outlineMindmap'
+import { createDoc, docFromPlainText, isFeedbackState, isMindmapDoc, MINDMAP_MAX_NODES, NODE_TEXT_MAX, repairMindmapDoc, type FeedbackState, type MindmapDoc } from './outlineMindmap'
 import { count, SLOTS, splitSent } from './wenshuEngine'
 import type { WenshuFlowDoc, WenshuFlowPara, WenshuFlowReviewSession, WenshuParaMode } from './wenshuTypes'
 
@@ -41,6 +41,18 @@ function slotsFrom(value: unknown, mode: WenshuParaMode = 'text'): Record<string
 
 function paraModeOf(value: unknown): WenshuParaMode {
   return value === 'slots' || value === 'transition' ? value : 'text'
+}
+
+/**
+ * P1：归一化不再因单条超长/非法编号整树清空。
+ * 合法直用；非法尝试按条修复（超长单条丢弃、根超长截断），修不好才回空白。
+ * 与 outlineMindmap.isMindmapDoc（含标记 2006 / 正文 2000）同口径。
+ */
+function resolveOutline(raw: unknown): MindmapDoc {
+  if (isMindmapDoc(raw)) return raw
+  const repaired = repairMindmapDoc(raw)
+  if (repaired && isMindmapDoc(repaired)) return repaired
+  return createDoc()
 }
 
 export function emptyFlowPara(id: string, mode: WenshuParaMode = 'text'): WenshuFlowPara {
@@ -254,7 +266,7 @@ export function normalizeFlowDoc(raw: unknown, fallbackQuestionId = ''): WenshuF
     title: clampText(r.title, FLOW_TITLE_MAX),
     claim: clampText(r.claim, FLOW_CLAIM_MAX),
     outlineDraft: clampText(r.outlineDraft, FLOW_OUTLINE_DRAFT_MAX),
-    outline: isMindmapDoc(r.outline) ? r.outline : createDoc(),
+    outline: resolveOutline(r.outline),
     outlineFeedback: isFeedbackState(r.outlineFeedback) ? r.outlineFeedback : null,
     intro: clampText(r.intro, FLOW_PARA_TEXT_MAX),
     paras,
@@ -610,12 +622,14 @@ export function restoreFlowFromSaved(saved: SavedPracticeLike, fallbackQuestionI
   }
   if (saved.kind !== 'outline') return null
   const tree = metadata.tree
-  if (!isMindmapDoc(tree) && !outlineContentFits(saved.content)) return { status: 'too_long', scope: 'outline' }
+  const repairedTree = isMindmapDoc(tree) ? tree : repairMindmapDoc(tree)
+  const usableTree = repairedTree && isMindmapDoc(repairedTree) ? repairedTree : null
+  if (!usableTree && !outlineContentFits(saved.content)) return { status: 'too_long', scope: 'outline' }
   const draft = clampText(metadata.draft, FLOW_OUTLINE_DRAFT_MAX)
   const feedback: FeedbackState | null = isFeedbackState(metadata.feedback) ? metadata.feedback : null
   const topicText = clampText(metadata.topicText, FLOW_TOPIC_MAX)
   const doc = createFlowDoc(fallbackQuestionId)
-  doc.outline = isMindmapDoc(tree) ? tree : docFromPlainText(saved.content, saved.title)
+  doc.outline = usableTree ?? docFromPlainText(saved.content, saved.title)
   doc.outlineDraft = draft
   doc.outlineFeedback = feedback
   doc.topicText = topicText

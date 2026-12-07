@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { ArrowLeft } from '@lucide/vue'
 import { fetchLibraryItem, type LibraryDetail } from '@/api/library'
 import MaterialItemPanel from '@/views/library/MaterialItemPanel.vue'
@@ -11,6 +11,12 @@ const item = shallowRef<LibraryDetail | null>(null)
 const loading = ref(true)
 const error = ref('')
 const retry = ref(0)
+
+const panelRef = ref<{ dirty: boolean; busy: boolean } | null>(null)
+const dirty = computed(() => !!panelRef.value?.dirty)
+const busy = computed(() => !!panelRef.value?.busy)
+
+defineExpose({ dirty, busy })
 
 watch([() => props.materialId, sessionKey, retry], async ([id], _, onCleanup) => {
   let current = true
@@ -42,6 +48,8 @@ watch([() => props.materialId, sessionKey, retry], async ([id], _, onCleanup) =>
       </div>
       <div v-else-if="item">
         <MaterialItemPanel
+          ref="panelRef"
+          :key="item.id"
           :item="item"
           @updated="item = $event"
           @deleted="$router.replace('/chinese/materials?tab=mine')"

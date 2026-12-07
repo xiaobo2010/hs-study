@@ -18,7 +18,7 @@ import { filterByMother, wenshuMothers } from './wenshuMothers'
 import { copyText, showToast, useWenshuMe } from './wenshuStore'
 import type { WenshuMaterial, WenshuMyPassage } from './wenshuTypes'
 import MaterialCompactCard from './MaterialCompactCard.vue'
-import { collectedCardIds, isCardCollected, wenshuCardQuote, wenshuCollectDraft } from './materialCards'
+import { wenshuCardQuote, wenshuCollectDraft } from './materialCards'
 import WenshuMaterialDetail from './WenshuMaterialDetail.vue'
 import WenshuState from './WenshuState.vue'
 
@@ -89,13 +89,12 @@ async function loadCollected(): Promise<void> {
   }
 }
 
-const collectedIds = computed(() => collectedCardIds(
-  [...collectedByCard.value.keys()].map((wenshuCardId) => ({ wenshuCardId })),
-  me.fav,
-))
+// 收藏真源：服务端 collectedByCard；旧版 me.fav 仅在服务端无关联时做兼容显示。
+const serverCollectedIds = computed(() => new Set(collectedByCard.value.keys()))
 
 function isCollected(id: string): boolean {
-  return isCardCollected(id, collectedIds.value, me.fav)
+  if (serverCollectedIds.value.has(id)) return true
+  return me.fav.includes(id)
 }
 
 const ERA_TABS: [string, string][] = [
@@ -182,8 +181,18 @@ const relPassages = computed(() => {
 
 let resolvedCard = ''
 
+function clearCardQuery(): void {
+  if (!route.query.card) return
+  const { card: _drop, ...rest } = route.query
+  void router.replace({ path: route.path, query: rest })
+}
+
 function resolveCard(id: unknown): void {
-  if (typeof id !== 'string' || !id) return
+  if (typeof id !== 'string' || !id) {
+    if (detail.value !== null) detail.value = null
+    resolvedCard = ''
+    return
+  }
   const found = all.value.find((c) => c.id === id)
   if (found) {
     detail.value = found
@@ -192,7 +201,32 @@ function resolveCard(id: unknown): void {
     void nextTick(() => {
       document.getElementById(`wenshu-card-${id}`)?.scrollIntoView({ block: 'nearest' })
     })
+  } else if (lib.loaded) {
+    // 未知卡收敛：关弹层并清 URL，避免深链悬空；库未加载完时等待 all 就绪后重试。
+    if (detail.value !== null) detail.value = null
+    resolvedCard = ''
+    clearCardQuery()
   }
+}
+
+function openDetail(m: WenshuMaterial): void {
+  if (route.query.card === m.id) {
+    resolveCard(m.id)
+    return
+  }
+  void router.push({ path: route.path, query: { ...route.query, card: m.id } })
+}
+
+function closeDetail(): void {
+  detail.value = null
+  resolvedCard = ''
+  clearCardQuery()
+}
+
+function goPassageAndClose(passId: string): void {
+  detail.value = null
+  resolvedCard = ''
+  goW(router, 'passages', { pass: passId })
 }
 
 watch(() => route.query.card, (id) => resolveCard(id), { immediate: true })
@@ -224,12 +258,20 @@ function collapsePreview(id: string): void {
 
 async function toggleFav(m: WenshuMaterial): Promise<void> {
   if (loadingStars.value || starPending.value.has(m.id)) return
-  const on = isCollected(m.id)
+  const linked = collectedByCard.value.has(m.id)
+  const favOn = me.fav.includes(m.id)
+  const on = linked || favOn
   const idKey = identityKey()
   const version = identityVersion
   starPending.value = new Set(starPending.value).add(m.id)
   try {
     if (on) {
+      if (!linked) {
+        // 无服务端关联的旧收藏行：仅静默同步本地 fav，不调服务端取消，不报“已移除”。
+        if (favOn) mutate((s) => { s.fav = s.fav.filter((id) => id !== m.id) })
+        showToast('该收藏已是未收藏状态，已同步')
+        return
+      }
       await uncollectWritingMaterial(m.id)
       if (!alive || version !== identityVersion || idKey !== identityKey()) return
       const next = new Map(collectedByCard.value)
@@ -434,7 +476,7 @@ function saveQuoteAsPassage(text: string): void {
               <span v-for="t in (m.themes || []).slice(0, 6)" :key="t" class="rounded-full border border-line px-2 py-0.5 text-xs leading-5 text-ink-soft">{{ t }}</span>
             </div>
             <div class="mt-3 flex flex-wrap gap-1.5">
-              <button type="button" class="btn-ghost h-8" @click="detail = m">配段</button>
+              <button type="button" class="btn-ghost h-8" @click="openDetail(m)">配段</button>
               <button type="button" class="btn-ghost h-8" @click="copyText(m.text, '表述已复制')">复制</button>
             </div>
           </MaterialCompactCard>
@@ -442,13 +484,13 @@ function saveQuoteAsPassage(text: string): void {
       </section>
     </template>
 
-    <div v-if="detail" class="fixed inset-0 z-40 flex items-end justify-center bg-ink/40 p-3 sm:items-center" @click.self="detail = null">
+    <div v-if="detail" class="fixed inset-0 z-40 flex items-end justify-center bg-ink/40 p-3 sm:items-center" @click.self="closeDetail">
       <div class="card max-h-[88vh] w-full max-w-xl overflow-y-auto p-5" role="dialog" aria-modal="true">
         <WenshuMaterialDetail :card="detail">
           <template #actions>
             <button type="button" class="btn-ghost h-9" @click="copyText(detail.text, '表述已复制')">复制表述</button>
             <button type="button" class="btn-ghost h-9" @click="saveQuoteAsPassage(detail.quote || detail.text)"><QuoteIcon class="h-3.5 w-3.5" aria-hidden="true" />存为语段</button>
-            <button type="button" class="btn-ghost h-9" @click="detail = null">关闭</button>
+            <button type="button" class="btn-ghost h-9" @click="closeDetail">关闭</button>
           </template>
         </WenshuMaterialDetail>
 
@@ -460,7 +502,7 @@ function saveQuoteAsPassage(text: string): void {
               :key="p.id"
               type="button"
               class="block w-full rounded-lg bg-ink/[0.03] px-3 py-2 text-left text-xs leading-6 text-ink-soft"
-              @click="detail = null; goW(router, 'passages', { pass: p.id })"
+              @click="goPassageAndClose(p.id)"
             >{{ p.text.slice(0, 34) }}…… <span class="text-chinese">看骨架</span></button>
           </div>
         </div>

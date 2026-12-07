@@ -52,6 +52,9 @@ from app.schemas.jobs import JobAccepted
 from app.services.dictation_catalog import build_catalog, classify
 from app.services.library import lock_resource_write
 from app.services.material_collect import (
+    MaterialCardInvalid,
+    MaterialCardNotFound,
+    MaterialCollectConflict,
     MaterialStorageExceeded,
     collect_card,
     uncollect_card,
@@ -385,6 +388,18 @@ async def collect_material_card(
     _validate_web_source(payload)
     try:
         material = await collect_card(db, user, payload)
+    except MaterialCardNotFound:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="material_card_not_found"
+        ) from None
+    except MaterialCardInvalid:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="material_card_invalid"
+        ) from None
+    except MaterialCollectConflict:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="material_legacy_conflict"
+        ) from None
     except MaterialStorageExceeded as exc:
         return _storage_error_response(exc.used, exc.limit)
     return _material_out(material)

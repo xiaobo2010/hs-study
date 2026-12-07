@@ -91,7 +91,7 @@ class DictationAttemptOut(APIModel):
 
 
 class MaterialIn(APIModel):
-    kind: str
+    kind: str = Field(max_length=32)
     title: str = Field(max_length=255)
     content: str = Field(max_length=100_000)
     themes: list[str] = []
@@ -99,6 +99,13 @@ class MaterialIn(APIModel):
     source: str | None = Field(default=None, max_length=1000)
     note: str | None = Field(default=None, max_length=4000)
     origin: Literal["self", "web"] = "self"
+
+    @field_validator("kind")
+    @classmethod
+    def _non_blank_kind(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("kind must not be blank")
+        return value
 
 
 class MaterialCollectIn(MaterialIn):
@@ -111,6 +118,13 @@ class MaterialCollectIn(MaterialIn):
         if not stripped:
             raise ValueError("card_id must not be blank")
         return stripped
+
+    @field_validator("kind", "title", "content")
+    @classmethod
+    def _non_blank_collect_fields(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("collect field must not be blank")
+        return value
 
 
 class MaterialPatchIn(APIModel):

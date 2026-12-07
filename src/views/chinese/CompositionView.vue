@@ -11,7 +11,7 @@ import WenshuRecap from './WenshuRecap.vue'
 import WenshuWorkbench from './WenshuWorkbench.vue'
 import ChineseOvenLoader from './ChineseOvenLoader.vue'
 import { useWenshuLibrary } from './wenshuApi'
-import { wenshuToast, useWenshuMe } from './wenshuStore'
+import { useWenshuMe } from './wenshuStore'
 import { essayFlowRedirect, findWenshuDirItem, normalizeWenshuView, type WenshuViewName } from './wenshuNav'
 import { findRecapTask, recapTaskFromQuery } from './recapTasks'
 
@@ -101,13 +101,5 @@ watch(current, (w) => {
           </div>
         </Transition>
       </div>
-
-    <Transition name="fade">
-      <div
-        v-if="wenshuToast.on"
-        class="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm text-surface shadow-pop"
-        role="status"
-      >{{ wenshuToast.message }}</div>
-    </Transition>
   </div>
 </template>
