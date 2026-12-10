@@ -128,7 +128,7 @@ on_exit() {
     printf '[deploy] no cross-machine rollback and no database transaction rollback was attempted\n' >&2
     if [ "$BACKEND_ACTIVATED" = 1 ]; then
       printf '[deploy] backend serves the new release; rollback: sudo bash %s/scripts/rollback-backend.sh %s %s\n' \
-        "$DEPLOY_STATE_ROOT/$VERSION-$TS" "$VERSION" "$TS" >&2
+        "$STATE_ROOT_BACKEND/$VERSION-$TS" "$VERSION" "$TS" >&2
     elif [ "$BACKEND_ACTIVATE_ATTEMPTED" = 1 ]; then
       printf '[deploy] backend activation failed; activate-backend.sh restores and verifies the previous drop-in on failure\n' >&2
     else
@@ -136,7 +136,7 @@ on_exit() {
     fi
     if [ "$FRONTEND_ACTIVATED" = 1 ]; then
       printf '[deploy] frontend serves the new release; rollback: sudo bash %s/scripts/rollback-frontend.sh %s %s\n' \
-        "$DEPLOY_STATE_ROOT/$VERSION-$TS" "$VERSION" "$TS" >&2
+        "$STATE_ROOT_FRONTEND/$VERSION-$TS" "$VERSION" "$TS" >&2
     elif [ "$FRONTEND_ACTIVATE_ATTEMPTED" = 1 ]; then
       printf '[deploy] frontend activation failed; activate-frontend.sh restores and verifies the previous nginx config on failure\n' >&2
     else
@@ -188,6 +188,16 @@ require_remote_config() {
 
 require_remote_config
 
+CO_LOCATED=0
+[ "$BACKEND_SSH_HOST" = "$FRONTEND_SSH_HOST" ] && CO_LOCATED=1
+if [ "$CO_LOCATED" = 1 ]; then
+  STATE_ROOT_BACKEND="$DEPLOY_STATE_ROOT/backend"
+  STATE_ROOT_FRONTEND="$DEPLOY_STATE_ROOT/frontend"
+else
+  STATE_ROOT_BACKEND="$DEPLOY_STATE_ROOT"
+  STATE_ROOT_FRONTEND="$DEPLOY_STATE_ROOT"
+fi
+
 BACKEND_KEY_FILE="$TMP/backend_key"
 FRONTEND_KEY_FILE="$TMP/frontend_key"
 BACKEND_KNOWN_HOSTS_FILE="$TMP/backend_known_hosts"
@@ -233,21 +243,22 @@ REMOTE_PKG="$REMOTE_RUN/package"
 REMOTE_SCRIPTS="$REMOTE_RUN/scripts"
 BACKEND_RELEASE="$DEPLOY_BACKEND_RELEASES_ROOT/$VERSION-$TS"
 FRONTEND_PREPARED="$DEPLOY_FRONTEND_ROOT/prepared/$VERSION-$TS/dist"
-STATE_PATH="$DEPLOY_STATE_ROOT/$VERSION-$TS"
+STATE_PATH="$STATE_ROOT_BACKEND/$VERSION-$TS"
+FRONTEND_STATE_PATH="$STATE_ROOT_FRONTEND/$VERSION-$TS"
 
-for p in "$REMOTE_RUN" "$REMOTE_PKG" "$REMOTE_SCRIPTS" "$BACKEND_RELEASE" "$FRONTEND_PREPARED" "$STATE_PATH"; do
+for p in "$REMOTE_RUN" "$REMOTE_PKG" "$REMOTE_SCRIPTS" "$BACKEND_RELEASE" "$FRONTEND_PREPARED" "$STATE_PATH" "$FRONTEND_STATE_PATH"; do
   valid_abs "$p" || die "unsafe derived remote path: $p"
 done
 
-backend_remote() { backend_ssh sudo -n bash "$REMOTE_SCRIPTS/deploy-remote.sh" "$@"; }
-frontend_remote() { frontend_ssh sudo -n bash "$REMOTE_SCRIPTS/deploy-remote.sh" "$@"; }
+backend_remote() { backend_ssh sudo -n env "HS_STATE_ROOT=$STATE_ROOT_BACKEND" bash "$REMOTE_SCRIPTS/deploy-remote.sh" "$@"; }
+frontend_remote() { frontend_ssh sudo -n env "HS_STATE_ROOT=$STATE_ROOT_FRONTEND" bash "$REMOTE_SCRIPTS/deploy-remote.sh" "$@"; }
 
 upload_to() {
   local label="$1" host="$2" user="$3" key="$4" kh="$5" run="$6" pkg="$7" scripts="$8"
   local -a script_files
   log "upload $label -> $host:$run"
-  ssh_exec "$host" "$user" "$key" "$kh" mkdir -m 0700 "$run"
-  ssh_exec "$host" "$user" "$key" "$kh" mkdir -m 0700 "$pkg" "$scripts"
+  ssh_exec "$host" "$user" "$key" "$kh" mkdir -p -m 0700 "$run"
+  ssh_exec "$host" "$user" "$key" "$kh" mkdir -p -m 0700 "$pkg" "$scripts"
   scp_exec "$host" "$user" "$key" "$kh" -r "$PACKAGE/." "$user@$host:$pkg/"
   script_files=("$SCRIPT_DIR"/*.sh)
   scp_exec "$host" "$user" "$key" "$kh" "${script_files[@]}" "$user@$host:$scripts/"
@@ -257,7 +268,11 @@ upload_to() {
 
 step "upload package and scripts"
 upload_to backend "$BACKEND_SSH_HOST" "$BACKEND_SSH_USER" "$BACKEND_KEY_FILE" "$BACKEND_KNOWN_HOSTS_FILE" "$REMOTE_RUN" "$REMOTE_PKG" "$REMOTE_SCRIPTS"
-upload_to frontend "$FRONTEND_SSH_HOST" "$FRONTEND_SSH_USER" "$FRONTEND_KEY_FILE" "$FRONTEND_KNOWN_HOSTS_FILE" "$REMOTE_RUN" "$REMOTE_PKG" "$REMOTE_SCRIPTS"
+if [ "$CO_LOCATED" = 1 ]; then
+  log "co-located frontend on $FRONTEND_SSH_HOST: reusing uploaded package"
+else
+  upload_to frontend "$FRONTEND_SSH_HOST" "$FRONTEND_SSH_USER" "$FRONTEND_KEY_FILE" "$FRONTEND_KNOWN_HOSTS_FILE" "$REMOTE_RUN" "$REMOTE_PKG" "$REMOTE_SCRIPTS"
+fi
 
 step "verify uploaded package on both hosts"
 backend_remote verify-upload "$REMOTE_PKG" "$VERSION" "$TS"
@@ -306,6 +321,6 @@ log "DEPLOY OK version=$VERSION ts=$TS sha=$SHA"
 log "backend release: $BACKEND_RELEASE"
 log "frontend root:   $FRONTEND_PREPARED"
 log "backup state:    $STATE_PATH"
-log "backend rollback:  sudo bash $STATE_PATH/scripts/rollback-backend.sh $VERSION $TS"
-log "frontend rollback: sudo bash $STATE_PATH/scripts/rollback-frontend.sh $VERSION $TS"
+log "backend rollback:  sudo HS_STATE_ROOT=$STATE_ROOT_BACKEND bash $STATE_PATH/scripts/rollback-backend.sh $VERSION $TS"
+log "frontend rollback: sudo HS_STATE_ROOT=$STATE_ROOT_FRONTEND bash $FRONTEND_STATE_PATH/scripts/rollback-frontend.sh $VERSION $TS"
 log "database: migrations are forward-only; the verified dump is the recovery point"

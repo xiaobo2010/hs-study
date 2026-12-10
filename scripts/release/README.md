@@ -28,6 +28,8 @@ package.sh  ->  upload dir  ->  backup-*.sh  ->  prepare-*.sh  ->  activate-*.sh
 
 以下命令在仓库根执行；`<...>` 都是占位符，不包含任何凭证。
 
+前后端同机部署时（`DEPLOY_BACKEND_HOST` 与 `DEPLOY_FRONTEND_HOST` 相同），发布只上传一次包，备份 state 分别落在 `$DEPLOY_STATE_ROOT/backend` 与 `$DEPLOY_STATE_ROOT/frontend`；回滚命令里的 `HS_STATE_ROOT` 必须指向对应目录。
+
 ```bash
 VERSION=0.2.0
 TS="$(date +%Y%m%d-%H%M%S)"
