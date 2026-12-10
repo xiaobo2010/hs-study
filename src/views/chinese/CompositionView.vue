@@ -88,7 +88,7 @@ watch(current, (w) => {
           我的练习数据保存失败：{{ me.error }}
         </p>
 
-        <Transition name="study-load" mode="out-in" :css="!waitingForLibrary">
+        <Transition name="fade" mode="out-in" :css="!waitingForLibrary">
           <ChineseOvenLoader v-if="waitingForLibrary" class="card" />
           <div v-else class="min-w-0">
             <WenshuWorkbench v-if="current === 'home'" />

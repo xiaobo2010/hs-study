@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteUpdate } from 'vue-router'
 import { BookOpenText, ChevronLeft, ChevronRight, Eye, FileText, ListTree, PenLine } from '@lucide/vue'
 import { fetchWritingPractice } from '@/api/writingPractice'
@@ -245,6 +245,27 @@ const ready = computed(() => flowStepReady(flowDoc.value))
 const stepIndex = computed(() => FLOW_STEPS.indexOf(step.value))
 const prevStep = computed<FlowStep | null>(() => (stepIndex.value > 0 ? FLOW_STEPS[stepIndex.value - 1]! : null))
 const nextStep = computed<FlowStep | null>(() => (stepIndex.value < FLOW_STEPS.length - 1 ? FLOW_STEPS[stepIndex.value + 1]! : null))
+const animatedStep = ref<FlowStep | null>(null)
+const stepMotionDirection = ref<'forward' | 'backward'>('forward')
+let stepMotionEpoch = 0
+
+watch(step, async (next, previous) => {
+  const ticket = ++stepMotionEpoch
+  stepMotionDirection.value = FLOW_STEPS.indexOf(next) >= FLOW_STEPS.indexOf(previous) ? 'forward' : 'backward'
+  animatedStep.value = null
+  await nextTick()
+  if (ticket !== stepMotionEpoch) return
+  animatedStep.value = next
+})
+
+function flowStepPanelClass(key: FlowStep): Record<string, boolean> {
+  return {
+    'flow-step-panel': true,
+    'flow-step-panel--enter': animatedStep.value === key,
+    'flow-step-panel--forward': animatedStep.value === key && stepMotionDirection.value === 'forward',
+    'flow-step-panel--backward': animatedStep.value === key && stepMotionDirection.value === 'backward',
+  }
+}
 const linkedCard = computed(() => {
   const id = me.practice.cardId
   return id ? (lib.data?.cards ?? []).find((card) => card.id === id) ?? null : null
@@ -477,17 +498,21 @@ onMounted(() => {
     <CompositionExitHeader title="作文修改 · 全流程" :busy="exiting" :exit="exitFlow">
       <span v-if="currentQ" class="chip border border-chinese/25 text-chinese">{{ currentQ.year }} · {{ currentQ.region }}</span>
       <span v-else class="chip border border-line text-ink-soft">自拟题目</span>
-      <nav class="order-3 flex w-full flex-wrap items-center gap-1 sm:order-none sm:ml-4 sm:w-auto" aria-label="写作流程步骤">
-        <template v-for="key in FLOW_STEPS" :key="key">
+      <nav class="flow-step-nav order-3 w-full sm:order-none sm:ml-4 sm:w-auto" aria-label="写作流程步骤">
+        <div class="flow-step-track">
           <button
+            v-for="key in FLOW_STEPS"
+            :key="key"
             type="button"
-            class="chip border"
-            :class="step === key ? 'border-chinese/30 bg-chinese/[0.06] text-chinese' : stepDone(key) ? 'border-success/30 bg-success/[0.06] text-success' : 'border-line text-ink-soft'"
+            class="flow-step-node"
+            :class="step === key ? 'flow-step-node--current' : stepDone(key) ? 'flow-step-node--done' : 'flow-step-node--pending'"
             :aria-current="step === key ? 'step' : undefined"
             @click="setStep(key)"
-          >{{ STEP_META[key].n }} {{ STEP_META[key].label }}</button>
-          <ChevronRight v-if="key !== 'review'" class="h-3 w-3 shrink-0 text-ink-faint" aria-hidden="true" />
-        </template>
+          >
+            <span class="flow-step-node-index" aria-hidden="true">{{ STEP_META[key].n }}</span>
+            <span class="flow-step-node-label">{{ STEP_META[key].label }}</span>
+          </button>
+        </div>
       </nav>
       <template #actions>
         <span class="text-xs tabular-nums text-ink-faint">{{ wordCount }} 字</span>
@@ -531,7 +556,7 @@ onMounted(() => {
 
       <ChineseOvenLoader v-if="!restored && !intakeError" />
 
-      <section v-show="step === 'topic'" class="min-w-0" aria-label="一、审题">
+      <section v-show="step === 'topic'" :class="flowStepPanelClass('topic')" aria-label="一、审题">
         <div class="grid items-start gap-4 xl:grid-cols-[15rem_minmax(0,1fr)]">
           <aside class="card min-w-0 p-3 xl:sticky xl:top-20" aria-label="题目列表">
             <div class="flex flex-wrap items-center gap-1.5 px-1 pb-2">
@@ -625,7 +650,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <section v-show="step === 'outline'" class="min-w-0 space-y-4" aria-label="二、列提纲">
+      <section v-show="step === 'outline'" :class="[flowStepPanelClass('outline'), 'space-y-4']" aria-label="二、列提纲">
         <FlowTopicBanner
           :key="`${flowKey}-${step}`"
           :topic-text="topicText"
@@ -649,7 +674,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <section v-show="step === 'write'" class="min-w-0 space-y-4" aria-label="三、写作">
+      <section v-show="step === 'write'" :class="[flowStepPanelClass('write'), 'space-y-4']" aria-label="三、写作">
         <h2 class="sr-only">三、写作</h2>
         <FlowTopicBanner
           :key="`${flowKey}-${step}`"
@@ -678,7 +703,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <section v-show="step === 'fulltext'" class="min-w-0 space-y-4" aria-label="四、全文预览">
+      <section v-show="step === 'fulltext'" :class="[flowStepPanelClass('fulltext'), 'space-y-4']" aria-label="四、全文预览">
         <FlowTopicBanner
           :key="`${flowKey}-${step}`"
           :topic-text="topicText"
@@ -693,7 +718,7 @@ onMounted(() => {
         </div>
       </section>
 
-      <section v-show="step === 'review'" class="min-w-0 space-y-4" aria-label="五、AI 点评与润色、保存归档">
+      <section v-show="step === 'review'" :class="[flowStepPanelClass('review'), 'space-y-4']" aria-label="五、AI 点评与润色、保存归档">
         <h2 class="sr-only">五、AI 点评与润色、保存归档</h2>
         <FlowTopicBanner
           :key="`${flowKey}-${step}`"
